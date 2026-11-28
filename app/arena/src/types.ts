@@ -1,6 +1,6 @@
 // The arena's messages, as the hub (app/websocket/arena.go) sends them.
 
-export type Biome = 'meadow' | 'swamp' | 'volcano' | 'tundra' | 'ocean';
+export type Biome = 'meadow' | 'swamp' | 'volcano' | 'tundra' | 'ocean' | 'rift';
 
 /** The biome borders: the volcano's southern edge and the tundra's northern one as y at x = i * step, the swamp's
  * eastern edge as x at y = i * step. */
@@ -48,11 +48,12 @@ export interface FoodKind {
   hunger: number;
   sea: boolean;
   full: boolean; // feeds big creatures as much as small ones
+  mythic: boolean; // only the mythical tiers can eat it
 }
 
 /** A place that grows food: a ginkgo tree, termite mound, nest, bones, sea vent, or a pond's lilies. */
 export interface Source {
-  kind: 'tree' | 'mound' | 'nest' | 'bones' | 'vent' | 'lilies' | 'hole';
+  kind: 'tree' | 'mound' | 'nest' | 'bones' | 'vent' | 'lilies' | 'hole' | 'crystal';
   x: number;
   y: number;
   r: number;
@@ -86,6 +87,8 @@ export interface World {
   sources: Source[];
   climbTier: number;
   awayGrace: number; // seconds out of its home biome before a creature starts to waste away
+  rift: Circle; // the Titan's Rift: home to every mythical creature, and where ambrosia grows
+  mythicTier: number; // the first mythical tier
   lava: Circle[];
   ice: Circle[];
   edges: Edges;
@@ -107,6 +110,10 @@ export interface MeAlive {
   stay: boolean; // it may still stay at this tier for a stat point: once a tier, never at the top
   status: Partial<Record<Status, number>> | null; // what it suffers, and the seconds left of each
   away: number; // seconds out of its home biome
+  grace: number; // seconds it may be away before it wastes away, this time
+  oxygen: number; // its breath for diving, out of 100
+  diving: boolean;
+  canDive: boolean; // it could dive now
   points: number;
   bite: number; // levels
   ability: number;
@@ -176,6 +183,7 @@ export const STONE = 1 << 18;
 export const SHOCKED = 1 << 19;
 export const FEARED = 1 << 20;
 export const AWAY = 1 << 21; // out of its home biome
+export const DIVING = 1 << 22; // under the water
 
 export interface Creature {
   id: number;

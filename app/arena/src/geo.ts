@@ -9,6 +9,7 @@ export const BIOME_NAME: Record<Biome, string> = {
   volcano: 'Ashen Peaks',
   tundra: 'Frostmarch',
   ocean: 'The Deep Blue',
+  rift: "Titan's Rift",
 };
 
 export const within = (set: Circle[], x: number, y: number): boolean => set.some((k) => Math.abs(x - k.x) < k.r && Math.hypot(x - k.x, y - k.y) < k.r);
@@ -26,6 +27,7 @@ export function along(line: number[], step: number, v: number): number {
 }
 
 export function biomeAt(w: World, x: number, y: number): Biome {
+  if (Math.hypot(x - w.rift.x, y - w.rift.y) < w.rift.r) return 'rift';
   if (x > coastX(w, y) && !within(w.islands, x, y)) return 'ocean';
   if (y < along(w.edges.volcano, w.edges.step, x)) return 'volcano';
   if (y > along(w.edges.tundra, w.edges.step, x)) return 'tundra';

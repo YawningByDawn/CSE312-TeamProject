@@ -151,7 +151,80 @@ const snowTile = (c: Ctx): CanvasPattern =>
     }
   });
 
+/** The Titan's Rift: dark violet stone, veined with gold, glinting. */
+const riftTile = (c: Ctx): CanvasPattern =>
+  tile(c, 'rift', '#3e3350', (g, rnd) => {
+    blotches(g, rnd, ['rgba(60,48,80,0.6)', 'rgba(92,74,120,0.45)', 'rgba(40,32,56,0.5)'], 30, 44);
+    g.lineCap = 'round';
+    for (let i = 0; i < 10; i++) { // golden veins
+      let x = rnd() * 384;
+      let y = rnd() * 384;
+      g.strokeStyle = rnd() < 0.6 ? 'rgba(240,196,90,0.7)' : 'rgba(180,140,240,0.55)';
+      g.lineWidth = 1.5 + rnd() * 1.5;
+      g.beginPath();
+      g.moveTo(x, y);
+      for (let k = 0; k < 5; k++) {
+        x += rnd() * 44 - 22;
+        y += rnd() * 44 - 22;
+        g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+    for (let i = 0; i < 26; i++) {
+      g.fillStyle = rnd() < 0.5 ? 'rgba(255,226,140,0.9)' : 'rgba(200,170,255,0.8)';
+      g.beginPath();
+      g.arc(rnd() * 384, rnd() * 384, 1 + rnd() * 1.6, 0, TAU);
+      g.fill();
+    }
+  });
+
 const biomeTile: Record<string, (c: Ctx) => CanvasPattern> = { swamp: swampTile, volcano: ashTile, tundra: snowTile };
+
+/** The Titan's Rift on the ground: its stone inside, a dark trench round it and a ring of standing stones. */
+function drawRift(c: Ctx, w: World, v: Rect, t: number): void {
+  const r = w.rift;
+  if (!touches(r, v, 60)) return;
+  c.save();
+  c.beginPath();
+  c.arc(r.x, r.y, r.r, 0, TAU);
+  c.clip();
+  c.fillStyle = riftTile(c);
+  c.fillRect(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0);
+  c.restore();
+  c.beginPath();
+  c.arc(r.x, r.y, r.r, 0, TAU);
+  c.lineWidth = 34;
+  c.strokeStyle = 'rgba(30,22,40,0.55)';
+  c.stroke();
+  c.lineWidth = 6;
+  c.setLineDash([40, 24]);
+  c.lineDashOffset = -t * 12;
+  c.strokeStyle = `rgba(240,200,90,${0.55 + Math.sin(t * 2) * 0.15})`;
+  c.stroke();
+  c.setLineDash([]);
+  const n = 64;
+  for (let k = 0; k < n; k++) { // standing stones round the rim
+    const a = (k / n) * TAU;
+    const x = r.x + Math.cos(a) * (r.r + 30);
+    const y = r.y + Math.sin(a) * (r.r + 30);
+    if (x < v.x0 - 40 || x > v.x1 + 40 || y < v.y0 - 40 || y > v.y1 + 40) continue;
+    c.beginPath();
+    c.ellipse(x + 5, y + 7, 16, 11, a, 0, TAU);
+    c.fillStyle = 'rgba(20,14,28,0.3)';
+    c.fill();
+    c.beginPath();
+    c.ellipse(x, y, 15, 10, a, 0, TAU);
+    c.fillStyle = k % 2 ? '#5a4e6e' : '#6a5c80';
+    c.fill();
+    c.strokeStyle = '#2a2236';
+    c.lineWidth = 3;
+    c.stroke();
+    c.beginPath();
+    c.arc(x, y, 3, 0, TAU);
+    c.fillStyle = `rgba(255,214,110,${0.5 + Math.sin(t * 3 + k) * 0.35})`; // a rune
+    c.fill();
+  }
+}
 
 const biomes = new WeakMap<Circle, Biome>();
 /** The biome a feature of the map is in, worked out once. */
@@ -222,6 +295,7 @@ export function drawGround(c: Ctx, w: World | null, v: Rect, t: number): void {
     c.lineWidth = 16;
     c.stroke();
   }
+  drawRift(c, w, v, t);
   const pts = coastPoints(w);
   if (Math.max(...w.coast) - 160 < v.x1) {
     // the beach, a band of sand west of the waterline, then the sea
@@ -434,6 +508,7 @@ const ROCK_LOOK: Record<string, [string, string, string, string]> = {
   volcano: ['#2e2834', '#15121a', '#463e50', '#8a7aa0'],
   tundra: ['#9aa4ac', '#5a646c', '#c8d0d6', '#7a848c'],
   ocean: ['#9a958a', '#5e5a52', '#b5b0a4', '#7d786e'],
+  rift: ['#4a3e5e', '#241c30', '#66587e', '#e8b84a'],
 };
 
 /** Tar pits, lava and ice, rocks and reefs, and the places food grows: all under the creatures, which walk on them. */
@@ -539,6 +614,48 @@ export function drawTerrain(c: Ctx, w: World, v: Rect, t: number): void {
 function drawSource(c: Ctx, s: Source, t: number): void {
   const TAU2 = TAU;
   switch (s.kind) {
+    case 'crystal': { // a cluster of glowing crystals that ambrosia grows round
+      const glow = c.createRadialGradient(s.x, s.y, s.r * 0.2, s.x, s.y, s.r * 1.8);
+      glow.addColorStop(0, `rgba(255,220,130,${0.45 + Math.sin(t * 2 + s.x) * 0.12})`);
+      glow.addColorStop(1, 'rgba(180,130,255,0)');
+      c.beginPath();
+      c.arc(s.x, s.y, s.r * 1.8, 0, TAU2);
+      c.fillStyle = glow;
+      c.fill();
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * TAU2 + 0.3;
+        const len = s.r * (0.7 + ((k * 37) % 10) / 20);
+        const bx = s.x + Math.cos(a) * s.r * 0.25;
+        const by = s.y + Math.sin(a) * s.r * 0.25;
+        const tx = s.x + Math.cos(a) * len;
+        const ty = s.y + Math.sin(a) * len;
+        const nx = -Math.sin(a) * s.r * 0.16;
+        const ny = Math.cos(a) * s.r * 0.16;
+        c.beginPath();
+        c.moveTo(bx + nx, by + ny);
+        c.lineTo(tx + nx * 0.4, ty + ny * 0.4);
+        c.lineTo(tx + Math.cos(a) * s.r * 0.18, ty + Math.sin(a) * s.r * 0.18);
+        c.lineTo(tx - nx * 0.4, ty - ny * 0.4);
+        c.lineTo(bx - nx, by - ny);
+        c.closePath();
+        c.fillStyle = k % 2 ? '#b48ae8' : '#d8b4ff';
+        c.fill();
+        c.strokeStyle = '#5a3a8a';
+        c.lineWidth = 2;
+        c.stroke();
+        c.beginPath(); // a glint down its middle
+        c.moveTo(bx, by);
+        c.lineTo(tx, ty);
+        c.strokeStyle = 'rgba(255,240,200,0.7)';
+        c.lineWidth = 1.5;
+        c.stroke();
+      }
+      c.beginPath();
+      c.arc(s.x, s.y, s.r * 0.3, 0, TAU2);
+      c.fillStyle = '#ffd86a';
+      c.fill();
+      break;
+    }
     case 'tree': // a ginkgo: a fan of fan-shaped leaves round a trunk
       c.beginPath();
       c.arc(s.x + 8, s.y + 10, s.r * 1.1, 0, TAU2);
@@ -1056,6 +1173,22 @@ export function drawFood(c: Ctx, name: string, x: number, y: number, r: number, 
         c.stroke();
       }
       break;
+    case 'ambrosia': { // the Rift's golden fruit: a glow round it, cheaper than a blur
+      const halo = c.createRadialGradient(0, 0, 0.6, 0, 0, 1.7);
+      halo.addColorStop(0, `rgba(255,214,110,${0.5 + Math.sin(t * 4 + id) * 0.15})`);
+      halo.addColorStop(1, 'rgba(255,214,110,0)');
+      c.beginPath();
+      c.arc(0, 0, 1.7, 0, TAU);
+      c.fillStyle = halo;
+      c.fill();
+      blob(0, 0.08, 0.82, '#ffc83a', '#b8801a');
+      blob(-0.24, -0.2, 0.3, '#fff0b0', '#fff0b0');
+      c.beginPath(); // a violet leaf
+      c.ellipse(0.3, -0.85, 0.32, 0.14, -0.6, 0, TAU);
+      c.fillStyle = '#9a6ad8';
+      c.fill();
+      break;
+    }
     case 'starfruit': { // rare, and it glows
       c.save();
       c.shadowColor = '#ffe45a';

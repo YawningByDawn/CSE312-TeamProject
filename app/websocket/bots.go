@@ -46,6 +46,12 @@ func (a *arena) think(c *creature, dt float64) {
 		a.botEvolve(c)
 	}
 	b.rest = max(0, b.rest-dt)
+	switch { // under water to get away, and up again once safe
+	case b.mode == fleeing && canDive(c) && c.oxygen > 50:
+		a.dive(c)
+	case c.diving && b.mode != fleeing:
+		a.dive(c)
+	}
 	if b.mode == chasing {
 		if b.chased += dt; b.chased > botChaseFor {
 			b.mode, b.target, b.rest, b.rethink = wandering, nil, botRestFor, 0
@@ -226,7 +232,7 @@ func (a *arena) decide(c *creature) {
 		return
 	}
 	for _, o := range a.creatures {
-		if o == c || o.dead != nil {
+		if o == c || o.dead != nil || o.diving && !c.diving { // nobody sees a diver from above
 			continue
 		}
 		d := math.Hypot(o.x-c.x, o.y-c.y) - o.r() - sp.R
@@ -281,14 +287,11 @@ func (a *arena) decide(c *creature) {
 	default:
 		best := 420.0
 		b.mode = wandering
-		for _, f := range a.food {
-			if math.Abs(f.x-c.x) > best || math.Abs(f.y-c.y) > best {
-				continue
-			}
-			if d := math.Hypot(f.x-c.x, f.y-c.y); d < best && a.fits(sp.Habitat, f.x, f.y) {
+		a.grid.near(c.x, c.y, best, func(f *foodItem) {
+			if d := math.Hypot(f.x-c.x, f.y-c.y); d < best && !f.gone && a.fits(sp.Habitat, f.x, f.y) && (!foodKinds[f.kind].Mythic || c.tier() >= mythicTier) {
 				best, b.goalX, b.goalY, b.mode = d, f.x, f.y, grazing
 			}
-		}
+		})
 		if b.mode == wandering && a.rng.Float64() < 0.15 {
 			b.heading += (a.rng.Float64() - 0.5) * 2
 		}

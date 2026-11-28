@@ -10,6 +10,12 @@ import (
 // (tundra) along the south, with ice that sends all but its own creatures sliding; Mirewood (swamp) in the west,
 // thick with tar and murky ponds; the Fernlands (meadow) in the middle; and the sea in the east. The borders wave,
 // and the client draws them from the same lines the server uses (`edges`).
+//
+// In the middle of the Fernlands lies a sixth, the Titan's Rift: home to every mythical creature (besides its own
+// biome), and the only place ambrosia grows, the richest food there is, which only they can eat. A mythical creature
+// that eats another there gains half as much again. So the mythical tiers have a place of their own to feed and
+// fight, rather than hunting the small ones, who in turn gain little for their hunters (preyWorth) and waste away in
+// the Rift, which is no home of theirs.
 
 const (
 	meadow     = "meadow"
@@ -17,16 +23,40 @@ const (
 	volcano    = "volcano"
 	tundra     = "tundra"
 	oceanBiome = "ocean"
+	rift       = "rift"
 	edgeStep   = 200.0 // px between the points of a biome border
-	lavaBurn   = 0.12  // the share of its health a creature loses a second in lava
+	mapScale   = 2.0   // the world is this many times as wide and high as it was at first: borders and waves scale
+	riftR      = 1700.0
+	mythicTier = 7    // the first mythical tier, counting from 0
+	riftBonus  = 1.5  // what a mythical creature gains for eating another in the Rift, times the usual
+	lavaBurn   = 0.12 // the share of its health a creature loses a second in lava
 )
 
 // Away from home: a creature out of its home biome stops healing, and after awayGrace it loses awayDrain of its
 // health a second until it is back.
 const (
-	awayGrace = 8.0
-	awayDrain = 0.015
+	awayGrace   = 8.0
+	evolveGrace = 30.0 // just after evolving, to find a new home
+	awayDrain   = 0.015
 )
+
+// preyWorth is the share of the usual xp and food a creature gets for eating one `gap` tiers smaller: little for
+// picking on the small.
+func preyWorth(gap int) float64 {
+	switch {
+	case gap >= 4:
+		return 0.25
+	case gap == 3:
+		return 0.5
+	}
+	return 1
+}
+
+// atHome says whether a creature is in its home biome; for a mythical one, the Titan's Rift is home too.
+func (a *arena) atHome(c *creature) bool {
+	b := a.biomeAt(c.x, c.y)
+	return b == c.kind().Home || b == rift && c.tier() >= mythicTier
+}
 
 // biomeShare is roughly how much of the world each biome is, for spreading bots.
 var biomeShare = map[string]float64{meadow: 0.28, swamp: 0.18, volcano: 0.15, tundra: 0.17, oceanBiome: 0.22}
@@ -41,10 +71,11 @@ var looseFood = map[string][]struct {
 	volcano:    {{"emberberry", 0.6}, {"egg", 0.25}, {"mushroom", 0.15}},
 	tundra:     {{"frostberry", 0.55}, {"pinecone", 0.45}},
 	oceanBiome: {{"krill", 0.55}, {"clam", 0.3}, {"fish", 0.15}},
+	rift:       {{"ambrosia", 1}},
 }
 
 // foodTarget is how much loose food each biome grows back to.
-var foodTarget = map[string]int{meadow: 420, swamp: 260, volcano: 220, tundra: 240, oceanBiome: 520}
+var foodTarget = map[string]int{meadow: 1680, swamp: 1040, volcano: 880, tundra: 960, oceanBiome: 2080, rift: 150}
 
 // edges are the biome borders: the volcano's southern edge and the tundra's northern one as y at x = i*edgeStep,
 // and the swamp's eastern edge as x at y = i*edgeStep.
@@ -60,16 +91,16 @@ func wave(a *arena, n int, base, at float64) []float64 {
 	out := make([]float64, n)
 	for i := range out {
 		v := float64(i) * edgeStep
-		out[i] = base + 160*math.Sin(v/at+p1) + 60*math.Sin(v/(at/3)+p2)
+		out[i] = base + mapScale*(160*math.Sin(v/at+p1)+60*math.Sin(v/(at/3)+p2))
 	}
 	return out
 }
 
 func (a *arena) makeEdges() {
 	a.edges = edges{
-		Volcano: wave(a, int(worldW/edgeStep)+2, 1900, 800),
-		Tundra:  wave(a, int(worldW/edgeStep)+2, 6100, 850),
-		Swamp:   wave(a, int(worldH/edgeStep)+2, 2500, 700),
+		Volcano: wave(a, int(worldW/edgeStep)+2, 1900*mapScale, 800*mapScale),
+		Tundra:  wave(a, int(worldW/edgeStep)+2, 6100*mapScale, 850*mapScale),
+		Swamp:   wave(a, int(worldH/edgeStep)+2, 2500*mapScale, 700*mapScale),
 		Step:    edgeStep,
 	}
 }
@@ -83,6 +114,8 @@ func along(line []float64, v float64) float64 {
 // biomeAt is the biome at x, y. Islands count as meadow.
 func (a *arena) biomeAt(x, y float64) string {
 	switch {
+	case math.Abs(x-a.rift.X) < a.rift.R && math.Hypot(x-a.rift.X, y-a.rift.Y) < a.rift.R:
+		return rift
 	case x > a.coastX(y) && inside(a.islands, x, y) == nil:
 		return oceanBiome
 	case y < along(a.edges.Volcano, x):
@@ -132,18 +165,23 @@ func (a *arena) in(biome string) func(x, y, r float64) bool {
 func (a *arena) makeMap() {
 	p1, p2 := a.rng.Float64()*6, a.rng.Float64()*6
 	for y := 0.0; y <= worldH+coastStep; y += coastStep {
-		a.coast = append(a.coast, 7600+260*math.Sin(y/1100+p1)+120*math.Sin(y/380+p2))
+		a.coast = append(a.coast, mapScale*(7600+260*math.Sin(y/(1100*mapScale)+p1)+120*math.Sin(y/(380*mapScale)+p2)))
 	}
 	a.makeEdges()
-	m, sw, vo, tu, oc := a.in(meadow), a.in(swamp), a.in(volcano), a.in(tundra), a.in(oceanBiome)
+	// the Rift: in the middle of the Fernlands, between the swamp and the coast, the volcano and the tundra
+	a.rift = circle{X: (mean(a.edges.Swamp) + mean(a.coast)) / 2, Y: (mean(a.edges.Volcano) + mean(a.edges.Tundra)) / 2, R: riftR}
+	m, sw, vo, tu, oc, ri := a.in(meadow), a.in(swamp), a.in(volcano), a.in(tundra), a.in(oceanBiome), a.in(rift)
 	taken := func() []circle { return slices.Concat(a.ponds, a.tar, a.lava, a.ice, a.bushes, a.rocks) }
-	a.ponds = slices.Concat(a.scatter(6, 140, 280, nil, m), a.scatter(10, 130, 260, nil, sw))
-	a.lava = a.scatter(12, 110, 230, nil, vo)
-	a.ice = a.scatter(12, 160, 320, nil, tu)
-	a.tar = slices.Concat(a.scatter(2, 110, 180, taken(), m), a.scatter(7, 110, 200, taken(), sw), a.scatter(3, 100, 160, taken(), vo))
-	a.bushes = slices.Concat(a.scatter(70, 55, 95, taken(), m), a.scatter(60, 60, 105, taken(), sw), a.scatter(20, 50, 80, taken(), vo), a.scatter(35, 55, 95, taken(), tu))
-	a.rocks = slices.Concat(a.scatter(18, 60, 110, taken(), m), a.scatter(18, 60, 110, taken(), vo), a.scatter(16, 60, 110, taken(), tu), a.scatter(6, 60, 100, taken(), sw))
-	a.islands = a.scatter(7, 220, 380, nil, func(x, y, r float64) bool { return x-r-350 > a.coastX(y) })
+	// n of something for each of the first map's, now there is mapScale² as much room
+	n := func(k int) int { return int(float64(k) * mapScale * mapScale) }
+	a.ponds = slices.Concat(a.scatter(n(6), 140, 280, nil, m), a.scatter(n(10), 130, 260, nil, sw))
+	a.lava = a.scatter(n(12), 110, 230, nil, vo)
+	a.ice = a.scatter(n(12), 160, 320, nil, tu)
+	a.tar = slices.Concat(a.scatter(n(2), 110, 180, taken(), m), a.scatter(n(7), 110, 200, taken(), sw), a.scatter(n(3), 100, 160, taken(), vo))
+	a.bushes = slices.Concat(a.scatter(n(70), 55, 95, taken(), m), a.scatter(n(60), 60, 105, taken(), sw), a.scatter(n(20), 50, 80, taken(), vo), a.scatter(n(35), 55, 95, taken(), tu))
+	a.rocks = slices.Concat(a.scatter(n(18), 60, 110, taken(), m), a.scatter(n(18), 60, 110, taken(), vo), a.scatter(n(16), 60, 110, taken(), tu), a.scatter(n(6), 60, 100, taken(), sw),
+		a.scatter(10, 70, 120, taken(), ri)) // the Rift's spires
+	a.islands = a.scatter(n(5), 220, 380, nil, func(x, y, r float64) bool { return x-r-350 > a.coastX(y) })
 	for _, isl := range a.islands { // each island has a fern, a rock and (in placeSources) a ginkgo tree
 		at := a.rng.Float64() * 2 * math.Pi
 		spot := func(k float64) (float64, float64) {
@@ -154,9 +192,17 @@ func (a *arena) makeMap() {
 		x, y = spot(1)
 		a.rocks = append(a.rocks, circle{X: x, Y: y, R: 55 + a.rng.Float64()*20})
 	}
-	a.kelp = a.scatter(50, 60, 110, a.islands, oc)
-	a.reefs = a.scatter(24, 60, 100, slices.Concat(a.islands, a.kelp), oc)
-	a.placeSources(map[string]func(x, y, r float64) bool{meadow: m, swamp: sw, volcano: vo, tundra: tu, oceanBiome: oc})
+	a.kelp = a.scatter(n(50), 60, 110, a.islands, oc)
+	a.reefs = a.scatter(n(24), 60, 100, slices.Concat(a.islands, a.kelp), oc)
+	a.placeSources(map[string]func(x, y, r float64) bool{meadow: m, swamp: sw, volcano: vo, tundra: tu, oceanBiome: oc, rift: ri})
+}
+
+func mean(v []float64) float64 {
+	total := 0.0
+	for _, x := range v {
+		total += x
+	}
+	return total / float64(len(v))
 }
 
 // lavaBurns hurts a creature standing in lava, unless it flies or is fireproof; it reports whether it did.

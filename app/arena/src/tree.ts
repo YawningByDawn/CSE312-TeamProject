@@ -29,6 +29,7 @@ export const BIOME_TINT: Record<Biome, [string, string]> = {
   volcano: ['#fde9de', '#e59c80'],
   tundra: ['#fbfdff', '#c6d9ea'],
   ocean: ['#e6f5fd', '#86c6ec'],
+  rift: ['#efe2ff', '#9a7ac8'],
 };
 
 const HABITAT_ORDER: Record<string, number> = { sea: 0, amph: 1, land: 2, air: 3 };
@@ -527,7 +528,7 @@ export class Tree {
     const where = el('div', 'tip-where');
     const habitat = el('span', 'tip-habitat', HABITAT_LABEL[s.habitat] ?? s.habitat);
     habitat.style.color = HABITAT_COLOR[s.habitat] ?? '';
-    where.append(habitat, ` · ${BIOME_NAME[s.home]}`);
+    where.append(habitat, ` · ${BIOME_NAME[s.home]}${s.tier >= world.mythicTier ? ` and ${BIOME_NAME.rift}` : ''}`);
     if (s.fireproof) where.append(' · fireproof');
     if (s.hides) where.append(' · hides in cover');
     const stats = el('div', 'tip-stats');

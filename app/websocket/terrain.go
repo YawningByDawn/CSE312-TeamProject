@@ -22,8 +22,8 @@ const (
 	climbTier    = 3    // the biggest tier that climbs crags (counting from 0)
 	tarPace      = 0.35 // the share of its speed a big creature keeps in tar
 	tarSmallPace = 0.9  // and a small one
-	starfruits   = 3    // the most starfruit ripe at once
-	starfruitDue = 20.0 // seconds between starfruit
+	starfruits   = 12   // the most starfruit ripe at once
+	starfruitDue = 5.0  // seconds between starfruit
 )
 
 // source is a place that grows food: its kind says which and how fast.
@@ -45,13 +45,14 @@ type sourceKind struct {
 }
 
 var sourceKinds = map[string]sourceKind{
-	"tree":   {food: "ginkgo", max: 6, every: 3, spread: 1.4},
-	"mound":  {food: "termites", max: 10, every: 1.2, spread: 1.8},
-	"nest":   {food: "egg", max: 3, every: 6, spread: 1},
-	"bones":  {food: "meat", max: 4, every: 5, spread: 0.9, on: true}, // meat lies on the carcass
-	"vent":   {food: "shrimp", max: 8, every: 1.5, spread: 1.8},
-	"hole":   {food: "fish", max: 3, every: 4, spread: 1.6},
-	"lilies": {food: "lily", max: 4, every: 4, spread: 0.8, on: true},
+	"tree":    {food: "ginkgo", max: 6, every: 3, spread: 1.4},
+	"mound":   {food: "termites", max: 10, every: 1.2, spread: 1.8},
+	"nest":    {food: "egg", max: 3, every: 6, spread: 1},
+	"bones":   {food: "meat", max: 4, every: 5, spread: 0.9, on: true}, // meat lies on the carcass
+	"vent":    {food: "shrimp", max: 8, every: 1.5, spread: 1.8},
+	"hole":    {food: "fish", max: 3, every: 4, spread: 1.6},
+	"lilies":  {food: "lily", max: 4, every: 4, spread: 0.8, on: true},
+	"crystal": {food: "ambrosia", max: 4, every: 5, spread: 1.6}, // in the Titan's Rift
 }
 
 func foodIndex(name string) int {
@@ -121,11 +122,12 @@ func (a *arena) placeSources(in map[string]func(x, y, r float64) bool) {
 		n           int
 		minR, maxR  float64
 	}{
-		{"tree", meadow, 18, 45, 60}, {"tree", swamp, 10, 45, 60},
-		{"mound", meadow, 10, 22, 30}, {"mound", swamp, 6, 22, 30}, {"mound", volcano, 5, 22, 30},
-		{"nest", meadow, 8, 20, 26}, {"nest", volcano, 8, 20, 26},
-		{"bones", volcano, 6, 75, 95}, {"bones", tundra, 4, 75, 95}, {"bones", meadow, 3, 75, 95},
-		{"hole", tundra, 10, 20, 28}, {"vent", oceanBiome, 20, 22, 32},
+		{"tree", meadow, 72, 45, 60}, {"tree", swamp, 40, 45, 60},
+		{"mound", meadow, 40, 22, 30}, {"mound", swamp, 24, 22, 30}, {"mound", volcano, 20, 22, 30},
+		{"nest", meadow, 32, 20, 26}, {"nest", volcano, 32, 20, 26},
+		{"bones", volcano, 24, 75, 95}, {"bones", tundra, 16, 75, 95}, {"bones", meadow, 12, 75, 95},
+		{"hole", tundra, 40, 20, 28}, {"vent", oceanBiome, 80, 22, 32},
+		{"crystal", rift, 6, 40, 55},
 	} {
 		ok := clearOf(in[spec.biome])
 		if spec.kind == "hole" { // fishing holes are cut in the ice

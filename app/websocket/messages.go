@@ -15,7 +15,8 @@ var kickedMessage = []byte(`{"type":"kicked"}`)
 // startMessage tells the members of a lobby that its host started it.
 var startMessage = []byte(`{"type":"start"}`)
 
-// inMessage is the arena's "input" (dx, dy: where to steer), "spawn", "boost", "ability", "evolve" (to: a species, or
+// inMessage is the arena's "input" (dx, dy: where to steer), "spawn", "boost", "ability", "dive" (under the water, or
+// back up), "evolve" (to: a species, or
 // -1 to stay for a stat point, once a tier) and "upgrade" (stat: "bite", "ability", "health" or "speed"); "game" (data, relayed as it came to every
 // other player); or a lobby's "host", "search", "join" (host), "leave" and, from a lobby's host, "start".
 type inMessage struct {
@@ -51,9 +52,11 @@ type worldMessage struct {
 	Sources   []*source  `json:"sources"`
 	Lava      []circle   `json:"lava"`
 	Ice       []circle   `json:"ice"`
-	Edges     edges      `json:"edges"`     // the biome borders
-	ClimbTier int        `json:"climbTier"` // the biggest tier that gets onto rocks and reefs; fliers do too
-	AwayGrace float64    `json:"awayGrace"` // seconds out of its home biome before a creature starts to waste away
+	Edges     edges      `json:"edges"`      // the biome borders
+	ClimbTier int        `json:"climbTier"`  // the biggest tier that gets onto rocks and reefs; fliers do too
+	AwayGrace float64    `json:"awayGrace"`  // seconds out of its home biome before a creature starts to waste away
+	Rift      circle     `json:"rift"`       // the Titan's Rift
+	Mythic    int        `json:"mythicTier"` // the first mythical tier, whose home the Rift is too
 }
 
 // boardEntry is one row of the leaderboard.
@@ -81,6 +84,10 @@ type meAlive struct {
 	Stay      bool               `json:"stay"`   // it may still stay at this tier for a stat point (once a tier, and never at the top)
 	Status    map[string]float64 `json:"status"` // its status effects and the seconds they have left; null for none
 	Away      float64            `json:"away"`   // seconds out of its home biome
+	Grace     float64            `json:"grace"`  // seconds it may be away before it wastes away, this time
+	Oxygen    int                `json:"oxygen"` // its breath for diving, out of 100
+	Diving    bool               `json:"diving"`
+	CanDive   bool               `json:"canDive"` // it could dive now
 	Points    int                `json:"points"`
 	Bite      int                `json:"bite"`    // its bite's level
 	Ability   int                `json:"ability"` // its ability's level
@@ -131,7 +138,7 @@ func decode(data []byte) (inMessage, bool) {
 		return msg, false
 	}
 	switch msg.Type {
-	case "input", "spawn", "boost", "ability", "host", "search", "leave", "start":
+	case "input", "spawn", "boost", "ability", "dive", "host", "search", "leave", "start":
 		return msg, true
 	case "evolve":
 		return msg, msg.To != nil
@@ -175,7 +182,7 @@ func encodeLobbies(list []*lobby, refused string) []byte {
 func encodeWorld(a *arena) []byte {
 	data, _ := json.Marshal(worldMessage{
 		Type: "world", W: worldW, H: worldH, Tick: a.rate, Boost: boostCooldown, Coast: a.coast, CoastStep: coastStep,
-		AwayGrace: awayGrace, Needs: tierNeed, MaxLevel: maxLevel, Species: speciesList, Foods: foodKinds, Ponds: a.ponds, Bushes: a.bushes, Kelp: a.kelp,
+		AwayGrace: awayGrace, Rift: a.rift, Mythic: mythicTier, Needs: tierNeed, MaxLevel: maxLevel, Species: speciesList, Foods: foodKinds, Ponds: a.ponds, Bushes: a.bushes, Kelp: a.kelp,
 		Islands: a.islands, Tar: a.tar, Rocks: a.rocks, Reefs: a.reefs, Sources: a.sources, ClimbTier: climbTier,
 		Lava: a.lava, Ice: a.ice, Edges: a.edges,
 	})
@@ -209,7 +216,8 @@ func encodeMe(b []byte, v viewer) []byte {
 			me.Offer = c.kind().Next
 		}
 		me.Stay = !c.stayed && c.tier() < topTier
-		me.Status, me.Away = c.statusTimes(), math.Round(c.away*10)/10
+		me.Status, me.Away, me.Grace = c.statusTimes(), math.Round(c.away*10)/10, c.grace
+		me.Oxygen, me.Diving, me.CanDive = int(math.Ceil(c.oxygen)), c.diving, canDive(c)
 		data, _ = json.Marshal(me)
 	case v.died != nil:
 		d := v.died

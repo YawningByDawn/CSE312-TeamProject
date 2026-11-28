@@ -1,8 +1,8 @@
 import type { Frame } from './view';
 
-// Steering, boosting and skills. The mouse steers: the creature heads for the pointer, slower the closer it is. WASD
-// or the arrows steer instead while held. A click or Space boosts; a right-click, E or Shift uses the species' skill.
-// On a touch screen a finger steers, and buttons boost and use the skill.
+// Steering, boosting, skills and diving. The mouse steers: the creature heads for the pointer, slower the closer it is.
+// WASD or the arrows steer instead while held. A click or Space boosts; a right-click, E or Shift uses the species'
+// skill; Q dives or comes up. On a touch screen a finger steers, and buttons boost, use the skill and dive.
 
 const KEYS: Record<string, [number, number]> = {
   KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1],
@@ -19,8 +19,9 @@ export class Input {
   private held = new Set<string>();
   private boost = false;
   private skill = false;
+  private dive = false;
 
-  constructor(canvas: HTMLCanvasElement, touchButtons: HTMLElement, boostButton: HTMLButtonElement, abilityButton: HTMLButtonElement) {
+  constructor(canvas: HTMLCanvasElement, touchButtons: HTMLElement, boostButton: HTMLButtonElement, abilityButton: HTMLButtonElement, diveButton: HTMLButtonElement) {
     window.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch' && !this.touching) return;
       this.px = e.clientX;
@@ -43,7 +44,7 @@ export class Input {
       if (e.pointerType === 'touch') this.touching = false;
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    for (const [button, press] of [[boostButton, () => (this.boost = true)], [abilityButton, () => (this.skill = true)]] as const) {
+    for (const [button, press] of [[boostButton, () => (this.boost = true)], [abilityButton, () => (this.skill = true)], [diveButton, () => (this.dive = true)]] as const) {
       button.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -57,6 +58,8 @@ export class Input {
         if (!e.repeat) this.boost = true;
       } else if (e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
         if (!e.repeat) this.skill = true;
+      } else if (e.code === 'KeyQ') {
+        if (!e.repeat) this.dive = true;
       } else if (KEYS[e.code]) {
         this.held.add(e.code);
       }
@@ -100,6 +103,13 @@ export class Input {
   takeSkill(): boolean {
     const b = this.skill;
     this.skill = false;
+    return b;
+  }
+
+  /** Whether a dive (or coming up) was asked for since the last call. */
+  takeDive(): boolean {
+    const b = this.dive;
+    this.dive = false;
     return b;
   }
 }

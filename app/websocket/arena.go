@@ -29,8 +29,9 @@ type foodKind struct {
 	R      float64 `json:"r"`
 	XP     float64 `json:"xp"`
 	Hunger float64 `json:"hunger"`
-	Sea    bool    `json:"sea"`  // found at sea
-	Full   bool    `json:"full"` // feeds big creatures as much as small ones; other food feeds them less
+	Sea    bool    `json:"sea"`    // found at sea
+	Full   bool    `json:"full"`   // feeds big creatures as much as small ones; other food feeds them less
+	Mythic bool    `json:"mythic"` // only the mythical tiers can eat it
 }
 
 // foodKinds are all the food there is. What grows loose in each biome is in looseFood (biome.go); the rest comes from
@@ -52,12 +53,13 @@ var foodKinds = []foodKind{
 	{Name: "emberberry", R: 8, XP: 7, Hunger: 6},
 	{Name: "frostberry", R: 8, XP: 5, Hunger: 6},
 	{Name: "pinecone", R: 10, XP: 8, Hunger: 8},
+	{Name: "ambrosia", R: 14, XP: 70, Hunger: 40, Full: true, Mythic: true}, // the Titan's Rift's own
 }
 
 const meat = 6 // index of meat in foodKinds
 
 const (
-	worldW, worldH = 10000.0, 8000.0
+	worldW, worldH = 20000.0, 16000.0
 	coastStep      = 150.0 // px between the points of the coastline
 	maxHunger      = 100.0
 	spawnGuard     = 3.0  // seconds a new creature cannot be eaten or hurt
@@ -126,6 +128,9 @@ type creature struct {
 	st                    [nStatus]status // its status effects (status.go)
 	stopSafe              float64         // seconds it cannot be frozen or stunned again
 	away                  float64         // seconds it has been out of its home biome
+	grace                 float64         // seconds it may be away before it wastes away: longer just after evolving
+	diving                bool            // under the water (dive.go)
+	oxygen                float64         // its breath, for diving
 	offer                 bool            // it may evolve, and has not chosen
 	stayed                bool            // it has stayed for a stat point at this tier: once is all a tier gives
 	points                int             // stat points to spend
@@ -159,6 +164,7 @@ type foodItem struct {
 	x, y     float64
 	src      *source // the source it grew from; nil for none
 	biome    string  // the biome it grew loose in; "" for none
+	gone     bool    // eaten this step
 }
 
 // eaten is one thing eaten this tick, for the views to animate: food or a creature, and the id of the creature that ate it.
@@ -174,12 +180,14 @@ type arena struct {
 	nextID              int
 	creatures           []*creature
 	food                []*foodItem
+	grid                foodGrid // the food by where it lies, rebuilt each step (grid.go)
 	shots               []*shot
 	coast               []float64 // the coastline: the sea starts at coast[i] px from the west, at y = i*coastStep
 	ponds, bushes, kelp []circle
 	islands, tar        []circle
 	lava, ice           []circle
 	edges               edges
+	rift                circle   // the Titan's Rift
 	rocks, reefs        []circle // crags: land and sea
 	sources             []*source
 	starTimer           float64
@@ -193,7 +201,7 @@ type arena struct {
 }
 
 func newArena(rng *rand.Rand, rate int) *arena {
-	a := &arena{rng: rng, rate: rate, minBots: 24, totalCreatures: 80, foodTarget: maps.Clone(foodTarget)}
+	a := &arena{rng: rng, rate: rate, minBots: 60, totalCreatures: 240, foodTarget: maps.Clone(foodTarget)}
 	a.makeMap()
 	a.world = encodeWorld(a)
 	a.restockFood(math.MaxInt)
@@ -358,7 +366,7 @@ func (a *arena) spawnPoint(sp int, biome string) (float64, float64) {
 }
 
 func (a *arena) add(name string, sp int, xp float64, bot *brain, biome string) *creature {
-	c := &creature{id: a.id(), name: name, bot: bot, sp: sp, xp: xp, hp: speciesList[sp].HP, hunger: maxHunger * 0.8, guard: spawnGuard, born: a.clock, hurtAt: -healDelay}
+	c := &creature{id: a.id(), name: name, bot: bot, sp: sp, xp: xp, hp: speciesList[sp].HP, hunger: maxHunger * 0.8, guard: spawnGuard, born: a.clock, hurtAt: -healDelay, grace: awayGrace, oxygen: maxOxygen}
 	c.nameJSON, _ = json.Marshal(html.EscapeString(name))
 	c.x, c.y = a.spawnPoint(sp, biome)
 	c.angle = a.rng.Float64() * 2 * math.Pi
@@ -388,29 +396,28 @@ func (a *arena) boost(c *creature) {
 }
 
 // evolve answers a creature's offer: into species `to`, one its species leads to, or, for a negative `to`, staying as it
-// is for a stat point, which it may do once a tier. Staying puts the next offer half as far off; that one is only to
-// evolve.
+// is for a stat point, which it may do once a tier. Either way the next bar starts from nothing: no xp carries over,
+// so every tier is earned in full. The offer after a stay is only to evolve.
 func (a *arena) evolve(c *creature, to int) {
 	if c.dead != nil || !c.offer {
 		return
 	}
-	need := tierNeed[c.tier()]
 	if to < 0 {
 		if c.stayed {
 			return
 		}
 		c.offer, c.stayed = false, true
 		c.points++
-		c.progress -= need / 2
+		c.progress = 0
 		return
 	}
 	if !slices.Contains(c.kind().Next, to) {
 		return
 	}
 	c.offer, c.stayed = false, false
-	c.progress -= need
+	c.progress = 0
 	c.sp = to
-	c.st, c.away = [nStatus]status{}, 0 // a new body: its old troubles are gone, and it has time to find its new home
+	c.st, c.away, c.grace = [nStatus]status{}, 0, evolveGrace // a new body: its old troubles are gone, and it has time to find its new home
 	c.hp = c.maxHP()
 	c.hunger = min(maxHunger, c.hunger+25)
 	c.abilityCd = 0
@@ -437,6 +444,7 @@ func (a *arena) upgrade(c *creature, stat string) {
 func (a *arena) step(dt float64) {
 	a.clock += dt
 	a.eaten = a.eaten[:0]
+	a.grid.build(a.food)
 	for _, c := range a.creatures {
 		if c.bot != nil {
 			a.think(c, dt)
@@ -457,7 +465,7 @@ func (a *arena) step(dt float64) {
 		c.x, c.y = max(r, min(worldW-r, c.x)), max(r, min(worldH-r, c.y))
 	}
 	a.growSources(dt)
-	a.restockFood(int(math.Ceil(dt * 60)))
+	a.restockFood(int(math.Ceil(dt * 60 * mapScale * mapScale)))
 	a.restockBots(dt)
 	a.board = encodeBoard(a.creatures)
 }
@@ -480,7 +488,11 @@ func (a *arena) move(c *creature, dt float64) {
 	}
 	t := a.terrain(c.x, c.y)
 	c.wet = t != ground
+	c.breathe(dt)
 	speed := sp.Speed * pace(sp.Habitat, t) * a.tarPaceOf(c) * (1 + speedBonus*float64(c.speedLv))
+	if c.diving {
+		speed *= diveSpeed
+	}
 	if c.flee > 0 {
 		speed *= adrenalineMul
 	}
@@ -513,14 +525,14 @@ func (a *arena) move(c *creature, dt float64) {
 // graze lets each creature eat the food it touches. Most food feeds the big ones less; meat and starfruit feed
 // everyone the same.
 func (a *arena) graze() {
+	ate := false
 	for _, c := range a.creatures {
 		r := c.r()
 		plant := max(0.3, 1-0.08*float64(c.tier()))
-		for i := 0; i < len(a.food); i++ {
-			f := a.food[i]
+		a.grid.near(c.x, c.y, r+maxFoodR, func(f *foodItem) {
 			k := foodKinds[f.kind]
-			if math.Abs(f.x-c.x) > r+k.R || math.Abs(f.y-c.y) > r+k.R || math.Hypot(f.x-c.x, f.y-c.y) > r+k.R*0.3 {
-				continue
+			if f.gone || math.Hypot(f.x-c.x, f.y-c.y) > r+k.R*0.3 || k.Mythic && c.tier() < mythicTier {
+				return
 			}
 			share := plant
 			if k.Full {
@@ -532,10 +544,11 @@ func (a *arena) graze() {
 			a.gain(c, k.XP*share)
 			c.hunger = min(maxHunger, c.hunger+k.Hunger*share)
 			a.eaten = append(a.eaten, eaten{food: true, id: f.id, by: c.id})
-			a.food[i] = a.food[len(a.food)-1]
-			a.food = a.food[:len(a.food)-1]
-			i--
-		}
+			f.gone, ate = true, true
+		})
+	}
+	if ate {
+		a.food = slices.DeleteFunc(a.food, func(f *foodItem) bool { return f.gone })
 	}
 }
 
@@ -609,7 +622,7 @@ func (a *arena) contact() {
 			}
 			rb, rs := big.r(), small.r()
 			d := math.Hypot(big.x-small.x, big.y-small.y)
-			if d >= rb+rs || small.hidden || big.hidden && big.tier() == small.tier() {
+			if d >= rb+rs || small.hidden || big.hidden && big.tier() == small.tier() || apart(big, small) {
 				continue
 			}
 			switch {
@@ -685,10 +698,16 @@ func (a *arena) hurt(by, victim *creature, dmg, knock float64) {
 	}
 }
 
+// eat ends prey, and feeds eater: less, the much smaller the prey (preyWorth), and more for a mythical creature that
+// eats another in the Titan's Rift.
 func (a *arena) eat(eater, prey *creature) {
 	prey.dead = &death{By: eater.name, Cause: "eaten", BySp: eater.sp, Sp: prey.sp, XP: prey.xp, Kills: prey.kills, Secs: a.clock - prey.born}
-	a.gain(eater, 10+prey.xp*0.4)
-	eater.hunger = min(maxHunger, eater.hunger+25+5*float64(prey.tier()))
+	worth := preyWorth(eater.tier() - prey.tier())
+	if eater.tier() >= mythicTier && prey.tier() >= mythicTier && a.biomeAt(eater.x, eater.y) == rift {
+		worth *= riftBonus
+	}
+	a.gain(eater, (10+prey.xp*0.4)*worth)
+	eater.hunger = min(maxHunger, eater.hunger+(25+5*float64(prey.tier()))*min(1, worth))
 	eater.hp = min(eater.maxHP(), eater.hp+0.15*eater.maxHP())
 	eater.kills++
 	a.eaten = append(a.eaten, eaten{id: prey.id, by: eater.id})
@@ -710,12 +729,12 @@ func (a *arena) metabolise(dt float64) {
 		}
 		top := c.maxHP()
 		burned := a.lavaBurns(c, dt)
-		if a.biomeAt(c.x, c.y) == c.kind().Home {
-			c.away = 0
+		if a.atHome(c) {
+			c.away, c.grace = 0, awayGrace
 		} else {
 			c.away += dt
 		}
-		homesick := c.away > awayGrace
+		homesick := c.away > c.grace
 		if homesick {
 			c.hp -= awayDrain * top * dt
 		}

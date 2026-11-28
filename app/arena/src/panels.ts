@@ -127,7 +127,7 @@ export class Panels {
         b.append(icon(here, 52), el('b', '', `Stay ${here.name}`), el('small', '', '+1 stat point: bite, skill, health or speed'), el('small', 'once', 'Once a tier'));
       } else {
         const sp = world.species[to]!;
-        const habitat = el('small', 'habitat', `${HABITAT_LABEL[sp.habitat] ?? ''}${sp.fireproof ? ' · fireproof' : ''} · ${BIOME_NAME[sp.home]}`);
+        const habitat = el('small', 'habitat', `${HABITAT_LABEL[sp.habitat] ?? ''}${sp.fireproof ? ' · fireproof' : ''} · ${BIOME_NAME[sp.home]}${sp.tier >= world.mythicTier ? ` & ${BIOME_NAME.rift}` : ''}`);
         habitat.style.color = HABITAT_COLOR[sp.habitat] ?? '';
         b.append(icon(sp, 52), el('b', '', sp.name), habitat, el('small', 'hpatk', `HP ${sp.hp} · ATK ${sp.atk}`), el('small', '', `${sp.ability.name}: ${skillText(sp.ability)}`));
       }

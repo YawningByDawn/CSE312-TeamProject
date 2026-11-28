@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// newTestArena keeps the map's coast (the sea is east of x = 7300 or so) and biome borders but nothing else: no food,
+// newTestArena keeps the map's coast (the sea is east of x = 14600 or so), the Rift (about 10100, 8000) and biome borders but nothing else: no food,
 // bots, bushes, kelp, ponds, islands, tar, lava, ice, crags or food sources, and nothing grows back.
 func newTestArena() *arena {
 	a := newArena(rand.New(rand.NewPCG(1, 2)), 20)
@@ -280,17 +280,17 @@ func TestEnoughXPOffersTheSpeciesItLeadsTo(t *testing.T) {
 		t.Fatal("evolved into a species the millipede does not lead to")
 	}
 	a.evolve(c, spOf(t, "Compy"))
-	if c.offer || c.kind().Name != "Compy" || c.progress >= tierNeed[0] || c.hp != c.maxHP() {
+	if c.offer || c.kind().Name != "Compy" || c.progress != 0 || c.hp != c.maxHP() {
 		t.Fatalf("after choosing Compy: offer %v, %s, progress %v, hp %v", c.offer, c.kind().Name, c.progress, c.hp)
 	}
 }
 
-func TestStayingGivesAStatPointAndOffersAgainSooner(t *testing.T) {
+func TestStayingGivesAStatPointAndStartsTheBarAgain(t *testing.T) {
 	a := newTestArena()
 	c := put(t, a, "ann", "Raptor", 1000, 1000)
 	c.progress, c.offer = tierNeed[2], true
 	a.evolve(c, -1)
-	if c.offer || c.points != 1 || c.sp != spOf(t, "Raptor") || c.progress != tierNeed[2]/2 {
+	if c.offer || c.points != 1 || c.sp != spOf(t, "Raptor") || c.progress != 0 {
 		t.Fatalf("after staying: offer %v, points %d, %s, progress %v", c.offer, c.points, c.kind().Name, c.progress)
 	}
 	bite := biteDamage(c)
@@ -807,7 +807,7 @@ func TestTheBiomesLieWhereTheyShould(t *testing.T) {
 	for _, c := range []struct {
 		x, y float64
 		want string
-	}{{4000, 400, volcano}, {4000, 7600, tundra}, {600, 4000, swamp}, {4500, 4000, meadow}, {9700, 4000, oceanBiome}} {
+	}{{8000, 800, volcano}, {8000, 15200, tundra}, {1200, 8000, swamp}, {7000, 6000, meadow}, {19400, 8000, oceanBiome}, {a.rift.X, a.rift.Y, rift}} {
 		if got := a.biomeAt(c.x, c.y); got != c.want {
 			t.Errorf("%v, %v is %s, want %s", c.x, c.y, got, c.want)
 		}
@@ -933,7 +933,7 @@ func TestADragonsFireBurnsUntilWaterPutsItOut(t *testing.T) {
 	if phoenix.has(burning) {
 		t.Fatal("a phoenix caught fire")
 	}
-	rex.x, rex.y = 9000, 4000
+	rex.x, rex.y = 19000, 8000
 	a.step(0.05)
 	if rex.has(burning) {
 		t.Fatal("the sea did not put out the fire")
@@ -1131,5 +1131,116 @@ func TestStatusesReachThePlayer(t *testing.T) {
 	}
 	if m.Status["burn"] <= 0 || m.Away <= 0 || a.flags(c)&(512|1<<21) != 512|1<<21 {
 		t.Fatalf("status %v, away %v, flags %b", m.Status, m.Away, a.flags(c))
+	}
+}
+
+func TestOnlyMythicsEatAmbrosiaAndTheRiftIsTheirHome(t *testing.T) {
+	a := newTestArena()
+	x, y := a.rift.X, a.rift.Y
+	rex := put(t, a, "ann", "T-Rex", x, y)
+	griffin := put(t, a, "bea", "Griffin", x+600, y)
+	amb := foodIndex("ambrosia")
+	a.food = []*foodItem{{id: a.id(), kind: amb, x: x + 5, y: y}, {id: a.id(), kind: amb, x: x + 605, y: y}}
+	a.step(0.05)
+	if len(a.food) != 1 || a.food[0].x != x+5 {
+		t.Fatalf("food left %d: a t-rex ate ambrosia or a griffin did not", len(a.food))
+	}
+	if !a.atHome(griffin) || a.atHome(rex) {
+		t.Fatalf("griffin at home %v, t-rex at home %v", a.atHome(griffin), a.atHome(rex))
+	}
+}
+
+func TestPickingOnTheSmallPaysLittleAndMythicFightsInTheRiftPayMore(t *testing.T) {
+	a := newTestArena()
+	dragon := put(t, a, "ann", "Dragon", 3000, 3000)
+	compy := put(t, a, "bea", "Compy", 3000, 3000)
+	raptor := put(t, a, "cy", "Raptor", 3000, 3000)
+	compy.xp, raptor.xp = 100, 100
+	xp := dragon.xp
+	a.eat(dragon, compy)
+	small := dragon.xp - xp
+	if small >= 10+100*0.4 {
+		t.Fatalf("a dragon gained %v for a compy", small)
+	}
+	serpent := put(t, a, "dee", "Sea Serpent", 3000, 3000)
+	serpent.xp = 100
+	xp = dragon.xp
+	a.eat(dragon, serpent)
+	outside := dragon.xp - xp
+	griffin := put(t, a, "eve", "Griffin", a.rift.X, a.rift.Y)
+	griffin.xp = 100
+	dragon.x, dragon.y = a.rift.X, a.rift.Y
+	xp = dragon.xp
+	a.eat(dragon, griffin)
+	if inRift := dragon.xp - xp; inRift <= outside || outside <= small {
+		t.Fatalf("a compy %v, a mythic outside %v, in the Rift %v", small, outside, inRift)
+	}
+}
+
+func TestAfterEvolvingThereIsLongerToFindANewHome(t *testing.T) {
+	a := newTestArena()
+	x, y, _ := a.pointIn(tundra, 400)
+	c := put(t, a, "ann", "Millipede", x, y)
+	c.offer = true
+	a.evolve(c, spOf(t, "Compy"))
+	for range 15 {
+		a.step(1)
+	}
+	if c.away < 14 || c.hp < c.maxHP() {
+		t.Fatalf("away %v, hp %v of %v", c.away, c.hp, c.maxHP())
+	}
+}
+
+func TestADiverIsOutOfReachOfTheSurfaceUntilItsBreathRunsOut(t *testing.T) {
+	a := newTestArena()
+	sx := a.coastX(8000) + 2000
+	mosa := put(t, a, "ann", "Mosasaur", sx, 8000)
+	fish := put(t, a, "bea", "Ichthyosaur", sx+60, 8000)
+	land := put(t, a, "cy", "Plesiosaur", 3000, 3000)
+	a.step(0.05)
+	a.dive(land)
+	if land.diving {
+		t.Fatal("dived on land")
+	}
+	a.dive(fish)
+	if !fish.diving {
+		t.Fatal("a sea creature in the sea did not dive")
+	}
+	hp := fish.hp
+	for range 10 {
+		a.step(0.05)
+	}
+	a.useAbility(fish)
+	if fish.hp != hp || fish.abilityCd != 0 {
+		t.Fatalf("a diver was bitten (%v from %v) or used its skill", fish.hp, hp)
+	}
+	a.useAbility(mosa)
+	if fish.hp != hp {
+		t.Fatal("a skill from the surface hurt a diver")
+	}
+	for range 200 {
+		a.step(0.05)
+	}
+	if fish.diving {
+		t.Fatalf("still under after its breath ran out: oxygen %v", fish.oxygen)
+	}
+	o := fish.oxygen
+	a.step(0.5)
+	if fish.dead == nil && fish.oxygen <= o {
+		t.Fatal("did not breathe again at the surface")
+	}
+}
+
+func TestBotsDiveToGetAway(t *testing.T) {
+	a := newTestArena()
+	sx := a.coastX(8000) + 2000
+	bot := put(t, a, "bot", "Ichthyosaur", sx, 8000)
+	bot.bot = &brain{lifespan: 1e9, wary: 1, bold: 0.5}
+	put(t, a, "ann", "Livyatan", sx+150, 8000)
+	a.step(0.05)
+	a.decide(bot)
+	a.think(bot, 0.05)
+	if bot.bot.mode != fleeing || !bot.diving {
+		t.Fatalf("mode %d, diving %v", bot.bot.mode, bot.diving)
 	}
 }

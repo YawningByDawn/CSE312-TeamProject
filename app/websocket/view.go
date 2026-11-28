@@ -138,7 +138,8 @@ func (a *arena) view(v viewer) []byte {
 // flags packs a creature's state for the view: 1 hidden, 2 boosting, 4 a bot, 8 spawn-protected, 16 in water,
 // 32 using its ability, 64 charging, 128 hurt just now, 256 its tail bitten just now, 512 burning (in lava or set
 // alight), 1024 dazed, 2048 sliding on ice, 4096 poisoned, 8192 bleeding, 16384 blinded, 32768 chilled, 65536 frozen,
-// 131072 stunned, 262144 turned to stone, 524288 shocked, 1048576 frightened, 2097152 out of its home biome.
+// 131072 stunned, 262144 turned to stone, 524288 shocked, 1048576 frightened, 2097152 out of its home biome,
+// 4194304 diving.
 func (a *arena) flags(c *creature) int {
 	f := 0
 	lava := c.kind().Habitat != air && !c.kind().Fireproof && inside(a.lava, c.x, c.y) != nil
@@ -146,7 +147,7 @@ func (a *arena) flags(c *creature) int {
 	for i, on := range []bool{c.hidden, c.dash > 0, c.bot != nil, c.guard > 0, c.wet, c.fx > 0, c.charging > 0, a.clock-c.hurtAt < 0.2,
 		c.tailBit > 0, lava || c.has(burning), c.has(dazed), a.onIce(c), c.has(poisoned), c.has(bleeding), c.has(blinded),
 		c.has(chilled), c.has(frozen), stun.left > 0, stun.left > 0 && stun.how == stoneFx, stun.left > 0 && stun.how == shockFx,
-		c.has(feared), c.away > 0} {
+		c.has(feared), c.away > 0, c.diving} {
 		if on {
 			f |= 1 << i
 		}

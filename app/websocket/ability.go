@@ -54,12 +54,12 @@ func reach(c *creature) float64 {
 
 // hittable says whether `by`'s ability can hurt o.
 func hittable(by, o *creature) bool {
-	return o != by && o.dead == nil && !o.hidden && o.guard == 0
+	return o != by && o.dead == nil && !o.hidden && o.guard == 0 && !apart(by, o)
 }
 
 // useAbility starts a creature's ability, if it is ready. Using it ends spawn protection.
 func (a *arena) useAbility(c *creature) {
-	if c.dead != nil || c.abilityCd > 0 || c.stopped() {
+	if c.dead != nil || c.abilityCd > 0 || c.stopped() || c.diving {
 		return
 	}
 	ab := c.kind().Ability

@@ -37,6 +37,7 @@ export interface Rig {
   a: number;
   r: number;
   dt: number;
+  travel: number; // how far its hip has gone, in its radii: a serpent's waves stay put on the ground as it goes
 }
 
 interface Pose {
@@ -84,11 +85,12 @@ export function stepRig(rig: Rig | undefined, x: number, y: number, a: number, r
   const hx = x + Math.cos(a) * HIP * r;
   const hy = y + Math.sin(a) * HIP * r;
   if (!rig || rig.link !== link || Math.hypot(rig.chain[0]![0] - hx, rig.chain[0]![1] - hy) > r * 4) {
-    rig = { chain: [], link, feet: [], next: 0, x, y, a, r, dt: 0 };
+    rig = { chain: [], link, feet: [], next: 0, x, y, a, r, dt: 0, travel: 0 };
     for (let i = 0; i < 13; i++) rig.chain.push([hx - Math.cos(a) * link * i, hy - Math.sin(a) * link * i]);
   }
   rig.dt = dt;
   const ch = rig.chain;
+  rig.travel += Math.hypot(hx - ch[0]![0], hy - ch[0]![1]) / r;
   ch[0] = [hx, hy];
   let anchor = a;
   const limit = Math.PI / 9;
@@ -287,9 +289,13 @@ export function tail(c: Ctx, t: number, mv: number, x0: number, len: number, w: 
   return { x: ex, y: ey, a: Math.atan2(ey - py, ex - px) };
 }
 
+const SLITHER = TAU / 1.6; // a full S every 1.6 radii along the body
+
 /** A long body from `from` (its tail end, behind) to `to` (its head), thick at the front and thin at the tail:
- * snakes and serpents. With a rig the body lies along the creature's own path, slithering as it goes. Returns the
- * head's place and the body's points. */
+ * snakes and serpents. With a rig the body lies along the creature's own path and slithers: S-shaped waves along it,
+ * fixed to the ground, so as it goes forward each bend runs back down the body and every part follows the head's
+ * track (lateral undulation). The head swings least, the middle most. Returns the head's place and the body's
+ * points. */
 export function serpent(c: Ctx, t: number, mv: number, from: number, to: number, w: number, fill: string, stroke: string, amp = 0.32): { x: number; y: number; a: number; pts: [number, number][] } {
   const n = 18;
   const pts: [number, number][] = [];
@@ -297,7 +303,10 @@ export function serpent(c: Ctx, t: number, mv: number, from: number, to: number,
     const x = from + ((to - from) * i) / n;
     const fade = 0.3 + (0.7 * (n - i)) / n;
     if (pose.rig) {
-      const p = spine(-x, Math.sin(t * 6 - x * 3) * amp * 0.35 * (0.25 + mv) * fade);
+      const u = (to - x) / (to - from); // 0 at the head, 1 at the tail's tip
+      const swing = Math.min(1, 0.25 + u * 2.4) * (1 - u * 0.35);
+      const wave = Math.sin(SLITHER * (pose.rig.travel + x)) * amp * 0.62 * swing + Math.sin(t * 2.4 - x * 3) * 0.03 * u;
+      const p = spine(-x, wave);
       pts.push([p.x, p.y]);
     } else {
       pts.push([x, Math.sin(t * 5 - x * 2.2) * amp * (0.45 + mv * 0.55) * fade]);

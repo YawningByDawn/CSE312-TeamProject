@@ -269,6 +269,11 @@ code {
   color: #4a2a08;
 }
 
+#dive-btn {
+  background: rgba(90, 184, 255, 0.88);
+  color: #0e2a44;
+}
+
 .or {
   margin: 14px 0 0;
   color: var(--soft);

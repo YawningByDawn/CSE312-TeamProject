@@ -32,7 +32,8 @@ const treeView = new Tree($<HTMLCanvasElement>('tree-canvas'), $('tree-scroller'
 // for scripts that drive the game in a browser, as the old game's `window.__hg`
 (window as unknown as { __gg: { net: Net; tree: Tree } }).__gg = { net, tree: treeView };
 const hud = new Hud();
-const input = new Input(canvas, $('touch'), $<HTMLButtonElement>('boost-btn'), $<HTMLButtonElement>('ability-btn'));
+const diveButton = $<HTMLButtonElement>('dive-btn');
+const input = new Input(canvas, $('touch'), $<HTMLButtonElement>('boost-btn'), $<HTMLButtonElement>('ability-btn'), diveButton);
 const panels = new Panels($('evolve'), $('stats'), {
   evolve: (to) => net.send({ type: 'evolve', to }),
   upgrade: (stat) => net.send({ type: 'upgrade', stat }),
@@ -43,7 +44,10 @@ let lineage: number[] = []; // the species this life has been, in order
 let deathTimer = 0;
 
 const TIPS = [
-  'Bite a bigger creature on its tail (the yellow target) and it cannot bite you back.',
+  'Bite a bigger creature on its tail and it cannot bite you back.',
+  'Sea and amphibious creatures can dive in water (Q): nothing on the surface can see or bite you, while your breath lasts.',
+  "Mythical creatures: the Titan's Rift in the middle of the map is your home too, and only you can eat its ambrosia.",
+  'Eating creatures much smaller than you is hardly worth it: hunt your own size.',
   'Lava burns anything that is not fireproof, so fireproof creatures can hide in it.',
   'On Frostmarch ice everyone slides, except the creatures born there.',
   'Skills grow with their level: wider stomps, longer charges, and three or five shots at once.',
@@ -268,10 +272,16 @@ function frame(now: number): void {
     }
     if (input.takeBoost()) net.send({ type: 'boost' });
     if (input.takeSkill()) net.send({ type: 'ability' });
+    if (input.takeDive()) net.send({ type: 'dive' });
   } else {
     input.takeBoost();
     input.takeSkill();
+    input.takeDive();
   }
+  const diveShown = !!alive && (alive.canDive || alive.diving);
+  if (diveButton.hidden === diveShown) diveButton.hidden = !diveShown;
+  const diveText = alive?.diving ? 'Up' : 'Dive';
+  if (diveButton.textContent !== diveText) diveButton.textContent = diveText;
 
   const says = net.status === 'lost' ? 'Connection lost, reconnecting…' : net.status === 'kicked' ? 'You opened the game in another tab.' : net.status === 'connecting' ? 'Connecting…' : '';
   status.hidden = says === '';

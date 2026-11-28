@@ -86,6 +86,10 @@ func RunHub() {
 				p.boost = true
 			case "ability":
 				p.ability = true
+			case "dive":
+				if p.cr != nil {
+					ar.dive(p.cr)
+				}
 			case "evolve":
 				if p.cr != nil {
 					ar.evolve(p.cr, *in.msg.To)

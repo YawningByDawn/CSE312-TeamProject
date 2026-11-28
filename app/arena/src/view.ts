@@ -4,7 +4,7 @@ import { type Rig, stepRig } from './shapes';
 import { biomeAt } from './geo';
 import type { Net } from './net';
 import { drawCover, drawFood, drawGround, drawPonds, drawTerrain, type Rect } from './scene';
-import { BLEEDING, BLINDED, BOOSTING, BOT, BURNING, CHARGING, CHILLED, DAZED, FEARED, FROZEN, GUARDED, HIDDEN, HURT, POISONED, SHOCKED, STONE, STUNNED, TAIL_BIT, USING, WET, type Biome, type BoardRow, type Creature, type MeAlive, type MeDead, type Snap, type Species, type World } from './types';
+import { BLEEDING, BLINDED, BOOSTING, BOT, BURNING, CHARGING, CHILLED, DAZED, DIVING, FEARED, FROZEN, GUARDED, HIDDEN, HURT, POISONED, SHOCKED, STONE, STUNNED, TAIL_BIT, USING, WET, type Biome, type BoardRow, type Creature, type MeAlive, type MeDead, type Snap, type Species, type World } from './types';
 
 // The world as one frame sees it: a little in the past, between the two snapshots either side of that moment, so
 // creatures glide at any tick rate. A snapshot's events play as the frame passes it: food and prey slide into
@@ -169,6 +169,9 @@ export class View {
       const r = d.s.r * 2;
       return d.x + r > v.x0 && d.x - r < v.x1 && d.y + r > v.y0 && d.y - r < v.y1;
     };
+    const meDiving = !!(mine && mine.flags & DIVING);
+    // a diver is out of sight from the surface: others on it see only ripples
+    const unseen = (d: Drawn): boolean => !!(d.flags & DIVING) && d !== mine && !meDiving;
     for (const d of drawn) {
       if (!visible(d) || d.flags & WET && d.s.habitat !== 'air') continue;
       const lift = d.s.habitat === 'air' ? 0.7 : 0; // fliers cast their shadow further off
@@ -179,6 +182,19 @@ export class View {
     const ring = (d: Drawn): string | null => (myTier < 0 || d === mine || d.s.tier === myTier ? null : d.s.tier > myTier ? PREDATOR : PREY);
     for (const d of drawn) {
       if (!visible(d) || d === mine && d.flags & HIDDEN) continue;
+      if (unseen(d)) {
+        this.ripples(c, d, t);
+        continue;
+      }
+      if (d.flags & DIVING) { // under the water: dim and blue
+        this.creature(c, d, t, 0.55, null, scale);
+        c.beginPath();
+        c.arc(d.x, d.y, d.s.r * 1.05, 0, TAU);
+        c.fillStyle = 'rgba(20,70,130,0.35)';
+        c.fill();
+        if (Math.random() < 0.15) this.fx.emit('water', d.x + Math.cos(d.a) * d.s.r * 0.6, d.y + Math.sin(d.a) * d.s.r * 0.6, 1, 12);
+        continue;
+      }
       this.creature(c, d, t, d.flags & HIDDEN && d.flags & WET && d.s.habitat === 'amph' ? 0.3 : 1, d.flags & HIDDEN ? null : ring(d), scale);
     }
     for (const id of this.echoes.keys()) if (!byId.get(id) || !(byId.get(id)!.flags & CHARGING)) this.echoes.delete(id);
@@ -196,8 +212,6 @@ export class View {
     }
     this.shots(c, A, B, k, world, t);
     this.effects(c, world, byId, t, dt);
-    // weak spots: where a creature bigger than me can be bitten without biting back
-    for (const d of drawn) if (visible(d) && !(d.flags & HIDDEN) && ring(d) === PREDATOR) this.weakSpot(c, d, t, scale);
     const biome = biomeAt(world, this.camX, this.camY);
 
     // the weather, then names and hp, in screen space
@@ -207,7 +221,7 @@ export class View {
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     for (const d of drawn) {
-      if (!visible(d) || (d.flags & HIDDEN && d !== mine)) continue;
+      if (!visible(d) || (d.flags & HIDDEN && d !== mine) || unseen(d)) continue;
       const r = d.s.r;
       const sx = (d.x - this.camX) * scale + w / 2;
       const sy = (d.y - this.camY) * scale + h / 2;
@@ -516,44 +530,18 @@ export class View {
     return rig;
   }
 
-  /** A predator's weak spot: a pulsing target at its tail, flashing when it is bitten there. */
-  private weakSpot(c: CanvasRenderingContext2D, d: Drawn, t: number, scale: number): void {
-    const R = d.s.r;
-    const x = d.x - Math.cos(d.a) * R * 0.95;
-    const y = d.y - Math.sin(d.a) * R * 0.95;
-    const r = Math.max(R * 0.5, 11 / scale);
-    const bitten = d.flags & TAIL_BIT;
-    const pulse = (Math.sin(t * 5 + d.id) + 1) / 2;
-    const color = bitten ? '#ff5a3a' : '#ffd23a';
-    const px = 1 / scale; // a screen pixel, in world units
-    c.save();
-    c.beginPath();
-    c.arc(x, y, r * (0.95 + pulse * 0.12), 0, TAU);
-    c.fillStyle = bitten ? 'rgba(255,90,58,0.45)' : `rgba(255,210,58,${0.22 + pulse * 0.18})`;
-    c.fill();
-    c.lineWidth = 3.5 * px;
-    c.strokeStyle = 'rgba(40,30,10,0.55)';
-    c.stroke();
-    c.setLineDash([6 * px, 4 * px]);
-    c.lineDashOffset = -t * 24 * px;
-    c.lineWidth = 3 * px;
-    c.strokeStyle = color;
-    c.stroke();
-    c.setLineDash([]);
-    // two fangs in the middle: bite here
-    for (const s of [-1, 1]) {
+  /** Where a diver is, seen from the surface: rings spreading on the water and a few bubbles. */
+  private ripples(c: CanvasRenderingContext2D, d: Drawn, t: number): void {
+    const r = d.s.r;
+    c.lineWidth = 2;
+    for (let k = 0; k < 2; k++) {
+      const p = (t * 0.6 + k * 0.5 + d.id * 0.37) % 1;
       c.beginPath();
-      c.moveTo(x + s * 5 * px - 4 * px, y - 5 * px);
-      c.lineTo(x + s * 5 * px + 4 * px, y - 5 * px);
-      c.lineTo(x + s * 5 * px, y + 7 * px);
-      c.closePath();
-      c.fillStyle = '#fffaf0';
-      c.fill();
-      c.lineWidth = 1.5 * px;
-      c.strokeStyle = 'rgba(40,30,10,0.8)';
+      c.ellipse(d.x, d.y, r * (0.4 + p), r * (0.3 + p * 0.75), 0, 0, TAU);
+      c.strokeStyle = `rgba(230,248,255,${0.35 * (1 - p)})`;
       c.stroke();
     }
-    c.restore();
+    if (Math.random() < 0.05) this.fx.emit('water', d.x + (Math.random() - 0.5) * r, d.y + (Math.random() - 0.5) * r, 1, 8);
   }
 
   /** Shots in flight, between A and B: glowing, trailing balls in the colours of whoever spat them. */
