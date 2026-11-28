@@ -264,63 +264,85 @@ export interface Rect {
 
 const touches = (o: Circle, v: Rect, pad = 0): boolean => o.x + o.r + pad > v.x0 && o.x - o.r - pad < v.x1 && o.y + o.r + pad > v.y0 && o.y - o.r - pad < v.y1;
 
-/** The coastline's points, x east at y, from the top of the world to the bottom. */
-function coastPoints(w: World): [number, number][] {
-  return w.coast.map((x, i) => [x, i * w.coastStep]);
-}
-
+/** The ground in view: grass, the swamp, volcano and tundra over it, the Rift, then the beach and the sea. Each is
+ * painted only where it can show (land up to the coast, the sea from it), since every full-screen fill costs a frame
+ * dearly on a big or high-density screen. */
 export function drawGround(c: Ctx, w: World | null, v: Rect, t: number): void {
-  c.fillStyle = '#4f7d45';
-  c.fillRect(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0);
   const W = w?.w ?? 1e6;
   const H = w?.h ?? 1e6;
+  // past the world's edge, only where the view reaches it
+  c.fillStyle = '#4f7d45';
+  if (v.x0 < 0) c.fillRect(v.x0, v.y0, -v.x0, v.y1 - v.y0);
+  if (v.x1 > W) c.fillRect(W, v.y0, v.x1 - W, v.y1 - v.y0);
+  if (v.y0 < 0) c.fillRect(v.x0, v.y0, v.x1 - v.x0, -v.y0);
+  if (v.y1 > H) c.fillRect(v.x0, H, v.x1 - v.x0, v.y1 - H);
   const x0 = Math.max(0, v.x0);
   const y0 = Math.max(0, v.y0);
-  c.fillStyle = grassPattern(c);
-  c.fillRect(x0, y0, Math.min(W, v.x1) - x0, Math.min(H, v.y1) - y0);
-  if (!w) return;
-  const e = w.edges;
-  for (const which of ['swamp', 'volcano', 'tundra'] as const) {
-    const near =
-      which === 'swamp' ? v.x0 < Math.max(...e.swamp) : which === 'volcano' ? v.y0 < Math.max(...e.volcano) : v.y1 > Math.min(...e.tundra);
-    if (!near) continue;
-    c.save();
-    region(c, w, which);
-    c.clip();
-    c.fillStyle = biomeTile[which]!(c);
-    c.fillRect(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0);
-    c.restore();
-    region(c, w, which); // a soft border
-    c.strokeStyle = which === 'tundra' ? 'rgba(255,255,255,0.55)' : which === 'volcano' ? 'rgba(40,30,25,0.35)' : 'rgba(50,70,40,0.35)';
-    c.lineWidth = 16;
-    c.stroke();
+  const y1 = Math.min(H, v.y1);
+  if (!w) {
+    c.fillStyle = grassPattern(c);
+    c.fillRect(x0, y0, Math.min(W, v.x1) - x0, y1 - y0);
+    return;
   }
-  drawRift(c, w, v, t);
-  const pts = coastPoints(w);
-  // the sea when the coast is on screen: where it runs furthest west among the rows in view (not the whole map's
-  // coast, which waves far enough east and west that the sea would be missed where it bulges west)
+  // the coast along the rows in view: land reaches `east` at most, and the sea starts at `west` or further east
   const first = Math.max(0, Math.floor(v.y0 / w.coastStep) - 1);
   const last = Math.min(w.coast.length - 1, Math.ceil(v.y1 / w.coastStep) + 1);
   let west = Infinity;
-  for (let i = first; i <= last; i++) west = Math.min(west, w.coast[i]!);
+  let east = -Infinity;
+  for (let i = first; i <= last; i++) {
+    west = Math.min(west, w.coast[i]!);
+    east = Math.max(east, w.coast[i]!);
+  }
+  const landX1 = Math.min(v.x1, W, east + 4);
+  if (landX1 > x0) {
+    const e = w.edges;
+    // a view wholly inside the swamp, volcano or tundra needs neither the grass under it nor a clip
+    const within = v.x1 < Math.min(...e.swamp) ? 'swamp' : v.y1 < Math.min(...e.volcano) ? 'volcano' : v.y0 > Math.max(...e.tundra) ? 'tundra' : null;
+    if (!within) {
+      c.fillStyle = grassPattern(c);
+      c.fillRect(x0, y0, landX1 - x0, y1 - y0);
+    }
+    for (const which of ['swamp', 'volcano', 'tundra'] as const) {
+      const near =
+        which === 'swamp' ? v.x0 < Math.max(...e.swamp) : which === 'volcano' ? v.y0 < Math.max(...e.volcano) : v.y1 > Math.min(...e.tundra);
+      if (!near) continue;
+      c.save();
+      if (which !== within) {
+        region(c, w, which);
+        c.clip();
+      }
+      c.fillStyle = biomeTile[which]!(c);
+      c.fillRect(x0, y0, landX1 - x0, y1 - y0);
+      c.restore();
+      region(c, w, which); // a soft border
+      c.strokeStyle = which === 'tundra' ? 'rgba(255,255,255,0.55)' : which === 'volcano' ? 'rgba(40,30,25,0.35)' : 'rgba(50,70,40,0.35)';
+      c.lineWidth = 16;
+      c.stroke();
+    }
+    drawRift(c, w, v, t);
+  }
   if (west - 160 < v.x1) {
-    // the beach, a band of sand west of the waterline, then the sea
-    const band = (shift: number, fill: string | CanvasGradient): void => {
+    // the beach, two bands of sand west of the waterline, then the sea east of it: each only along the rows in view
+    const strip = (from: number, to: number, fill: string | CanvasGradient): void => {
       c.beginPath();
-      for (const [x, y] of pts) c.lineTo(x - shift, y);
-      c.lineTo(W, H + w.coastStep);
-      c.lineTo(W, 0);
+      for (let i = first; i <= last; i++) c.lineTo(w.coast[i]! - from, i * w.coastStep);
+      if (to === -Infinity) {
+        c.lineTo(W, last * w.coastStep);
+        c.lineTo(W, first * w.coastStep);
+      } else {
+        for (let i = last; i >= first; i--) c.lineTo(w.coast[i]! - to, i * w.coastStep);
+      }
       c.closePath();
       c.fillStyle = fill;
       c.fill();
     };
-    band(130, '#e8d6a2');
-    band(40, '#d8c287');
+    strip(130, 40, '#e8d6a2');
+    strip(40, 0, '#d8c287');
     const deep = c.createLinearGradient(Math.min(...w.coast), 0, W, 0);
     deep.addColorStop(0, '#6cc2dc');
     deep.addColorStop(0.25, '#3c93c0');
     deep.addColorStop(1, '#1d5f8f');
-    band(0, deep);
+    strip(0, -Infinity, deep);
     for (const isl of w.islands) {
       if (!touches(isl, v, 160)) continue;
       for (const [grow, fill] of [[110, 'rgba(255,255,255,0.35)'], [70, '#e8d6a2'], [40, '#d8c287'], [0, '']] as const) {
@@ -345,13 +367,16 @@ export function drawGround(c: Ctx, w: World | null, v: Rect, t: number): void {
       const phase = (t * 0.22 + k / 3) % 1;
       c.strokeStyle = `rgba(255,255,255,${0.55 * (1 - phase)})`;
       c.beginPath();
-      for (const [x, y] of pts) c.lineTo(x + 18 + (1 - phase) * 70 + Math.sin(y / 80 + t) * 6, y);
+      for (let i = first; i <= last; i++) {
+        const y = i * w.coastStep;
+        c.lineTo(w.coast[i]! + 18 + (1 - phase) * 70 + Math.sin(y / 80 + t) * 6, y);
+      }
       c.stroke();
     }
     c.strokeStyle = 'rgba(255,255,255,0.75)';
     c.lineWidth = 4;
     c.beginPath();
-    for (const [x, y] of pts) c.lineTo(x + 2, y);
+    for (let i = first; i <= last; i++) c.lineTo(w.coast[i]! + 2, i * w.coastStep);
     c.stroke();
   }
   c.strokeStyle = '#3f6b37';
