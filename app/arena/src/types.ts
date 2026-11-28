@@ -2,6 +2,17 @@
 
 export type Biome = 'meadow' | 'swamp' | 'volcano' | 'tundra' | 'ocean' | 'rift';
 
+/** The Titan's Rift's mood, after the server's apex (app/websocket/apex.go). */
+export type Theme = 'calm' | 'inferno' | 'blizzard' | 'flood' | 'bog' | 'storm';
+
+/** The server's apex, the mythical creature with the most xp, and the Rift's theme after it. */
+export interface Apex {
+  theme: Theme;
+  id?: number; // none while there is no apex
+  sp: number; // -1 for none
+  name?: string;
+}
+
 /** The biome borders: the volcano's southern edge and the tundra's northern one as y at x = i * step, the swamp's
  * eastern edge as x at y = i * step. */
 export interface Edges {
@@ -90,6 +101,8 @@ export interface World {
   rift: Circle; // the Titan's Rift: home to every mythical creature, and where ambrosia grows
   mythicTier: number; // the first mythical tier
   diveCooldown: number; // seconds after coming up before a creature can dive again
+  lake: Circle; // in the middle of the Rift
+  river: { pts: [number, number][]; half: number }; // from the lake east to the sea: its middle, and half its width
   lava: Circle[];
   ice: Circle[];
   edges: Edges;
@@ -126,7 +139,7 @@ export interface MeAlive {
 export interface MeDead {
   alive: false;
   by: string; // '' when they starved or burned
-  cause: 'eaten' | 'starved' | 'lava' | 'burn' | 'poison' | 'bleed' | 'away';
+  cause: 'eaten' | 'starved' | 'lava' | 'burn' | 'poison' | 'bleed' | 'away' | 'rift';
   bySp: number;
   sp: number;
   xp: number;
@@ -161,6 +174,7 @@ export interface StateMessage {
   p: ShotRow[];
   e: EatRow[];
   lb: BoardRow[];
+  apex: Apex;
 }
 
 export const HIDDEN = 1;
@@ -225,5 +239,6 @@ export interface Snap {
   shots: Map<number, Shot>;
   eaten: EatRow[];
   board: BoardRow[];
+  apex: Apex;
   played: boolean; // its events have been shown
 }

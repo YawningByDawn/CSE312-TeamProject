@@ -188,8 +188,15 @@ type arena struct {
 	islands, tar        []circle
 	lava, ice           []circle
 	edges               edges
-	rift                circle   // the Titan's Rift
-	rocks, reefs        []circle // crags: land and sea
+	rift                circle // the Titan's Rift
+	lake                circle // the lake in the middle of the Rift (river.go)
+	river               river
+	apex                *creature // the server's apex (apex.go); nil for none
+	apexBot             *creature // the apex bot, while it lives
+	apexTimer           float64   // seconds until another apex bot comes
+	theme               string    // the Rift's, after its apex
+	apexJSON            []byte    // the apex and theme, for the state messages
+	rocks, reefs        []circle  // crags: land and sea
 	sources             []*source
 	starTimer           float64
 	eaten               []eaten
@@ -209,6 +216,8 @@ func newArena(rng *rand.Rand, rate int) *arena {
 	for range a.totalCreatures {
 		a.spawnBot()
 	}
+	a.spawnApex()
+	a.crown(0)
 	a.board = encodeBoard(a.creatures)
 	return a
 }
@@ -250,8 +259,11 @@ func (a *arena) coastX(y float64) float64 {
 }
 
 func (a *arena) terrain(x, y float64) int {
-	if x > a.coastX(y) && inside(a.islands, x, y) == nil {
+	if x > a.coastX(y) && inside(a.islands, x, y) == nil || a.inLake(x, y) || a.inRiver(x, y) {
 		return ocean
+	}
+	if a.theme == flood && math.Hypot(x-a.rift.X, y-a.rift.Y) < a.rift.R {
+		return ocean // a sea apex floods the Rift
 	}
 	for _, p := range a.ponds {
 		if math.Abs(x-p.X) < p.R && math.Hypot(x-p.X, y-p.Y) < p.R {
@@ -336,7 +348,8 @@ func (a *arena) restockFood(n int) {
 			have[f.biome]++
 		}
 	}
-	for b, want := range a.foodTarget {
+	for _, b := range append(slices.Clone(biomeOrder), rift) {
+		want := a.foodTarget[b]
 		for ; n > 0 && have[b] < want; n-- {
 			a.growFood(b)
 			have[b]++
@@ -468,6 +481,7 @@ func (a *arena) step(dt float64) {
 	a.growSources(dt)
 	a.restockFood(int(math.Ceil(dt * 60 * mapScale * mapScale)))
 	a.restockBots(dt)
+	a.crown(dt)
 	a.board = encodeBoard(a.creatures)
 }
 
@@ -519,6 +533,7 @@ func (a *arena) move(c *creature, dt float64) {
 	c.vy += (ty - c.vy) * k
 	c.x = max(sp.R, min(worldW-sp.R, c.x+c.vx*dt))
 	c.y = max(sp.R, min(worldH-sp.R, c.y+c.vy*dt))
+	a.gale(c, dt)
 	a.keepOffCrags(c)
 	c.hidden = sp.Hides && (a.covered(c.x, c.y, sp.R) || sp.Habitat == amph && c.wet)
 }
@@ -730,6 +745,11 @@ func (a *arena) metabolise(dt float64) {
 		}
 		top := c.maxHP()
 		burned := a.lavaBurns(c, dt)
+		scorched := a.scorched(c)
+		if scorched {
+			c.hp -= riftScorch * top * dt
+			c.hurtAt = a.clock
+		}
 		if a.atHome(c) {
 			c.away, c.grace = 0, awayGrace
 		} else {
@@ -751,6 +771,8 @@ func (a *arena) metabolise(dt float64) {
 			cause := "starved"
 			if burned {
 				cause = "lava"
+			} else if scorched {
+				cause = "rift"
 			} else if homesick && c.hunger > 0 {
 				cause = "away"
 			}
@@ -790,12 +812,13 @@ func (a *arena) restockBots(dt float64) {
 func (a *arena) spawnBot() {
 	roll := a.rng.Float64()
 	biome := meadow
-	for b, share := range biomeShare {
-		if roll < share {
+	for _, b := range biomeOrder {
+		if share := biomeShare[b]; roll < share {
 			biome = b
 			break
+		} else {
+			roll -= share
 		}
-		roll -= share
 	}
 	r := a.rng.Float64()
 	want := int(r * r * r * float64(botTopTier+1))

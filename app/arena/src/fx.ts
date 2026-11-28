@@ -1,4 +1,19 @@
-import type { Biome } from './types';
+import type { Biome, Theme } from './types';
+
+/** What weather to draw: a biome's, or in the Titan's Rift its theme's; null for none. */
+export type Weather = Biome | Theme | null;
+
+/** How many flakes, embers, drops or fireflies each weather has. */
+const WEATHER_COUNT: Record<string, number> = { tundra: 110, swamp: 26, blizzard: 170, inferno: 55, storm: 130, flood: 90, bog: 22 };
+
+/** A wash of colour over the screen for each weather. */
+const WEATHER_TINT: Record<string, string> = {
+  blizzard: 'rgba(235,245,255,0.16)',
+  inferno: 'rgba(255,90,20,0.07)',
+  storm: 'rgba(12,16,26,0.2)',
+  flood: 'rgba(40,90,140,0.06)',
+  bog: 'rgba(90,96,40,0.08)',
+};
 
 // Effects: what skills look like going off, and the weather of each biome. Everything here grows with a skill's
 // level (0 to 5): more particles, wider rings, longer trails. What happens on the ground (a stomp's shockwaves, cracks
@@ -122,6 +137,9 @@ export class Fx {
   private bolts: Bolt[] = [];
   private trails = new Map<number, { x: number; y: number }[]>();
   private flakes: Flake[] = [];
+  private weatherKind: Weather = null;
+  private flash = 0; // a lightning flash, fading
+  private bolt: [number, number][] = [];
 
   /** Throws n particles of a style out from x, y. */
   emit(style: string, x: number, y: number, n: number, speed: number, spread = TAU, dir = 0): void {
@@ -432,42 +450,137 @@ export class Fx {
     });
   }
 
-  /** The weather of the biome the camera is in, over the whole screen: snow in Frostmarch, fireflies in Mirewood. */
-  weather(c: CanvasRenderingContext2D, w: number, h: number, biome: Biome | null, t: number, dt: number): void {
-    const want = biome === 'tundra' ? 110 : biome === 'swamp' ? 26 : 0;
+  /** The weather where the camera is, over the whole screen: snow in Frostmarch, fireflies in Mirewood, and in the
+   * Titan's Rift whatever its apex brings: a blizzard, rising embers, a thunderstorm, rain, or a misty bog. All plain
+   * shapes, no blur, so it stays cheap. */
+  weather(c: CanvasRenderingContext2D, w: number, h: number, kind: Weather, t: number, dt: number): void {
+    if (kind !== this.weatherKind) {
+      this.weatherKind = kind;
+      this.flakes = [];
+    }
+    const want = WEATHER_COUNT[kind ?? ''] ?? 0;
     while (this.flakes.length < want) {
       this.flakes.push({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - 0.5) * 20, vy: 0, r: 1 + Math.random() * 2.5, phase: Math.random() * TAU });
     }
     if (this.flakes.length > want) this.flakes.length = want;
-    for (const f of this.flakes) {
-      if (biome === 'tundra') {
-        f.x += (f.vx + Math.sin(t + f.phase) * 15) * dt;
-        f.y += (30 + f.r * 12) * dt;
-      } else {
-        f.x += Math.sin(t * 0.7 + f.phase) * 12 * dt;
-        f.y += Math.cos(t * 0.9 + f.phase) * 12 * dt;
+    if (want === 0) return;
+    const tint = WEATHER_TINT[kind ?? ''];
+    if (tint) {
+      c.fillStyle = tint;
+      c.fillRect(0, 0, w, h);
+    }
+    if (kind === 'bog') { // slow banks of mist
+      for (let k = 0; k < 5; k++) {
+        const x = ((t * 14 + k * 397) % (w + 600)) - 300;
+        const y = h * (0.15 + 0.17 * k);
+        c.fillStyle = 'rgba(210,220,170,0.08)';
+        c.beginPath();
+        c.ellipse(x, y, 320, 90, 0, 0, TAU);
+        c.fill();
       }
-      if (f.y > h + 10) f.y = -10;
-      if (f.y < -10) f.y = h + 10;
-      if (f.x > w + 10) f.x = -10;
-      if (f.x < -10) f.x = w + 10;
-      if (biome === 'tundra') {
+    }
+    c.lineCap = 'round';
+    // move everything, then draw each kind in as few calls as can be: one path for all the streaks or drops
+    for (const f of this.flakes) {
+      switch (kind) {
+        case 'tundra':
+          f.x += (f.vx + Math.sin(t + f.phase) * 15) * dt;
+          f.y += (30 + f.r * 12) * dt;
+          break;
+        case 'blizzard':
+          f.x += (160 + f.r * 30 + Math.sin(t * 3 + f.phase) * 30) * dt;
+          f.y += (120 + f.r * 25) * dt;
+          break;
+        case 'inferno':
+          f.x += Math.sin(t * 2 + f.phase) * 18 * dt;
+          f.y -= (40 + f.r * 22) * dt;
+          break;
+        case 'storm':
+        case 'flood':
+          f.x -= 260 * dt;
+          f.y += (900 + f.r * 120) * dt;
+          break;
+        default: // fireflies
+          f.x += Math.sin(t * 0.7 + f.phase) * 12 * dt;
+          f.y += Math.cos(t * 0.9 + f.phase) * 12 * dt;
+      }
+      if (f.y > h + 20) f.y = -20;
+      if (f.y < -20) f.y = h + 20;
+      if (f.x > w + 20) f.x = -20;
+      if (f.x < -20) f.x = w + 20;
+    }
+    switch (kind) {
+      case 'tundra':
         c.fillStyle = 'rgba(255,255,255,0.85)';
         c.beginPath();
-        c.arc(f.x, f.y, f.r, 0, TAU);
+        for (const f of this.flakes) {
+          c.moveTo(f.x + f.r, f.y);
+          c.arc(f.x, f.y, f.r, 0, TAU);
+        }
         c.fill();
-      } else {
-        const glow = 'rgba(220,255,120,0.9)';
-        c.save();
-        c.globalAlpha = (Math.sin(t * 2 + f.phase) + 1) / 2;
-        c.shadowColor = glow;
-        c.shadowBlur = 8;
-        c.fillStyle = glow;
+        break;
+      case 'blizzard': // driven snow: streaks
+        c.strokeStyle = 'rgba(255,255,255,0.85)';
+        c.lineWidth = 2;
         c.beginPath();
-        c.arc(f.x, f.y, f.r, 0, TAU);
-        c.fill();
-        c.restore();
+        for (const f of this.flakes) {
+          c.moveTo(f.x, f.y);
+          c.lineTo(f.x - 9 - f.r * 3, f.y - 7 - f.r * 2);
+        }
+        c.stroke();
+        break;
+      case 'inferno': // embers, flickering between two colours
+        for (const [hot, color] of [[true, 'rgba(255,190,70,0.9)'], [false, 'rgba(255,100,30,0.85)']] as const) {
+          c.fillStyle = color;
+          for (const f of this.flakes) {
+            if (Math.sin(t * 7 + f.phase) > 0 === hot) c.fillRect(f.x - f.r * 0.7, f.y - f.r * 0.7, f.r * 1.4, f.r * 1.4);
+          }
+        }
+        break;
+      case 'storm':
+      case 'flood': // rain
+        c.strokeStyle = kind === 'storm' ? 'rgba(200,215,235,0.55)' : 'rgba(220,240,255,0.45)';
+        c.lineWidth = 1.5;
+        c.beginPath();
+        for (const f of this.flakes) {
+          c.moveTo(f.x, f.y);
+          c.lineTo(f.x + 7, f.y - 26);
+        }
+        c.stroke();
+        break;
+      default: // fireflies: a soft dot in a fainter one
+        for (const f of this.flakes) {
+          const k = (Math.sin(t * 2 + f.phase) + 1) / 2;
+          c.fillStyle = `rgba(220,255,120,${0.18 * k})`;
+          c.beginPath();
+          c.arc(f.x, f.y, f.r * 3, 0, TAU);
+          c.fill();
+          c.fillStyle = `rgba(230,255,150,${0.9 * k})`;
+          c.beginPath();
+          c.arc(f.x, f.y, f.r, 0, TAU);
+          c.fill();
+        }
+    }
+    if (kind === 'storm') { // now and then, lightning
+      if (this.flash <= 0 && Math.random() < dt / 4) {
+        this.flash = 1;
+        let x = w * (0.15 + Math.random() * 0.7);
+        this.bolt = [[x, -10]];
+        for (let y = 0; y < h * 0.75; y += 40 + Math.random() * 40) this.bolt.push([(x += (Math.random() - 0.5) * 90), y]);
+      }
+      if (this.flash > 0) {
+        c.fillStyle = `rgba(235,240,255,${0.32 * this.flash})`;
+        c.fillRect(0, 0, w, h);
+        if (this.flash > 0.6) {
+          c.strokeStyle = 'rgba(255,250,210,0.95)';
+          c.lineWidth = 4;
+          c.beginPath();
+          for (const [x, y] of this.bolt) c.lineTo(x, y);
+          c.stroke();
+        }
+        this.flash = Math.max(0, this.flash - dt * 2.5);
       }
     }
   }
+
 }

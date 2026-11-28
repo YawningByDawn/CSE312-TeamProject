@@ -41,6 +41,16 @@ const panels = new Panels($('evolve'), $('stats'), {
 let account: string | null = null; // the logged-in username; null for a guest
 let playing = false;
 let lineage: number[] = []; // the species this life has been, in order
+let lastApex: string | null = null; // the apex we last told the player of: its id and theme
+
+/** What each theme does to the Rift, for the toast when the apex changes. */
+const THEME_SAY: Record<string, string> = {
+  inferno: 'the Rift burns',
+  blizzard: 'a blizzard sweeps the Rift',
+  flood: 'the Rift floods',
+  bog: 'the Rift turns to bog',
+  storm: 'a storm breaks over the Rift',
+};
 let deathTimer = 0;
 
 const TIPS = [
@@ -48,6 +58,8 @@ const TIPS = [
   'Sea and amphibious creatures can dive in water (Q): nothing on the surface can see or bite you, while your breath lasts.',
   "Mythical creatures: the Titan's Rift in the middle of the map is your home too, and only you can eat its ambrosia.",
   'Eating creatures much smaller than you is hardly worth it: hunt your own size.',
+  "The Titan's Rift takes on its apex's nature: fire, ice, flood, bog or storm. Unseat the apex to change it.",
+  'Sea creatures can swim up the river to the lake in the middle of the Rift.',
   'Lava burns anything that is not fireproof, so fireproof creatures can hide in it.',
   'On Frostmarch ice everyone slides, except the creatures born there.',
   'Skills grow with their level: wider stomps, longer charges, and three or five shots at once.',
@@ -117,6 +129,7 @@ const DEATH: Record<MeDead['cause'], string> = {
   poison: 'You were poisoned!',
   bleed: 'You bled out!',
   away: 'You wasted away!',
+  rift: 'The Rift burned you!',
 };
 
 function showDeath(me: MeDead): void {
@@ -129,6 +142,8 @@ function showDeath(me: MeDead): void {
       ? 'Lava burns all but the fireproof: Salamanders, Dimetrodons and the fire-born.'
       : me.cause === 'away'
         ? `Too long away from ${mine ? BIOME_NAME[mine.home] : 'home'}. Every creature belongs in its home biome.`
+        : me.cause === 'rift'
+          ? 'While a fire-born apex reigns, the Titan\'s Rift burns all but the fireproof.'
         : me.by
           ? `by ${me.by}, a ${killer?.name ?? 'creature'}${me.cause === 'eaten' || !killer ? '' : `, and its ${killer.ability.name}`}`
           : 'Big creatures get hungry fast.';
@@ -260,6 +275,14 @@ function frame(now: number): void {
   const f = view.frame(ctx, w, h, dpr, net, now / 1000, dt);
   hud.draw(ctx, w, h, dpr, f, net.world, net.name, playing, 0);
   const alive = f.me?.alive && playing ? f.me : null;
+  const apexKey = f.apex ? `${f.apex.id ?? ''}:${f.apex.theme}` : null;
+  if (apexKey && apexKey !== lastApex && net.world) {
+    if (lastApex !== null && f.apex!.id !== undefined) {
+      const sp = net.world.species[f.apex!.sp];
+      hud.toast(`${f.apex!.name} the ${sp?.name ?? 'creature'} is the apex: ${THEME_SAY[f.apex!.theme] ?? 'the Rift stirs'}`, '#ffd23a');
+    }
+    lastApex = apexKey;
+  }
   panels.update(alive, net.world);
 
   if (alive) {

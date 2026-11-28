@@ -87,7 +87,9 @@ export class Net {
       for (const [id, x, y, sp, lv] of st.p) shots.set(id, { id, x, y, sp, lv });
       if (st.me && !st.me.alive) st.me.by = unescape(st.me.by);
       for (const row of st.lb) row.name = unescape(row.name);
-      this.snaps.push({ t: st.t, x: st.x, y: st.y, me: st.me, creatures, food, shots, eaten: st.e, board: st.lb, played: false });
+      const apex = st.apex ?? { theme: 'calm', sp: -1 };
+      if (apex.name) apex.name = unescape(apex.name);
+      this.snaps.push({ t: st.t, x: st.x, y: st.y, me: st.me, creatures, food, shots, eaten: st.e, board: st.lb, apex, played: false });
       const keep = st.t - 1;
       while (this.snaps.length > 2 && this.snaps[0]!.t < keep) this.snaps.shift();
     }

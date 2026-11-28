@@ -58,6 +58,8 @@ type worldMessage struct {
 	Rift      circle     `json:"rift"`         // the Titan's Rift
 	Mythic    int        `json:"mythicTier"`   // the first mythical tier, whose home the Rift is too
 	DiveCd    float64    `json:"diveCooldown"` // seconds after coming up before a creature can dive again
+	Lake      circle     `json:"lake"`         // in the middle of the Rift
+	River     river      `json:"river"`        // from the lake to the sea
 }
 
 // boardEntry is one row of the leaderboard.
@@ -184,7 +186,7 @@ func encodeLobbies(list []*lobby, refused string) []byte {
 func encodeWorld(a *arena) []byte {
 	data, _ := json.Marshal(worldMessage{
 		Type: "world", W: worldW, H: worldH, Tick: a.rate, Boost: boostCooldown, Coast: a.coast, CoastStep: coastStep,
-		AwayGrace: awayGrace, Rift: a.rift, Mythic: mythicTier, DiveCd: diveCooldown, Needs: tierNeed, MaxLevel: maxLevel, Species: speciesList, Foods: foodKinds, Ponds: a.ponds, Bushes: a.bushes, Kelp: a.kelp,
+		AwayGrace: awayGrace, Rift: a.rift, Mythic: mythicTier, DiveCd: diveCooldown, Lake: a.lake, River: a.river, Needs: tierNeed, MaxLevel: maxLevel, Species: speciesList, Foods: foodKinds, Ponds: a.ponds, Bushes: a.bushes, Kelp: a.kelp,
 		Islands: a.islands, Tar: a.tar, Rocks: a.rocks, Reefs: a.reefs, Sources: a.sources, ClimbTier: climbTier,
 		Lava: a.lava, Ice: a.ice, Edges: a.edges,
 	})

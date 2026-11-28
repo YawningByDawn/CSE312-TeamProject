@@ -1,12 +1,35 @@
 import { drawAnimal } from './animals';
 import type { Frame } from './view';
 import { BIOME_NAME, nearestIn } from './geo';
-import type { Biome, Circle, MeAlive, Status, World } from './types';
+import { crown } from './view';
+import type { Apex, Biome, Circle, MeAlive, Status, Theme, World } from './types';
 
 const within = (set: Circle[], x: number, y: number): boolean => set.some((k) => Math.hypot(x - k.x, y - k.y) < k.r);
 
+/** What the Rift's theme means for a creature on the ground in it, or '' for nothing. */
+function riftHint(theme: Theme, habitat: string, fireproof: boolean, home: string): string {
+  if (habitat === 'air') return '';
+  switch (theme) {
+    case 'inferno':
+      return fireproof ? 'The Rift burns for its apex, but you are fireproof' : 'The Rift burns for its apex: get out, or be fireproof';
+    case 'blizzard':
+      return home === 'tundra' ? 'A blizzard in the Rift: sure-footed, you are at home on its ice' : 'A blizzard: the Rift is ice, and you slide';
+    case 'flood':
+      return habitat === 'land' ? 'The Rift is flooded: you wade' : 'The Rift is flooded: swim!';
+    case 'bog':
+      return home === 'swamp' ? 'The Rift is a bog, and you are at home in it' : 'The Rift is a bog: you slog through it';
+    case 'storm':
+      return 'A storm rages in the Rift: the gale drags you round';
+  }
+  return '';
+}
+
 /** What the ground under a player means for them, if anything special. */
-function terrainHint(world: World, x: number, y: number, tier: number, habitat: string, fireproof: boolean, home: string): string {
+function terrainHint(world: World, x: number, y: number, tier: number, habitat: string, fireproof: boolean, home: string, apex: Apex | null): string {
+  if (apex && Math.hypot(x - world.rift.x, y - world.rift.y) < world.rift.r) {
+    const hint = riftHint(apex.theme, habitat, fireproof, home);
+    if (hint) return hint;
+  }
   const climber = tier <= world.climbTier || habitat === 'air';
   if (within(world.lava, x, y) && habitat !== 'air') return fireproof ? 'Fireproof: the lava cannot hurt you, and few can follow' : 'LAVA! It burns: get out!';
   if (within(world.ice, x, y) && habitat !== 'air') return home === 'tundra' ? 'Sure-footed on the ice: it is your home' : 'Ice: you slide! Turning and stopping are slow';
@@ -26,6 +49,16 @@ const TAU = Math.PI * 2;
 
 export const HABITAT_LABEL: Record<string, string> = { land: 'Land', sea: 'Sea', amph: 'Land & water', air: 'Flies' };
 export const HABITAT_COLOR: Record<string, string> = { land: '#8fcf6a', sea: '#6cc2f0', amph: '#6adcc0', air: '#f2c45a' };
+
+/** The Rift on the minimap, in each theme. */
+const RIFT_MAP: Record<Theme, string> = {
+  calm: 'rgba(110,70,160,0.9)',
+  inferno: 'rgba(200,70,30,0.95)',
+  blizzard: 'rgba(220,238,250,0.95)',
+  flood: 'rgba(50,120,190,0.95)',
+  bog: 'rgba(100,100,50,0.95)',
+  storm: 'rgba(60,66,80,0.95)',
+};
 
 /** Each status: what the player's chip says, and its colour. */
 const STATUS_LOOK: Record<Status, [string, string]> = {
@@ -128,6 +161,16 @@ function paintMap(c: CanvasRenderingContext2D, world: World, mw: number, mh: num
   c.lineWidth = 1.5;
   c.strokeStyle = 'rgba(240,200,90,0.9)';
   c.stroke();
+  c.beginPath(); // the river, and the lake it runs from
+  for (const [px, py] of world.river.pts) c.lineTo(x + px * k, y + py * k);
+  c.lineWidth = Math.max(1.5, world.river.half * 2 * k);
+  c.lineCap = 'round';
+  c.strokeStyle = 'rgba(60,140,200,0.95)';
+  c.stroke();
+  c.beginPath();
+  c.arc(x + world.lake.x * k, y + world.lake.y * k, Math.max(2, world.lake.r * k), 0, TAU);
+  c.fillStyle = 'rgba(60,140,200,0.95)';
+  c.fill();
   c.fillStyle = 'rgba(255,120,30,0.95)';
   for (const p of world.lava) {
     c.beginPath();
@@ -243,7 +286,7 @@ export class Hud {
         const ready = me.diving ? me.oxygen / 100 : Math.min(me.oxygen / 100, 1 - me.diveCd / world.diveCooldown);
         dial(c, x + bw - 122, y - 58, ready, me.diving ? '#2f8ae0' : '#5ab8ff', me.diving ? 'UP' : 'DIVE', small ? '' : 'Q', me.diving || me.canDive);
       }
-      const hint = terrainHint(world, f.camX, f.camY, sp.tier, sp.habitat, sp.fireproof, sp.home);
+      const hint = terrainHint(world, f.camX, f.camY, sp.tier, sp.habitat, sp.fireproof, sp.home, f.apex);
       if (hint) { // top middle, clear of the evolution choice
         c.font = `700 ${small ? 12 : 14}px ${FONT}`;
         const tw = Math.min(w - 24, c.measureText(hint).width + 28);
@@ -437,10 +480,12 @@ export class Hud {
     for (const [i, r] of rows.entries()) {
       const ry = y + 32 + i * lh;
       const mine = !r.bot && r.name === myName;
-      c.fillStyle = mine ? '#fff3a8' : r.bot ? 'rgba(255,255,255,0.7)' : '#ffffff';
+      const isApex = f.apex?.name === r.name && f.apex.sp === r.sp;
+      c.fillStyle = isApex ? '#ffd23a' : mine ? '#fff3a8' : r.bot ? 'rgba(255,255,255,0.7)' : '#ffffff';
       c.textAlign = 'left';
       const name = r.name.length > 13 ? `${r.name.slice(0, 12)}…` : r.name;
       c.fillText(`${i + 1}. ${name}`, x + 10, ry);
+      if (isApex) crown(c, x + 18 + c.measureText(`${i + 1}. ${name}`).width, ry + 5, 0.55);
       c.textAlign = 'right';
       c.fillText(`${r.xp}`, x + bw - 10, ry);
     }
@@ -466,6 +511,16 @@ export class Hud {
       cache = this.mapCache = { world, mw, dpr, cv };
     }
     c.drawImage(cache.cv, x, y, mw, mh);
+    if (f.apex && f.apex.theme !== 'calm') { // the Rift in its apex's colour
+      c.beginPath();
+      c.arc(x + world.rift.x * k, y + world.rift.y * k, world.rift.r * k, 0, TAU);
+      c.fillStyle = RIFT_MAP[f.apex.theme];
+      c.fill();
+      c.beginPath();
+      c.arc(x + world.lake.x * k, y + world.lake.y * k, Math.max(2, world.lake.r * k), 0, TAU);
+      c.fillStyle = 'rgba(60,140,200,0.95)';
+      c.fill();
+    }
     const vw = (w / f.scale) * k;
     const vh = (h / f.scale) * k;
     c.strokeStyle = 'rgba(255,255,255,0.5)';

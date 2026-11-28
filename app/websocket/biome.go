@@ -58,6 +58,9 @@ func (a *arena) atHome(c *creature) bool {
 	return b == c.kind().Home || b == rift && c.tier() >= mythicTier
 }
 
+// biomeOrder is the biomes bots live in, in a fixed order, so a seeded arena comes out the same each time.
+var biomeOrder = []string{meadow, swamp, volcano, tundra, oceanBiome}
+
 // biomeShare is roughly how much of the world each biome is, for spreading bots.
 var biomeShare = map[string]float64{meadow: 0.28, swamp: 0.18, volcano: 0.15, tundra: 0.17, oceanBiome: 0.22}
 
@@ -116,6 +119,8 @@ func (a *arena) biomeAt(x, y float64) string {
 	switch {
 	case math.Abs(x-a.rift.X) < a.rift.R && math.Hypot(x-a.rift.X, y-a.rift.Y) < a.rift.R:
 		return rift
+	case a.inRiver(x, y):
+		return oceanBiome // the river is the sea's
 	case x > a.coastX(y) && inside(a.islands, x, y) == nil:
 		return oceanBiome
 	case y < along(a.edges.Volcano, x):
@@ -135,8 +140,8 @@ func (a *arena) pointIn(biome string, margin float64) (float64, float64, bool) {
 		if a.biomeAt(x, y) != biome {
 			continue
 		}
-		if t := a.terrain(x, y); (t == ocean) != (biome == oceanBiome) || t == pond {
-			continue
+		if t := a.terrain(x, y); biome != rift && ((t == ocean) != (biome == oceanBiome) || t == pond) {
+			continue // the Rift's lake grows ambrosia too
 		}
 		if inside(a.lava, x, y) != nil || inside(a.tar, x, y) != nil {
 			continue
@@ -157,7 +162,7 @@ func (a *arena) in(biome string) func(x, y, r float64) bool {
 		if biome == oceanBiome {
 			return x-r-220 > a.coastX(y)
 		}
-		return x+r+220 < a.coastX(y)
+		return x+r+220 < a.coastX(y) && a.clearOfWater(x, y, r)
 	}
 }
 
@@ -170,6 +175,7 @@ func (a *arena) makeMap() {
 	a.makeEdges()
 	// the Rift: in the middle of the Fernlands, between the swamp and the coast, the volcano and the tundra
 	a.rift = circle{X: (mean(a.edges.Swamp) + mean(a.coast)) / 2, Y: (mean(a.edges.Volcano) + mean(a.edges.Tundra)) / 2, R: riftR}
+	a.makeRiver()
 	m, sw, vo, tu, oc, ri := a.in(meadow), a.in(swamp), a.in(volcano), a.in(tundra), a.in(oceanBiome), a.in(rift)
 	taken := func() []circle { return slices.Concat(a.ponds, a.tar, a.lava, a.ice, a.bushes, a.rocks) }
 	// n of something for each of the first map's, now there is mapScale² as much room
@@ -217,5 +223,5 @@ func (a *arena) lavaBurns(c *creature, dt float64) bool {
 
 // onIce says whether a creature slides: on ice, unless it flies or the tundra is its home.
 func (a *arena) onIce(c *creature) bool {
-	return c.kind().Habitat != air && c.kind().Home != tundra && inside(a.ice, c.x, c.y) != nil
+	return c.kind().Habitat != air && c.kind().Home != tundra && (inside(a.ice, c.x, c.y) != nil || a.theme == blizzard && a.inRift(c))
 }

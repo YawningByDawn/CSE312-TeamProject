@@ -3,7 +3,8 @@ import { Fx, STYLE_COLOR } from './fx';
 import { type Rig, stepRig } from './shapes';
 import { biomeAt } from './geo';
 import type { Net } from './net';
-import { drawCover, drawFood, drawGround, drawPonds, drawTerrain, type Rect } from './scene';
+import type { Apex } from './types';
+import { drawCover, drawFood, drawGround, drawPonds, drawTerrain, type Rect, setRiftTheme } from './scene';
 import { BLEEDING, BLINDED, BOOSTING, BOT, BURNING, CHARGING, CHILLED, DAZED, DIVING, FEARED, FROZEN, GUARDED, HIDDEN, HURT, POISONED, SHOCKED, STONE, STUNNED, TAIL_BIT, USING, WET, type Biome, type BoardRow, type Creature, type MeAlive, type MeDead, type Snap, type Species, type World } from './types';
 
 // The world as one frame sees it: a little in the past, between the two snapshots either side of that moment, so
@@ -36,6 +37,7 @@ export interface Frame {
   mine: { x: number; y: number; r: number } | null; // my creature on screen, CSS px
   threat: number; // 0 to 1: how close something that could eat me is
   biome: Biome | null; // where the camera is
+  apex: Apex | null; // the server's apex, and the Rift's theme
 }
 
 interface Ghost {
@@ -69,6 +71,31 @@ interface Float {
 }
 
 const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
+
+/** A gold crown, its foot's middle at x, y, `size` times 22 px wide: over the apex's name and in the leaderboard. */
+export function crown(c: CanvasRenderingContext2D, x: number, y: number, size: number): void {
+  const s = size * 11;
+  c.save();
+  c.beginPath();
+  c.moveTo(x - s, y);
+  c.lineTo(x - s, y - s * 0.95);
+  c.lineTo(x - s * 0.5, y - s * 0.45);
+  c.lineTo(x, y - s * 1.15);
+  c.lineTo(x + s * 0.5, y - s * 0.45);
+  c.lineTo(x + s, y - s * 0.95);
+  c.lineTo(x + s, y);
+  c.closePath();
+  c.fillStyle = '#ffd23a';
+  c.fill();
+  c.lineWidth = 2;
+  c.strokeStyle = '#8a5a10';
+  c.stroke();
+  c.fillStyle = '#e0303a';
+  c.beginPath();
+  c.arc(x, y - s * 0.35, s * 0.18, 0, Math.PI * 2);
+  c.fill();
+  c.restore();
+}
 
 function lerpAngle(a: number, b: number, k: number): number {
   let d = (b - a) % TAU;
@@ -106,7 +133,7 @@ export class View {
     if (!world || snaps.length === 0) {
       this.drift += dt * 30;
       this.place(c, w, h, dpr, 1000 + this.drift, 1000 + this.drift * 0.4, 1, world, t);
-      return { me: null, board: [], camX: this.camX, camY: this.camY, scale: 1, mine: null, threat: 0, biome: null };
+      return { me: null, board: [], camX: this.camX, camY: this.camY, scale: 1, mine: null, threat: 0, biome: null, apex: null };
     }
 
     const rt = net.serverNow() - (1.2 / world.tick + 0.03);
@@ -121,6 +148,8 @@ export class View {
     }
     const cur = rt >= B.t ? B : A; // the latest snapshot the frame has passed
     const me = cur.me;
+    const apex = cur.apex;
+    setRiftTheme(apex.theme, t);
 
     // creatures, between A and B
     const drawn: Drawn[] = [];
@@ -216,7 +245,7 @@ export class View {
 
     // the weather, then names and hp, in screen space
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.fx.weather(c, w, h, biome, t, dt);
+    this.fx.weather(c, w, h, biome === 'rift' ? (apex.theme === 'calm' ? null : apex.theme) : biome, t, dt);
     let threat = 0;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
@@ -237,6 +266,7 @@ export class View {
       c.strokeText(d.name, sx, top);
       c.fillStyle = label;
       c.fillText(d.name, sx, top);
+      if (d.id === apex.id) crown(c, sx, top - 18, 1); // the apex
       if (d.hp < 100) {
         const bw = Math.max(30, r * scale * 1.4);
         const by = sy + r * scale + 9;
@@ -257,6 +287,7 @@ export class View {
       mine: mine ? { x: (mine.x - this.camX) * scale + w / 2, y: (mine.y - this.camY) * scale + h / 2, r: mine.s.r * scale } : null,
       threat: Math.max(0, threat),
       biome,
+      apex,
     };
   }
 

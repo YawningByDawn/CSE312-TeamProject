@@ -98,7 +98,13 @@ func (a *arena) keepOffCrags(c *creature) {
 
 // tarPaceOf is the share of its speed a creature keeps where it is: less in tar, the more so if it is big.
 func (a *arena) tarPaceOf(c *creature) float64 {
-	if c.kind().Habitat == air || inside(a.tar, c.x, c.y) == nil {
+	if c.kind().Habitat == air {
+		return 1
+	}
+	if inside(a.tar, c.x, c.y) == nil {
+		if a.theme == bog && c.kind().Home != swamp && a.inRift(c) {
+			return bogPace // a Mirewood apex makes the Rift a bog
+		}
 		return 1
 	}
 	if c.tier() <= climbTier {

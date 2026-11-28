@@ -25,6 +25,7 @@ type brain struct {
 	wary         float64 // how far off it notices danger, as a share of the usual
 	bold         float64 // the chance it boosts when it could
 	lifespan     float64 // seconds it lives, unless something eats it first
+	apex         bool    // the apex bot (apex.go): it keeps to the Rift
 }
 
 const (
@@ -78,8 +79,8 @@ func (a *arena) think(c *creature, dt float64) {
 		}
 	case fleeing, chasing:
 		t := b.target
-		if t == nil || t.dead != nil || (b.mode == chasing && t.hidden) {
-			b.mode, b.rethink = wandering, 0
+		if t == nil || t.dead != nil || (b.mode == chasing && (t.hidden || b.apex && !a.inRift(t))) {
+			b.mode, b.rethink = wandering, 0 // the apex lets go of what leaves the Rift
 			return
 		}
 		d := math.Hypot(t.x-c.x, t.y-c.y) - t.r() - sp.R
@@ -112,13 +113,13 @@ func (a *arena) think(c *creature, dt float64) {
 		}
 	case grazing, homing:
 		tx, ty = b.goalX-c.x, b.goalY-c.y
-		if b.mode == homing && c.away == 0 {
+		if b.mode == homing && c.away == 0 && (!b.apex || a.inRift(c)) {
 			b.mode, b.rethink = wandering, 0
 		}
 	default:
 		ahead := 160 + sp.R
 		hx, hy := c.x+math.Cos(b.heading)*ahead, c.y+math.Sin(b.heading)*ahead
-		if !a.fits(sp.Habitat, hx, hy) || a.biomeAt(hx, hy) != sp.Home {
+		if here := a.biomeAt(hx, hy); !a.fits(sp.Habitat, hx, hy) || (b.apex && here != rift) || (!b.apex && here != sp.Home) {
 			b.heading += math.Pi/2 + a.rng.Float64()*math.Pi
 		}
 		tx, ty = math.Cos(b.heading), math.Sin(b.heading)
@@ -239,7 +240,7 @@ func (a *arena) decide(c *creature) {
 		if o.tier() > c.tier() && d < td {
 			threat, td = o, d
 		}
-		if o.tier() < c.tier() && !o.hidden && o.guard == 0 && d < pd && a.fits(sp.Habitat, o.x, o.y) {
+		if o.tier() < c.tier() && !o.hidden && o.guard == 0 && d < pd && a.fits(sp.Habitat, o.x, o.y) && (!b.apex || a.inRift(o)) {
 			prey, pd = o, d
 		}
 	}
@@ -274,12 +275,17 @@ func (a *arena) decide(c *creature) {
 			b.chased = 0
 		}
 		b.mode, b.target = chasing, prey
-	case c.away > botAwayFor:
+	case c.away > botAwayFor || b.apex && !a.inRift(c):
 		if b.mode != homing {
 			b.mode, b.goalX, b.goalY = homing, c.x, c.y
 			best := math.Inf(1)
+			home := sp.Home
+			if b.apex {
+				home = rift
+				b.goalX, b.goalY = a.riftSpot(c)
+			}
 			for range 6 { // the nearest of a few spots at home
-				if x, y, ok := a.pointIn(sp.Home, 200); ok && math.Hypot(x-c.x, y-c.y) < best {
+				if x, y, ok := a.pointIn(home, 200); ok && math.Hypot(x-c.x, y-c.y) < best && a.fits(sp.Habitat, x, y) {
 					best, b.goalX, b.goalY = math.Hypot(x-c.x, y-c.y), x, y
 				}
 			}
@@ -288,7 +294,8 @@ func (a *arena) decide(c *creature) {
 		best := 420.0
 		b.mode = wandering
 		a.grid.near(c.x, c.y, best, func(f *foodItem) {
-			if d := math.Hypot(f.x-c.x, f.y-c.y); d < best && !f.gone && a.fits(sp.Habitat, f.x, f.y) && (!foodKinds[f.kind].Mythic || c.tier() >= mythicTier) {
+			if d := math.Hypot(f.x-c.x, f.y-c.y); d < best && !f.gone && a.fits(sp.Habitat, f.x, f.y) && (!foodKinds[f.kind].Mythic || c.tier() >= mythicTier) &&
+				(!b.apex || math.Hypot(f.x-a.rift.X, f.y-a.rift.Y) < a.rift.R-c.r()) {
 				best, b.goalX, b.goalY, b.mode = d, f.x, f.y, grazing
 			}
 		})

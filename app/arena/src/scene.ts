@@ -1,5 +1,5 @@
-import { biomeAt } from './geo';
-import type { Biome, Circle, Source, World } from './types';
+import { biomeAt, riverDist } from './geo';
+import type { Biome, Circle, Source, Theme, World } from './types';
 
 // The world: grass, the beach, the sea and its islands, ponds and tar pits, rocks and reefs, ferns and kelp, the
 // places food grows, and food. All in world units, on a context the view has moved.
@@ -180,49 +180,276 @@ const riftTile = (c: Ctx): CanvasPattern =>
 
 const biomeTile: Record<string, (c: Ctx) => CanvasPattern> = { swamp: swampTile, volcano: ashTile, tundra: snowTile };
 
-/** The Titan's Rift on the ground: its stone inside, a dark trench round it and a ring of standing stones. */
-function drawRift(c: Ctx, w: World, v: Rect, t: number): void {
+/** The Rift's ground for each theme: drawn once into a tile. */
+const riftTiles: Record<Theme, (c: Ctx) => CanvasPattern> = {
+  calm: riftTile,
+  inferno: (c) =>
+    tile(c, 'rift-inferno', '#2b1c18', (g, rnd) => {
+      blotches(g, rnd, ['rgba(60,30,24,0.7)', 'rgba(90,40,28,0.45)', 'rgba(30,18,16,0.6)'], 30, 44);
+      g.lineCap = 'round';
+      for (let i = 0; i < 14; i++) { // cracks glowing with fire
+        let x = rnd() * 384;
+        let y = rnd() * 384;
+        const hot = rnd();
+        g.strokeStyle = hot < 0.5 ? 'rgba(255,120,30,0.9)' : hot < 0.8 ? 'rgba(255,200,80,0.85)' : 'rgba(180,40,20,0.8)';
+        g.lineWidth = 2 + rnd() * 2.5;
+        g.beginPath();
+        g.moveTo(x, y);
+        for (let k = 0; k < 5; k++) {
+          x += rnd() * 44 - 22;
+          y += rnd() * 44 - 22;
+          g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+      for (let i = 0; i < 30; i++) {
+        g.fillStyle = rnd() < 0.5 ? '#ffb040' : '#ff6a1a';
+        g.beginPath();
+        g.arc(rnd() * 384, rnd() * 384, 1.2 + rnd() * 1.8, 0, TAU);
+        g.fill();
+      }
+    }),
+  blizzard: (c) =>
+    tile(c, 'rift-blizzard', '#d4eaf5', (g, rnd) => {
+      blotches(g, rnd, ['rgba(255,255,255,0.75)', 'rgba(184,214,232,0.55)', 'rgba(230,244,252,0.7)'], 34, 46);
+      g.lineCap = 'round';
+      for (let i = 0; i < 12; i++) { // cracks in the ice
+        let x = rnd() * 384;
+        let y = rnd() * 384;
+        g.strokeStyle = rnd() < 0.6 ? 'rgba(120,170,205,0.7)' : 'rgba(255,255,255,0.95)';
+        g.lineWidth = 1.5 + rnd() * 1.5;
+        g.beginPath();
+        g.moveTo(x, y);
+        for (let k = 0; k < 4; k++) {
+          x += rnd() * 50 - 25;
+          y += rnd() * 50 - 25;
+          g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+      for (let i = 0; i < 40; i++) {
+        g.fillStyle = 'rgba(255,255,255,0.95)';
+        g.beginPath();
+        g.arc(rnd() * 384, rnd() * 384, 1 + rnd() * 1.6, 0, TAU);
+        g.fill();
+      }
+    }),
+  flood: (c) =>
+    tile(c, 'rift-flood', '#2f7fb4', (g, rnd) => {
+      blotches(g, rnd, ['rgba(60,150,200,0.5)', 'rgba(30,100,160,0.5)', 'rgba(90,170,215,0.35)'], 26, 50);
+      g.lineCap = 'round';
+      g.strokeStyle = 'rgba(220,245,255,0.45)';
+      g.lineWidth = 2;
+      for (let i = 0; i < 22; i++) { // wavelets
+        const x = rnd() * 384;
+        const y = rnd() * 384;
+        g.beginPath();
+        g.arc(x, y, 10 + rnd() * 12, Math.PI * 1.15, Math.PI * 1.85);
+        g.stroke();
+      }
+    }),
+  bog: (c) =>
+    tile(c, 'rift-bog', '#4a4628', (g, rnd) => {
+      blotches(g, rnd, ['rgba(70,62,32,0.65)', 'rgba(96,92,46,0.5)', 'rgba(52,50,30,0.6)'], 30, 46);
+      g.strokeStyle = 'rgba(140,150,80,0.55)';
+      g.lineWidth = 1.5;
+      for (let i = 0; i < 26; i++) { // bubbles in the muck
+        g.beginPath();
+        g.arc(rnd() * 384, rnd() * 384, 2 + rnd() * 5, 0, TAU);
+        g.stroke();
+      }
+      g.strokeStyle = '#5e6a30';
+      g.lineWidth = 2;
+      g.lineCap = 'round';
+      for (let i = 0; i < 40; i++) { // reeds
+        const x = rnd() * 384;
+        const y = rnd() * 384;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x + rnd() * 4 - 2, y - 8 - rnd() * 6);
+        g.stroke();
+      }
+    }),
+  storm: (c) =>
+    tile(c, 'rift-storm', '#3a414c', (g, rnd) => {
+      blotches(g, rnd, ['rgba(54,62,74,0.7)', 'rgba(80,90,104,0.45)', 'rgba(40,46,56,0.6)'], 30, 46);
+      for (let i = 0; i < 16; i++) { // puddles catching the light
+        g.fillStyle = 'rgba(150,175,205,0.3)';
+        g.beginPath();
+        g.ellipse(rnd() * 384, rnd() * 384, 8 + rnd() * 16, 4 + rnd() * 8, rnd() * TAU, 0, TAU);
+        g.fill();
+      }
+      g.strokeStyle = 'rgba(255,240,140,0.5)';
+      g.lineWidth = 1.5;
+      for (let i = 0; i < 5; i++) { // scorch marks of old strikes
+        let x = rnd() * 384;
+        let y = rnd() * 384;
+        g.beginPath();
+        g.moveTo(x, y);
+        for (let k = 0; k < 3; k++) {
+          x += rnd() * 30 - 15;
+          y += rnd() * 30 - 15;
+          g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+    }),
+};
+
+/** Each theme's rim: the trench's colour and the glowing ring's. */
+const RIFT_RIM: Record<Theme, [string, string]> = {
+  calm: ['rgba(30,22,40,0.55)', '240,200,90'],
+  inferno: ['rgba(60,16,8,0.6)', '255,110,30'],
+  blizzard: ['rgba(150,190,215,0.6)', '255,255,255'],
+  flood: ['rgba(20,60,100,0.55)', '170,230,255'],
+  bog: ['rgba(40,40,20,0.6)', '190,210,90'],
+  storm: ['rgba(20,24,32,0.65)', '255,236,110'],
+};
+
+/** The Rift's theme as drawn: the last one, the one it is turning into, and when it began to turn. */
+const riftMood: { from: Theme; to: Theme; t0: number } = { from: 'calm', to: 'calm', t0: -10 };
+
+/** Tells the scene the Rift's theme; a change fades in over a couple of seconds. */
+export function setRiftTheme(theme: Theme, t: number): void {
+  if (theme === riftMood.to) return;
+  const k = Math.min(1, (t - riftMood.t0) / 2);
+  riftMood.from = k < 0.5 ? riftMood.from : riftMood.to;
+  riftMood.to = theme;
+  riftMood.t0 = t;
+}
+
+/** One theme's ground over the Rift, at alpha k. */
+function riftGround(c: Ctx, w: World, v: Rect, t: number, theme: Theme, k: number): void {
   const r = w.rift;
-  if (!touches(r, v, 60)) return;
   c.save();
+  c.globalAlpha = k;
   c.beginPath();
   c.arc(r.x, r.y, r.r, 0, TAU);
   c.clip();
-  c.fillStyle = riftTile(c);
+  c.fillStyle = riftTiles[theme](c);
   c.fillRect(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0);
+  if (theme === 'inferno') { // a glow from below (the storm's gloom is its weather's)
+    const g = c.createRadialGradient(r.x, r.y, r.r * 0.2, r.x, r.y, r.r);
+    g.addColorStop(0, `rgba(255,120,30,${0.22 + Math.sin(t * 1.6) * 0.08})`);
+    g.addColorStop(1, 'rgba(255,60,20,0.05)');
+    c.fillStyle = g;
+    c.fillRect(Math.max(v.x0, r.x - r.r), Math.max(v.y0, r.y - r.r), Math.min(v.x1, r.x + r.r) - Math.max(v.x0, r.x - r.r), Math.min(v.y1, r.y + r.r) - Math.max(v.y0, r.y - r.r));
+  }
   c.restore();
+}
+
+/** The Titan's Rift on the ground, in its apex's theme: its ground inside, a trench round it and a ring of standing
+ * stones (but where the river runs out). */
+function drawRift(c: Ctx, w: World, v: Rect, t: number): void {
+  const r = w.rift;
+  if (!touches(r, v, 60)) return;
+  const k = Math.min(1, (t - riftMood.t0) / 2);
+  if (k < 1) riftGround(c, w, v, t, riftMood.from, 1);
+  riftGround(c, w, v, t, riftMood.to, k);
+  const [trench, glow] = RIFT_RIM[riftMood.to];
   c.beginPath();
   c.arc(r.x, r.y, r.r, 0, TAU);
   c.lineWidth = 34;
-  c.strokeStyle = 'rgba(30,22,40,0.55)';
+  c.strokeStyle = trench;
   c.stroke();
   c.lineWidth = 6;
   c.setLineDash([40, 24]);
   c.lineDashOffset = -t * 12;
-  c.strokeStyle = `rgba(240,200,90,${0.55 + Math.sin(t * 2) * 0.15})`;
+  c.strokeStyle = `rgba(${glow},${0.55 + Math.sin(t * 2) * 0.15})`;
   c.stroke();
   c.setLineDash([]);
   const n = 64;
-  for (let k = 0; k < n; k++) { // standing stones round the rim
-    const a = (k / n) * TAU;
+  for (let s = 0; s < n; s++) { // standing stones round the rim
+    const a = (s / n) * TAU;
     const x = r.x + Math.cos(a) * (r.r + 30);
     const y = r.y + Math.sin(a) * (r.r + 30);
-    if (x < v.x0 - 40 || x > v.x1 + 40 || y < v.y0 - 40 || y > v.y1 + 40) continue;
+    if (x < v.x0 - 40 || x > v.x1 + 40 || y < v.y0 - 40 || y > v.y1 + 40 || riverDist(w, x, y) < w.river.half + 30) continue;
     c.beginPath();
     c.ellipse(x + 5, y + 7, 16, 11, a, 0, TAU);
     c.fillStyle = 'rgba(20,14,28,0.3)';
     c.fill();
     c.beginPath();
     c.ellipse(x, y, 15, 10, a, 0, TAU);
-    c.fillStyle = k % 2 ? '#5a4e6e' : '#6a5c80';
+    c.fillStyle = riftMood.to === 'blizzard' ? (s % 2 ? '#c8dce8' : '#e4f0f6') : s % 2 ? '#5a4e6e' : '#6a5c80';
     c.fill();
     c.strokeStyle = '#2a2236';
     c.lineWidth = 3;
     c.stroke();
     c.beginPath();
     c.arc(x, y, 3, 0, TAU);
-    c.fillStyle = `rgba(255,214,110,${0.5 + Math.sin(t * 3 + k) * 0.35})`; // a rune
+    c.fillStyle = `rgba(${glow},${0.5 + Math.sin(t * 3 + s) * 0.35})`; // a rune
     c.fill();
+  }
+}
+
+/** The river from the Rift's lake to the sea, sandy banks either side and its water flowing east, and the lake. Drawn
+ * over the land and clipped to it, so it runs into the sea at the shore. */
+function drawRiver(c: Ctx, w: World, v: Rect, t: number, first: number, last: number): void {
+  const { pts, half } = w.river;
+  if (pts.length < 2) return;
+  const lake = w.lake;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [, y] of pts) {
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  }
+  const box = { x0: Math.min(pts[0]![0], lake.x - lake.r), x1: pts.at(-1)![0], y0: Math.min(minY, lake.y - lake.r), y1: Math.max(maxY, lake.y + lake.r) };
+  if (box.x1 + half < v.x0 || box.x0 - half > v.x1 || box.y1 + half < v.y0 || box.y0 - half > v.y1) return;
+  c.save();
+  c.beginPath(); // the land in view: west of the coast
+  for (let i = first; i <= last; i++) c.lineTo(w.coast[i]!, i * w.coastStep);
+  c.lineTo(v.x0 - 100, last * w.coastStep);
+  c.lineTo(v.x0 - 100, first * w.coastStep);
+  c.closePath();
+  c.clip();
+  const course = (): void => {
+    c.beginPath();
+    c.moveTo(pts[0]![0], pts[0]![1]);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [x, y] = pts[i]!;
+      const [nx, ny] = pts[i + 1]!;
+      c.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2);
+    }
+    c.lineTo(pts.at(-1)![0], pts.at(-1)![1]);
+  };
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  course();
+  for (const [width, color] of [[half * 2 + 56, '#e2cf98'], [half * 2 + 22, '#cfb97c'], [half * 2, '#3f9ccb'], [half * 1.1, '#56b0dc']] as const) {
+    c.lineWidth = width;
+    c.strokeStyle = color;
+    c.stroke();
+  }
+  c.setLineDash([50, 110]); // the current, running to the sea
+  c.lineDashOffset = -t * 70;
+  c.lineWidth = 4;
+  c.strokeStyle = 'rgba(235,250,255,0.45)';
+  c.stroke();
+  c.setLineDash([]);
+  c.restore();
+  if (touches(lake, v, 60)) {
+    for (const [grow, fill] of [[28, '#e2cf98'], [12, '#cfb97c']] as const) {
+      c.beginPath();
+      c.arc(lake.x, lake.y, lake.r + grow, 0, TAU);
+      c.fillStyle = fill;
+      c.fill();
+    }
+    const g = c.createRadialGradient(lake.x, lake.y, lake.r * 0.2, lake.x, lake.y, lake.r);
+    g.addColorStop(0, '#1d6a9e');
+    g.addColorStop(1, '#3f9ccb');
+    c.beginPath();
+    c.arc(lake.x, lake.y, lake.r, 0, TAU);
+    c.fillStyle = g;
+    c.fill();
+    c.lineWidth = 3;
+    for (let k = 0; k < 3; k++) { // ripples
+      const p = (t * 0.25 + k / 3) % 1;
+      c.beginPath();
+      c.arc(lake.x, lake.y, lake.r * (0.25 + p * 0.7), 0, TAU);
+      c.strokeStyle = `rgba(220,245,255,${0.3 * (1 - p)})`;
+      c.stroke();
+    }
   }
 }
 
@@ -379,6 +606,7 @@ export function drawGround(c: Ctx, w: World | null, v: Rect, t: number): void {
     for (let i = first; i <= last; i++) c.lineTo(w.coast[i]! + 2, i * w.coastStep);
     c.stroke();
   }
+  drawRiver(c, w, v, t, first, last);
   c.strokeStyle = '#3f6b37';
   c.lineWidth = 18;
   c.setLineDash([26, 18]);

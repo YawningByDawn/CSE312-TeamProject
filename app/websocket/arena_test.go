@@ -7,16 +7,19 @@ import (
 	"math/rand/v2"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 )
 
 // newTestArena keeps the map's coast (the sea is east of x = 14600 or so), the Rift (about 10100, 8000) and biome borders but nothing else: no food,
-// bots, bushes, kelp, ponds, islands, tar, lava, ice, crags or food sources, and nothing grows back.
+// bots (nor an apex bot), bushes, kelp, ponds, islands, tar, lava, ice, crags or food sources, and nothing grows back.
+// The river and the Rift's lake stay.
 func newTestArena() *arena {
 	a := newArena(rand.New(rand.NewPCG(1, 2)), 20)
 	a.creatures, a.food, a.bushes, a.kelp, a.ponds = nil, nil, nil, nil, nil
 	a.islands, a.tar, a.rocks, a.reefs, a.sources, a.lava, a.ice = nil, nil, nil, nil, nil, nil, nil
 	a.foodTarget, a.minBots, a.totalCreatures = map[string]int{}, 0, 0
+	a.apex, a.apexBot, a.apexTimer, a.theme = nil, nil, math.Inf(1), calm // no apex bot, and none comes
 	return a
 }
 
@@ -502,7 +505,7 @@ func TestCreaturesStayInTheWorld(t *testing.T) {
 }
 
 // A full arena runs for a few simulated minutes: bots come and go, keep to where they belong, never grow past their
-// cap, and nothing leaves the world or turns NaN.
+// cap (but for the apex bot), and nothing leaves the world or turns NaN.
 func TestAFullArenaRuns(t *testing.T) {
 	a := newArena(rand.New(rand.NewPCG(3, 4)), 20)
 	ann := a.spawn("ann")
@@ -515,10 +518,10 @@ func TestAFullArenaRuns(t *testing.T) {
 			if math.IsNaN(c.x) || math.IsNaN(c.y) || c.x < r-0.01 || c.y < r-0.01 || c.x > worldW-r+0.01 || c.y > worldH-r+0.01 {
 				t.Fatalf("step %d: %s at %v, %v", i, c.name, c.x, c.y)
 			}
-			if c.bot != nil && c.tier() > botTopTier {
+			if c.bot != nil && !c.bot.apex && c.tier() > botTopTier {
 				t.Fatalf("step %d: a bot %s", i, c.kind().Name)
 			}
-			if c.bot != nil && c.kind().Habitat == sea && i%100 == 0 {
+			if c.bot != nil && !c.bot.apex && c.kind().Habitat == sea && i%100 == 0 {
 				seaBots++
 				if a.terrain(c.x, c.y) == ocean {
 					wet++
@@ -1269,5 +1272,127 @@ func TestADiverMustWaitBeforeDivingAgain(t *testing.T) {
 	a.step(0.2)
 	if fish.diving || fish.diveCd == 0 {
 		t.Fatalf("out of breath: diving %v, wait %v", fish.diving, fish.diveCd)
+	}
+}
+
+func TestTheRiverRunsFromTheRiftsLakeToTheSea(t *testing.T) {
+	a := newArena(rand.New(rand.NewPCG(5, 6)), 20)
+	pts := a.river.Pts
+	first, last := pts[0], pts[len(pts)-1]
+	if !a.inLake(first[0], first[1]) || last[0] < a.coastX(last[1]) {
+		t.Fatalf("the river runs from %v to %v; the lake is at %v, the coast at %v", first, last, a.lake, a.coastX(last[1]))
+	}
+	for _, p := range pts {
+		if a.terrain(p[0], p[1]) != ocean || pace(sea, a.terrain(p[0], p[1])) != 1 {
+			t.Fatalf("a sea creature is slowed in the river at %v", p)
+		}
+		if b := a.biomeAt(p[0], p[1]); b != oceanBiome && b != rift {
+			t.Fatalf("the river at %v is %s", p, b)
+		}
+		for _, set := range [][]circle{a.bushes, a.rocks, a.ponds, a.tar, a.lava, a.ice} {
+			for _, k := range set {
+				if math.Hypot(k.X-p[0], k.Y-p[1]) < k.R+riverHalf && math.Hypot(k.X-a.rift.X, k.Y-a.rift.Y) > a.rift.R {
+					t.Fatalf("%v sits in the river at %v", k, p)
+				}
+			}
+		}
+	}
+	for _, s := range a.sources {
+		if s.Kind != "lilies" && !a.clearOfWater(s.X, s.Y, s.R-41) {
+			t.Fatalf("a %s sits in the water at %v, %v", s.Kind, s.X, s.Y)
+		}
+	}
+}
+
+func TestTheServerStartsWithAnApexInTheRift(t *testing.T) {
+	a := newArena(rand.New(rand.NewPCG(5, 6)), 20)
+	ap := a.apex
+	if ap == nil || ap != a.apexBot || ap.tier() != topTier || !a.inRift(ap) || a.theme != themeOf(ap.kind()) {
+		t.Fatalf("apex %v, bot %v, theme %s", ap, a.apexBot, a.theme)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(a.view(viewer{follow: true}), &m); err != nil || !strings.Contains(string(m["apex"]), `"theme":"`+a.theme+`"`) {
+		t.Fatalf("the state's apex: %s (%v)", m["apex"], err)
+	}
+	// it comes back after it dies
+	ap.dead = &death{}
+	a.step(0.05)
+	if a.apexBot != nil {
+		t.Fatal("a dead apex bot is still the apex bot")
+	}
+	for range int(apexRespawn/0.5) + 2 {
+		a.step(0.5)
+	}
+	if a.apexBot == nil || a.apexBot.dead != nil {
+		t.Fatal("no apex bot came back")
+	}
+}
+
+func TestTheRiftTakesItsApexsNature(t *testing.T) {
+	for name, want := range map[string]string{"Phoenix": inferno, "Dragon": inferno, "Frost Wyrm": blizzard, "Jormungandr": flood, "Kraken": flood, "Hydra": bog, "Thunderbird": storm, "Raptor": calm} {
+		a := newTestArena()
+		c := put(t, a, "ann", name, 3000, 3000)
+		c.xp = 9000
+		if c.tier() >= mythicTier {
+			put(t, a, "bea", "Griffin", 3000, 3500).xp = 100 // a lesser mythic: not the apex
+		}
+		a.crown(0)
+		if a.theme != want || want != calm && a.apex != c {
+			t.Errorf("a %s apex makes the Rift %s, want %s", name, a.theme, want)
+		}
+	}
+}
+
+func TestTheRiftsMoodsFavourTheirApex(t *testing.T) {
+	a := newTestArena()
+	x, y := a.rift.X+a.rift.R*0.7, a.rift.Y
+	raptor := put(t, a, "ann", "Raptor", x, y)
+	salamander := put(t, a, "bea", "Salamander", x, y+300)
+	yeti := put(t, a, "cy", "Yeti", x, y-300)
+	a.theme = inferno
+	hp, shp := raptor.hp, salamander.hp
+	a.metabolise(1)
+	if raptor.hp >= hp || salamander.hp != shp {
+		t.Fatalf("the Inferno: raptor %v from %v, salamander %v from %v", raptor.hp, hp, salamander.hp, shp)
+	}
+	a.theme = blizzard
+	if !a.onIce(raptor) || a.onIce(yeti) {
+		t.Fatalf("the blizzard: raptor slides %v, yeti slides %v", a.onIce(raptor), a.onIce(yeti))
+	}
+	a.theme = flood
+	if a.terrain(x, y) != ocean {
+		t.Fatal("the flood left the Rift dry")
+	}
+	a.theme = bog
+	if a.tarPaceOf(raptor) >= 1 {
+		t.Fatal("the bog did not slow a raptor")
+	}
+	a.theme = storm
+	ox, oy := raptor.x, raptor.y
+	a.gale(raptor, 1)
+	if math.Hypot(raptor.x-ox, raptor.y-oy) < stormWind*0.9 {
+		t.Fatal("the storm did not drag the raptor round")
+	}
+	a.theme = calm
+	if a.onIce(raptor) || a.terrain(x, y) == ocean || a.tarPaceOf(raptor) != 1 || a.scorched(raptor) {
+		t.Fatal("a calm Rift still does something")
+	}
+}
+
+func TestTheApexBotKeepsToTheRift(t *testing.T) {
+	a := newTestArena()
+	a.apexTimer = 0
+	a.crown(0)
+	bot := a.apexBot
+	if bot == nil {
+		t.Fatal("no apex bot")
+	}
+	bot.x, bot.y = a.rift.X+a.rift.R+900, a.rift.Y-1200 // strayed out into the Fernlands
+	if a.terrain(bot.x, bot.y) == ocean {
+		bot.y += 600
+	}
+	a.decide(bot)
+	if bot.bot.mode != homing || math.Hypot(bot.bot.goalX-a.rift.X, bot.bot.goalY-a.rift.Y) > a.rift.R {
+		t.Fatalf("mode %d, goal %v, %v", bot.bot.mode, bot.bot.goalX, bot.bot.goalY)
 	}
 }

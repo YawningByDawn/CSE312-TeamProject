@@ -26,8 +26,27 @@ export function along(line: number[], step: number, v: number): number {
   return line[i]! + (line[i + 1]! - line[i]!) * (f - i);
 }
 
+/** How far x, y is from the river's middle. */
+export function riverDist(w: World, x: number, y: number): number {
+  const pts = w.river.pts;
+  if (pts.length < 2) return Infinity;
+  const step = pts[1]![0] - pts[0]![0];
+  const i = Math.max(0, Math.min(pts.length - 2, Math.floor((x - pts[0]![0]) / step)));
+  let best = Infinity;
+  for (let j = Math.max(0, i - 2); j <= Math.min(pts.length - 2, i + 2); j++) {
+    const [px, py] = pts[j]!;
+    const [qx, qy] = pts[j + 1]!;
+    const dx = qx - px;
+    const dy = qy - py;
+    const k = Math.max(0, Math.min(1, ((x - px) * dx + (y - py) * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(x - px - k * dx, y - py - k * dy));
+  }
+  return best;
+}
+
 export function biomeAt(w: World, x: number, y: number): Biome {
   if (Math.hypot(x - w.rift.x, y - w.rift.y) < w.rift.r) return 'rift';
+  if (riverDist(w, x, y) < w.river.half) return 'ocean'; // the river is the sea's
   if (x > coastX(w, y) && !within(w.islands, x, y)) return 'ocean';
   if (y < along(w.edges.volcano, w.edges.step, x)) return 'volcano';
   if (y > along(w.edges.tundra, w.edges.step, x)) return 'tundra';
