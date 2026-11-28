@@ -73,10 +73,13 @@
 
       <section id="tree" class="overlay" hidden>
         <div class="card wide">
-          <h2>Evolution tree</h2>
-          <p class="tag">Ring colours: <span class="land">land</span> · <span class="sea">sea</span> · <span class="amph">land &amp; water</span> · <span class="air">flies</span></p>
-          <div class="scroller"><canvas id="tree-canvas"></canvas></div>
-          <button id="tree-close" type="button" class="primary">Close</button>
+          <div class="tree-head">
+            <h2>Evolution tree</h2>
+            <div id="tree-legend" class="tree-legend"></div>
+            <button id="tree-close" type="button" class="close-x" aria-label="Close" title="Close (Esc)">×</button>
+          </div>
+          <p class="tree-hint">Hover or tap a creature to see its line and details. Press T or Esc to close.</p>
+          <div id="tree-scroller" class="scroller"><canvas id="tree-canvas"></canvas><div id="tree-tip" class="tree-tip" hidden></div></div>
         </div>
       </section>
     </div>

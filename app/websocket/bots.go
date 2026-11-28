@@ -4,7 +4,7 @@ import "math"
 
 // Bots: they flee what could eat them (into cover, if they fit), chase what they could eat, graze, or wander, and keep
 // to where their species gets about. They evolve when they can, but never past botTopTier, so the mythical top of
-// the chain is for players; at their cap they stay for stat points instead.
+// the chain is for players; at their cap they stay, once, for a stat point instead.
 
 const (
 	botTopTier    = 6     // the biggest a bot grows
@@ -184,7 +184,8 @@ func (a *arena) botAttack(c, t *creature, d float64) {
 }
 
 // botEvolve answers a bot's offer: one of its species' next, at random, that is no bigger than a bot may be and gets
-// about where the bot is; or, if none is, it stays and spends the point.
+// about where the bot is; or, if none is, it stays and spends the point, if it has not stayed at this tier yet, and
+// otherwise leaves the offer open.
 func (a *arena) botEvolve(c *creature) {
 	var options []int
 	for _, n := range c.kind().Next {
@@ -193,8 +194,10 @@ func (a *arena) botEvolve(c *creature) {
 		}
 	}
 	if len(options) == 0 {
-		a.evolve(c, -1)
-		a.upgrade(c, stats[a.rng.IntN(len(stats))])
+		if !c.stayed {
+			a.evolve(c, -1)
+			a.upgrade(c, stats[a.rng.IntN(len(stats))])
+		}
 		return
 	}
 	a.evolve(c, options[a.rng.IntN(len(options))])

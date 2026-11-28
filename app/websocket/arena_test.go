@@ -57,7 +57,7 @@ func TestTheTreeGrowsOneTierAtATimeAndBothWaysReachTheTop(t *testing.T) {
 		if !reached[i] {
 			t.Errorf("nothing evolves into %s", s.Name)
 		}
-		if s.Tier < len(tierNeed)-1 && len(s.Next) == 0 {
+		if s.Tier < topTier && len(s.Next) == 0 {
 			t.Errorf("%s is a dead end", s.Name)
 		}
 	}
@@ -300,13 +300,67 @@ func TestStayingGivesAStatPointAndOffersAgainSooner(t *testing.T) {
 	}
 }
 
-func TestTheTopOfTheChainEarnsStatPoints(t *testing.T) {
+func TestATierGivesOneStayAndTheNextOfferIsOnlyToEvolve(t *testing.T) {
 	a := newTestArena()
-	c := put(t, a, "ann", "Quetzalcoatl", 1000, 1000)
-	c.progress = tierNeed[11] + 1
+	c := put(t, a, "ann", "Raptor", 1000, 1000)
+	me := func() meAlive {
+		var m meAlive
+		if err := json.Unmarshal(encodeMe(nil, viewer{cr: c}), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	if !me().Stay {
+		t.Fatal("a raptor that has not stayed may not stay")
+	}
+	c.progress, c.offer = tierNeed[2], true
+	a.evolve(c, -1)
+	c.progress = tierNeed[2]
 	a.step(0.05)
-	if c.offer || c.points != 1 {
-		t.Fatalf("offer %v, points %d", c.offer, c.points)
+	if m := me(); !c.offer || m.Stay || len(m.Offer) == 0 {
+		t.Fatalf("after a stay and enough xp again: offer %v, may stay %v, choices %v", c.offer, m.Stay, m.Offer)
+	}
+	a.evolve(c, -1)
+	if !c.offer || c.points != 1 || c.sp != spOf(t, "Raptor") {
+		t.Fatalf("stayed twice at one tier: offer %v, points %d, %s", c.offer, c.points, c.kind().Name)
+	}
+	a.evolve(c, spOf(t, "Terror Bird"))
+	if c.offer || !me().Stay {
+		t.Fatalf("a new tier gives no stay: offer %v", c.offer)
+	}
+}
+
+func TestTheTopOfTheChainEarnsNoStatPoints(t *testing.T) {
+	a := newTestArena()
+	c := put(t, a, "ann", "Phoenix", 1000, 1000)
+	if c.tier() != topTier {
+		t.Fatalf("the phoenix is tier %d, the top %d", c.tier(), topTier)
+	}
+	c.progress = 1e6
+	a.step(0.05)
+	a.evolve(c, -1)
+	var m meAlive
+	if err := json.Unmarshal(encodeMe(nil, viewer{cr: c}), &m); err != nil {
+		t.Fatal(err)
+	}
+	if c.offer || c.points != 0 || m.Stay || m.Offer != nil {
+		t.Fatalf("offer %v, points %d, may stay %v, choices %v", c.offer, c.points, m.Stay, m.Offer)
+	}
+}
+
+func TestABotAtItsCapStaysOnce(t *testing.T) {
+	a := newTestArena()
+	c := put(t, a, "bot", "T-Rex", 1000, 1000)
+	c.bot = &brain{lifespan: 1e9}
+	c.progress, c.offer = tierNeed[c.tier()], true
+	a.botEvolve(c)
+	if c.stayed != true || c.points != 0 || c.biteLv+c.abilityLv+c.hpLv+c.speedLv != 1 {
+		t.Fatalf("stayed %v, points %d", c.stayed, c.points)
+	}
+	c.progress, c.offer = tierNeed[c.tier()], true
+	a.botEvolve(c)
+	if c.biteLv+c.abilityLv+c.hpLv+c.speedLv != 1 || c.sp != spOf(t, "T-Rex") {
+		t.Fatal("a bot stayed twice at its cap")
 	}
 }
 
@@ -821,7 +875,7 @@ func TestSkillsGrowWithTheirLevel(t *testing.T) {
 	}
 }
 
-func TestEverySpeciesHasAHomeAndTheTopIsTier12(t *testing.T) {
+func TestEverySpeciesHasAHomeAndTheTopIsTier11(t *testing.T) {
 	top := 0
 	for _, s := range speciesList {
 		if _, ok := biomeShare[s.Home]; !ok {
@@ -829,7 +883,7 @@ func TestEverySpeciesHasAHomeAndTheTopIsTier12(t *testing.T) {
 		}
 		top = max(top, s.Tier)
 	}
-	if top != len(tierNeed)-1 || top != 11 {
+	if top != topTier || top != 10 {
 		t.Fatalf("the top tier is %d", top)
 	}
 }

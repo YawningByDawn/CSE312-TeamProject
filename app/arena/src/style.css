@@ -350,6 +350,11 @@ kbd {
   background: #f3ecda;
 }
 
+.evolve-opt small.once {
+  font-weight: 900;
+  color: var(--accent-dark);
+}
+
 .evolve-opt:hover {
   border-color: var(--accent);
 }
@@ -517,41 +522,240 @@ kbd {
   }
 }
 
-/* the evolution tree */
-.card.wide {
-  width: min(1100px, 100%);
+/* the evolution tree: a big card, its tree scrolling inside it */
+#tree {
+  grid-template-columns: minmax(0, 1fr); /* so the card fits the screen, not the tree, which scrolls inside it */
+  justify-items: center;
+  padding: 12px;
+}
+
+#tree .card.wide {
+  width: min(1420px, 100%);
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  padding: 16px 18px 18px;
+  text-align: left;
+}
+
+.tree-head {
+  display: flex;
+  align-items: center;
+  gap: 10px 22px;
+}
+
+.tree-head h2 {
+  margin: 0;
+  font-size: 26px;
+  white-space: nowrap;
+}
+
+.tree-legend {
+  flex: 1;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--soft);
+}
+
+.legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+}
+
+.legend-title {
+  min-width: 36px;
+  color: var(--ink);
+  font-weight: 900;
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.chip .ring {
+  width: 13px;
+  height: 13px;
+  box-sizing: border-box;
+  border: 3px solid var(--c);
+  border-radius: 50%;
+  background: #fff;
+}
+
+.chip .swatch {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(35, 63, 39, 0.15);
+}
+
+.chip .flame {
+  width: 16px;
+  height: 16px;
+}
+
+.close-x {
+  flex: none;
+  align-self: flex-start;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  background: #efe6cf;
+  color: var(--ink);
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 3px 0 rgba(35, 63, 39, 0.18);
+}
+
+.close-x:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+.tree-hint {
+  margin: 6px 0 10px;
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .scroller {
-  overflow-x: auto;
-  margin: 0 -10px 14px;
-  padding: 0 10px;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 18px;
   -webkit-overflow-scrolling: touch;
 }
 
 .scroller canvas {
   display: block;
+  margin: 0 auto;
 }
 
-.land {
-  color: #5f9f3a;
-  font-weight: 800;
+.scroller .tree-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 
-.sea {
-  color: #3d8fc8;
-  font-weight: 800;
+.tree-tip {
+  position: absolute;
+  z-index: 2;
+  width: 236px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 3px 0 rgba(35, 63, 39, 0.18), 0 10px 26px rgba(0, 0, 0, 0.18);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--soft);
+  pointer-events: none;
 }
 
-.amph {
-  color: #2fa88c;
-  font-weight: 800;
+.tip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 15px;
 }
 
-.air {
-  color: #c8951a;
+.tip-tier {
+  font-size: 11px;
   font-weight: 800;
+  color: #a07a3c;
+  white-space: nowrap;
 }
+
+.tip-tier.mythic {
+  color: #7b5aa6;
+}
+
+.tip-habitat {
+  font-weight: 900;
+  -webkit-text-stroke: 0.2px rgba(35, 63, 39, 0.6);
+}
+
+.tip-stats {
+  display: flex;
+  gap: 6px;
+  margin: 7px 0;
+}
+
+.tip-stats span {
+  flex: 1;
+  padding: 3px 0;
+  border-radius: 8px;
+  background: #f4eedd;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 900;
+  text-align: center;
+}
+
+.tip-stats small {
+  display: block;
+  color: var(--soft);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.tip-skill b {
+  color: var(--ink);
+}
+
+.tip-lines {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+}
+
+.tip-reach {
+  margin-top: 6px;
+  font-weight: 900;
+  color: #9a8f80;
+}
+
+.tip-reach.yes {
+  color: var(--accent-dark);
+}
+
+@media (max-width: 760px) {
+  .tree-head {
+    flex-wrap: wrap;
+  }
+
+  .tree-head h2 {
+    flex: 1;
+    font-size: 22px;
+  }
+
+  .tree-legend {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+
+
+
+
 
 @media (max-width: 560px) {
   #evolve {

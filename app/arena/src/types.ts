@@ -65,7 +65,7 @@ export interface World {
   boost: number; // seconds between boosts
   coast: number[]; // the sea starts coast[i] px from the west, at y = i * coastStep
   coastStep: number;
-  needs: number[]; // xp to gain at each tier before evolving
+  needs: number[]; // xp to gain at each tier below the top before evolving
   maxLevel: number;
   species: Species[];
   foods: FoodKind[];
@@ -96,6 +96,7 @@ export interface MeAlive {
   abilityCd: number;
   kills: number;
   offer: number[] | null; // what it may evolve into now
+  stay: boolean; // it may still stay at this tier for a stat point: once a tier, never at the top
   points: number;
   bite: number; // levels
   ability: number;

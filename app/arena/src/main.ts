@@ -3,8 +3,9 @@ import { Hud } from './hud';
 import { Input } from './input';
 import { Net } from './net';
 import { BIOME_HINT, BIOME_NAME } from './geo';
-import { drawTree, Panels } from './panels';
+import { Panels } from './panels';
 import { quality } from './shapes';
+import { Tree } from './tree';
 import type { MeDead } from './types';
 import { View } from './view';
 
@@ -27,8 +28,9 @@ const offline = $('offline');
 const status = $('status');
 
 const net = new Net();
+const treeView = new Tree($<HTMLCanvasElement>('tree-canvas'), $('tree-scroller'), $('tree-tip'), $('tree-legend'));
 // for scripts that drive the game in a browser, as the old game's `window.__hg`
-(window as unknown as { __gg: { net: Net } }).__gg = { net };
+(window as unknown as { __gg: { net: Net; tree: Tree } }).__gg = { net, tree: treeView };
 const hud = new Hud();
 const input = new Input(canvas, $('touch'), $<HTMLButtonElement>('boost-btn'), $<HTMLButtonElement>('ability-btn'));
 const panels = new Panels($('evolve'), $('stats'), {
@@ -37,6 +39,7 @@ const panels = new Panels($('evolve'), $('stats'), {
 });
 let account: string | null = null; // the logged-in username; null for a guest
 let playing = false;
+let lineage: number[] = []; // the species this life has been, in order
 let deathTimer = 0;
 
 const TIPS = [
@@ -53,7 +56,7 @@ const TIPS = [
   'Ginkgo trees, termite mounds and nests keep growing food, and the meat on a fallen giant\'s bones grows back. Watch for a glowing starfruit!',
   'Devil Frogs hide under water, and lead to the sea.',
   'Red outlines can eat you; green ones you can eat.',
-  'Skills hurt anything, bigger creatures less. Stay a tier for a point, and make yours hurt more.',
+  'Skills hurt anything, bigger creatures less. Stay once a tier for a stat point, and make yours hurt more.',
   'The bigger you are, the faster you get hungry: big creatures have to hunt.',
   'Land creatures crawl in the sea, and sea creatures flop on land. Fliers go anywhere.',
   'Bots never grow past tier 7: the mythical tiers are for players.',
@@ -77,8 +80,9 @@ function guestKey(): string {
 }
 
 const view = new View({
-  spawned: () => {
+  spawned: (me) => {
     playing = true;
+    lineage = [me.sp];
     clearTimeout(deathTimer);
     menu.hidden = dead.hidden = tree.hidden = true;
   },
@@ -87,11 +91,12 @@ const view = new View({
     deathTimer = window.setTimeout(() => showDeath(me), 900);
   },
   evolved: (sp) => {
+    lineage.push(sp);
     const s = net.world?.species[sp];
     if (!s) return;
     const top = s.next.length === 0;
     const home = s.habitat === 'sea' ? 'The sea is yours' : s.habitat === 'air' ? 'You fly over land and sea' : s.habitat === 'amph' ? 'At home on land and in water' : 'A creature of the land';
-    hud.announce(`You're a ${s.name}!`, top ? 'The top of the chain: more xp now earns stat points' : `${home} · Skill: ${s.ability.name}`);
+    hud.announce(`You're a ${s.name}!`, top ? `The top of the chain · Skill: ${s.ability.name}` : `${home} · Skill: ${s.ability.name}`);
   },
   ate: (name, sp) => hud.toast(`You ate ${name} the ${net.world?.species[sp]?.name ?? 'creature'}`, '#c9ffb0'),
 });
@@ -172,8 +177,8 @@ function play(): void {
 function openTree(): void {
   if (!net.world) return;
   const me = net.snaps.at(-1)?.me;
-  drawTree($<HTMLCanvasElement>('tree-canvas'), net.world, me?.alive ? me.sp : -1);
-  tree.hidden = false;
+  tree.hidden = false; // first, so the tree can fit the room it has
+  treeView.show(net.world, me?.alive && playing ? me.sp : -1, lineage);
 }
 
 auth.addEventListener('submit', async (e) => {

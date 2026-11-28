@@ -1,7 +1,8 @@
 import { across, bodyLine, type Draw, ell, eyes, feet, flippers, glowEyes, paint, poly, serpent, shag, spine, stride, TAU, tail, tailFin, wings, type Ctx } from './shapes';
 
 // The creatures that came with the biomes and the top tiers: the air line from the Meganeura to Quetzalcoatl, the
-// fire-walkers of the Ashen Peaks, the beasts of Frostmarch and Mirewood, more of the sea, and the last myths. Each
+// fire-walkers of the Ashen Peaks, the beasts of Frostmarch and Mirewood, more of the sea, and the last myths.
+// Tiamat, Quetzalcoatl and Ymir (tier 12) are out of the game for now; their drawings stay for when they come back. Each
 // at a radius of 1, facing +x.
 
 /** A giant on two legs, seen from above: a broad back, a head in front, and arms in three parts, shoulder to fist,

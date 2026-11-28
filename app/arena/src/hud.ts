@@ -120,13 +120,12 @@ export class Hud {
     if (me && playing) {
       const sp = world.species[me.sp]!;
       this.card(c, world, me.sp, me.bite, me.ability, me.health, me.speed, small);
-      const need = world.needs[sp.tier] ?? 1;
+      const need = world.needs[sp.tier];
       const bw = Math.min(560, w - 32);
       const x = (w - bw) / 2;
       const y = h - 44 - bottom;
-      const top = sp.next.length === 0;
-      const label = me.offer ? `${sp.name}  ·  ready to evolve!` : `${sp.name}  ·  ${me.progress} / ${need} XP  →  ${top ? 'stat point' : 'evolve'}`;
-      bar(c, x, y, bw, 26, me.offer ? 1 : me.progress / need, me.offer ? '#8fe05a' : '#f2b84b', label);
+      if (need === undefined) bar(c, x, y, bw, 26, 1, '#c79bff', `${sp.name}  ·  the top of the chain  ·  ${me.xp} XP`);
+      else bar(c, x, y, bw, 26, me.offer ? 1 : me.progress / need, me.offer ? '#8fe05a' : '#f2b84b', me.offer ? `${sp.name}  ·  ready to evolve!` : `${sp.name}  ·  ${me.progress} / ${need} XP  →  evolve`);
       const half = (bw - 8) / 2;
       bar(c, x, y - 26, half, 20, me.hunger / 100, '#e98a3c', `Hunger ${me.hunger}`);
       bar(c, x + half + 8, y - 26, half, 20, me.hp / me.maxHp, me.hp > me.maxHp * 0.35 ? '#6cc24a' : '#e2533f', `Health ${me.hp}`);

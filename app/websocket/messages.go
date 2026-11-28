@@ -16,7 +16,7 @@ var kickedMessage = []byte(`{"type":"kicked"}`)
 var startMessage = []byte(`{"type":"start"}`)
 
 // inMessage is the arena's "input" (dx, dy: where to steer), "spawn", "boost", "ability", "evolve" (to: a species, or
-// -1 to stay for a stat point) and "upgrade" (stat: "bite", "ability", "health" or "speed"); "game" (data, relayed as it came to every
+// -1 to stay for a stat point, once a tier) and "upgrade" (stat: "bite", "ability", "health" or "speed"); "game" (data, relayed as it came to every
 // other player); or a lobby's "host", "search", "join" (host), "leave" and, from a lobby's host, "start".
 type inMessage struct {
 	Type string          `json:"type"`
@@ -77,6 +77,7 @@ type meAlive struct {
 	AbilityCd float64 `json:"abilityCd"` // seconds until its ability is ready
 	Kills     int     `json:"kills"`
 	Offer     []int   `json:"offer"` // the species it may evolve into now; null when it may not
+	Stay      bool    `json:"stay"`  // it may still stay at this tier for a stat point (once a tier, and never at the top)
 	Points    int     `json:"points"`
 	Bite      int     `json:"bite"`    // its bite's level
 	Ability   int     `json:"ability"` // its ability's level
@@ -204,6 +205,7 @@ func encodeMe(b []byte, v viewer) []byte {
 		if c.offer {
 			me.Offer = c.kind().Next
 		}
+		me.Stay = !c.stayed && c.tier() < topTier
 		data, _ = json.Marshal(me)
 	case v.died != nil:
 		d := v.died

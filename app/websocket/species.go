@@ -5,7 +5,7 @@ import (
 	"math"
 )
 
-// The food chain: prehistoric creatures up to tier 7, mythical ones above, up to tier 12 (as the game counts, from 1;
+// The food chain: prehistoric creatures up to tier 7, mythical ones above, up to tier 11 (as the game counts, from 1;
 // tiers here count from 0). It is a tree: each species can evolve into any of its `next`, all one tier up. From the
 // Millipede it splits into land, sea (through the Devil Frog) and air (through the Meganeura), and each line has
 // species at home in each biome. Every species has an ability on its own key, besides the boost every creature has.
@@ -50,10 +50,14 @@ type species struct {
 	next      []string
 }
 
-// tierNeed is the xp a creature gains, at each tier, before it may evolve; the top tier gets a stat point instead.
-var tierNeed = []float64{40, 80, 140, 220, 320, 480, 680, 950, 1300, 1700, 2200, 2500}
+// tierNeed is the xp a creature gains, at each tier below the top, before it may evolve.
+var tierNeed = []float64{40, 80, 140, 220, 320, 480, 680, 950, 1300, 1700}
 
-var tierR = []float64{14, 18, 22, 26, 31, 37, 44, 52, 61, 72, 84, 98}
+// tierR is each tier's radius, px.
+var tierR = []float64{14, 18, 22, 26, 31, 37, 44, 52, 61, 72, 84}
+
+// topTier is the tier at the top of the chain, where nothing evolves further and no stat points are earned.
+var topTier int
 
 // kind makes a species: its tier sets its size, health and bite, which hpMul and atkMul shift (tanks have more health
 // and a weaker bite, hunters the other way), and speed shifts its pace.
@@ -67,7 +71,7 @@ func kind(name string, tier int, habitat, home string, speed, hpMul, atkMul floa
 }
 
 // fireproof species walk through lava.
-var fireproof = map[string]bool{"Salamander": true, "Dimetrodon": true, "Basilisk": true, "Dragon": true, "Phoenix": true, "Quetzalcoatl": true}
+var fireproof = map[string]bool{"Salamander": true, "Dimetrodon": true, "Basilisk": true, "Dragon": true, "Phoenix": true}
 
 var speciesList = []species{
 	// tier 1
@@ -126,13 +130,10 @@ var speciesList = []species{
 	kind("Thunderbird", 9, air, meadow, 14, 0.9, 1.15, ability{"Lightning", spit, "storm", 3}, "Phoenix"),
 	kind("Jotunn", 9, land, tundra, -6, 1.35, 1, ability{"Glacier Slam", stomp, "frost", 6}, "Frost Wyrm"),
 	// tier 11
-	kind("Jormungandr", 10, sea, oceanBiome, 5, 1.25, 1.1, ability{"Coil Crush", pull, "venom", 5.5}, "Tiamat"),
-	kind("Phoenix", 10, air, volcano, 12, 1, 1.2, ability{"Inferno", spit, "fire", 2.5}, "Quetzalcoatl"),
-	kind("Frost Wyrm", 10, land, tundra, 4, 1.2, 1.15, ability{"Frost Breath", spit, "frost", 3}, "Ymir"),
-	// tier 12: the top
-	kind("Tiamat", 11, sea, oceanBiome, 5, 1.3, 1.15, ability{"Chaos Tide", pull, "water", 5}),
-	kind("Quetzalcoatl", 11, air, meadow, 12, 1.05, 1.2, ability{"Sun Serpent", charge, "fire", 4}),
-	kind("Ymir", 11, land, tundra, -4, 1.4, 1.1, ability{"World Quake", stomp, "quake", 6}),
+	// tier 11: the top (Tiamat, Quetzalcoatl and Ymir, a tier above, are out for now)
+	kind("Jormungandr", 10, sea, oceanBiome, 5, 1.25, 1.1, ability{"Coil Crush", pull, "venom", 5.5}),
+	kind("Phoenix", 10, air, volcano, 12, 1, 1.2, ability{"Inferno", spit, "fire", 2.5}),
+	kind("Frost Wyrm", 10, land, tundra, 4, 1.2, 1.15, ability{"Frost Breath", spit, "frost", 3}),
 }
 
 // starter is what every player begins as.
@@ -143,8 +144,17 @@ func init() {
 	for i, s := range speciesList {
 		index[s.Name] = i
 	}
+	for _, s := range speciesList {
+		topTier = max(topTier, s.Tier)
+	}
+	if len(tierNeed) != topTier || len(tierR) != topTier+1 {
+		panic(fmt.Sprintf("%d tiers, but xp for %d and radii for %d", topTier+1, len(tierNeed), len(tierR)))
+	}
 	for i := range speciesList {
 		s := &speciesList[i]
+		if len(s.next) == 0 && s.Tier < topTier {
+			panic(s.Name + " is a dead end")
+		}
 		s.Fireproof = fireproof[s.Name]
 		for _, n := range s.next {
 			j, ok := index[n]

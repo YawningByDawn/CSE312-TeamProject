@@ -11,8 +11,9 @@ import (
 
 // The arena is the game, Gobble Grove: one world that every player (logged in or a guest) shares, topped up with bots
 // so it is never empty. Land runs west to a beach; the sea lies east of it. Creatures eat food to gain xp, and with
-// enough of it a creature may evolve into one of the species its own leads to (species.go), or stay as it is for a
-// stat point that raises its bite or its ability.
+// enough of it a creature may evolve into one of the species its own leads to (species.go), or, once a tier, stay as it
+// is for a stat point that raises its bite, ability, health or speed. The top tier evolves no further and earns no
+// points.
 //
 // Fights are hp against bites. A creature bites any smaller creature it touches, every preyBiteCd, except at its own
 // tail: there, the smaller one bites its weak spot (tailBonus) and is out of reach of its teeth. One of its own tier
@@ -124,6 +125,7 @@ type creature struct {
 	chargeHits            []int   // the creatures this charge has hit
 	dazed                 float64 // seconds it is slowed by a stomp
 	offer                 bool    // it may evolve, and has not chosen
+	stayed                bool    // it has stayed for a stat point at this tier: once is all a tier gives
 	points                int     // stat points to spend
 	biteLv, abilityLv     int
 	hpLv, speedLv         int
@@ -384,14 +386,18 @@ func (a *arena) boost(c *creature) {
 }
 
 // evolve answers a creature's offer: into species `to`, one its species leads to, or, for a negative `to`, staying as it
-// is for a stat point. Staying puts the next offer half as far off.
+// is for a stat point, which it may do once a tier. Staying puts the next offer half as far off; that one is only to
+// evolve.
 func (a *arena) evolve(c *creature, to int) {
 	if c.dead != nil || !c.offer {
 		return
 	}
 	need := tierNeed[c.tier()]
 	if to < 0 {
-		c.offer = false
+		if c.stayed {
+			return
+		}
+		c.offer, c.stayed = false, true
 		c.points++
 		c.progress -= need / 2
 		return
@@ -399,7 +405,7 @@ func (a *arena) evolve(c *creature, to int) {
 	if !slices.Contains(c.kind().Next, to) {
 		return
 	}
-	c.offer = false
+	c.offer, c.stayed = false, false
 	c.progress -= need
 	c.sp = to
 	c.hp = c.maxHP()
@@ -687,8 +693,8 @@ func (a *arena) dropMeat(c *creature) {
 	}
 }
 
-// metabolise burns hunger, heals or starves, and offers an evolution to whoever has gained enough. At the top of the
-// chain, enough xp is a stat point instead. Old bots die.
+// metabolise burns hunger, heals or starves, and offers an evolution to whoever has gained enough, below the top of
+// the chain. Old bots die.
 func (a *arena) metabolise(dt float64) {
 	for _, c := range a.creatures {
 		if c.dead != nil {
@@ -713,13 +719,8 @@ func (a *arena) metabolise(dt float64) {
 			a.dropMeat(c)
 			continue
 		}
-		if need := tierNeed[c.tier()]; !c.offer && c.progress >= need {
-			if len(c.kind().Next) == 0 {
-				c.points++
-				c.progress -= need
-			} else {
-				c.offer = true
-			}
+		if t := c.tier(); t < topTier && !c.offer && c.progress >= tierNeed[t] {
+			c.offer = true
 		}
 	}
 }
