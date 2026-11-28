@@ -297,7 +297,13 @@ export function drawGround(c: Ctx, w: World | null, v: Rect, t: number): void {
   }
   drawRift(c, w, v, t);
   const pts = coastPoints(w);
-  if (Math.max(...w.coast) - 160 < v.x1) {
+  // the sea when the coast is on screen: where it runs furthest west among the rows in view (not the whole map's
+  // coast, which waves far enough east and west that the sea would be missed where it bulges west)
+  const first = Math.max(0, Math.floor(v.y0 / w.coastStep) - 1);
+  const last = Math.min(w.coast.length - 1, Math.ceil(v.y1 / w.coastStep) + 1);
+  let west = Infinity;
+  for (let i = first; i <= last; i++) west = Math.min(west, w.coast[i]!);
+  if (west - 160 < v.x1) {
     // the beach, a band of sand west of the waterline, then the sea
     const band = (shift: number, fill: string | CanvasGradient): void => {
       c.beginPath();

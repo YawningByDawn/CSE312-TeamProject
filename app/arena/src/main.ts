@@ -278,9 +278,12 @@ function frame(now: number): void {
     input.takeSkill();
     input.takeDive();
   }
-  const diveShown = !!alive && (alive.canDive || alive.diving);
+  // the dive button: while it could dive, is under, or has just come up (dimmed, counting down)
+  const diveShown = !!alive && (alive.canDive || alive.diving || alive.diveCd > 0);
   if (diveButton.hidden === diveShown) diveButton.hidden = !diveShown;
-  const diveText = alive?.diving ? 'Up' : 'Dive';
+  const cooling = !!alive && !alive.diving && alive.diveCd > 0;
+  diveButton.classList.toggle('cooling', cooling);
+  const diveText = alive?.diving ? 'Up' : cooling ? `Dive ${Math.ceil(alive!.diveCd)}` : 'Dive';
   if (diveButton.textContent !== diveText) diveButton.textContent = diveText;
 
   const says = net.status === 'lost' ? 'Connection lost, reconnecting…' : net.status === 'kicked' ? 'You opened the game in another tab.' : net.status === 'connecting' ? 'Connecting…' : '';

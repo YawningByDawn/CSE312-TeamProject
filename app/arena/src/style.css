@@ -274,6 +274,10 @@ code {
   color: #0e2a44;
 }
 
+#dive-btn.cooling {
+  opacity: 0.5;
+}
+
 .or {
   margin: 14px 0 0;
   color: var(--soft);

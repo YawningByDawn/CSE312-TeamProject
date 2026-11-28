@@ -239,8 +239,9 @@ export class Hud {
       if (me.away > 0) this.homeward(c, world, f, me, sp.home, sp.tier >= world.mythicTier, w, small, t);
       dial(c, x + bw - 22, y - 58, 1 - me.cooldown / world.boost, '#8fd3ff', 'BOOST', small ? '' : 'Space');
       dial(c, x + bw - 72, y - 58, 1 - me.abilityCd / sp.ability.cooldown, '#ffb14a', 'SKILL', small ? '' : 'E');
-      if (sp.habitat === 'sea' || sp.habitat === 'amph') { // its breath: full when it can dive
-        dial(c, x + bw - 122, y - 58, me.oxygen / 100, me.diving ? '#2f8ae0' : '#5ab8ff', me.diving ? 'UP' : 'DIVE', small ? '' : 'Q', me.diving || me.canDive);
+      if (sp.habitat === 'sea' || sp.habitat === 'amph') { // under: the breath left; up: the wait to dive again
+        const ready = me.diving ? me.oxygen / 100 : Math.min(me.oxygen / 100, 1 - me.diveCd / world.diveCooldown);
+        dial(c, x + bw - 122, y - 58, ready, me.diving ? '#2f8ae0' : '#5ab8ff', me.diving ? 'UP' : 'DIVE', small ? '' : 'Q', me.diving || me.canDive);
       }
       const hint = terrainHint(world, f.camX, f.camY, sp.tier, sp.habitat, sp.fireproof, sp.home);
       if (hint) { // top middle, clear of the evolution choice

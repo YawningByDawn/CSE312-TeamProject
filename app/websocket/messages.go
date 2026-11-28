@@ -52,11 +52,12 @@ type worldMessage struct {
 	Sources   []*source  `json:"sources"`
 	Lava      []circle   `json:"lava"`
 	Ice       []circle   `json:"ice"`
-	Edges     edges      `json:"edges"`      // the biome borders
-	ClimbTier int        `json:"climbTier"`  // the biggest tier that gets onto rocks and reefs; fliers do too
-	AwayGrace float64    `json:"awayGrace"`  // seconds out of its home biome before a creature starts to waste away
-	Rift      circle     `json:"rift"`       // the Titan's Rift
-	Mythic    int        `json:"mythicTier"` // the first mythical tier, whose home the Rift is too
+	Edges     edges      `json:"edges"`        // the biome borders
+	ClimbTier int        `json:"climbTier"`    // the biggest tier that gets onto rocks and reefs; fliers do too
+	AwayGrace float64    `json:"awayGrace"`    // seconds out of its home biome before a creature starts to waste away
+	Rift      circle     `json:"rift"`         // the Titan's Rift
+	Mythic    int        `json:"mythicTier"`   // the first mythical tier, whose home the Rift is too
+	DiveCd    float64    `json:"diveCooldown"` // seconds after coming up before a creature can dive again
 }
 
 // boardEntry is one row of the leaderboard.
@@ -88,6 +89,7 @@ type meAlive struct {
 	Oxygen    int                `json:"oxygen"` // its breath for diving, out of 100
 	Diving    bool               `json:"diving"`
 	CanDive   bool               `json:"canDive"` // it could dive now
+	DiveCd    float64            `json:"diveCd"`  // seconds before it can dive again
 	Points    int                `json:"points"`
 	Bite      int                `json:"bite"`    // its bite's level
 	Ability   int                `json:"ability"` // its ability's level
@@ -182,7 +184,7 @@ func encodeLobbies(list []*lobby, refused string) []byte {
 func encodeWorld(a *arena) []byte {
 	data, _ := json.Marshal(worldMessage{
 		Type: "world", W: worldW, H: worldH, Tick: a.rate, Boost: boostCooldown, Coast: a.coast, CoastStep: coastStep,
-		AwayGrace: awayGrace, Rift: a.rift, Mythic: mythicTier, Needs: tierNeed, MaxLevel: maxLevel, Species: speciesList, Foods: foodKinds, Ponds: a.ponds, Bushes: a.bushes, Kelp: a.kelp,
+		AwayGrace: awayGrace, Rift: a.rift, Mythic: mythicTier, DiveCd: diveCooldown, Needs: tierNeed, MaxLevel: maxLevel, Species: speciesList, Foods: foodKinds, Ponds: a.ponds, Bushes: a.bushes, Kelp: a.kelp,
 		Islands: a.islands, Tar: a.tar, Rocks: a.rocks, Reefs: a.reefs, Sources: a.sources, ClimbTier: climbTier,
 		Lava: a.lava, Ice: a.ice, Edges: a.edges,
 	})
@@ -217,7 +219,7 @@ func encodeMe(b []byte, v viewer) []byte {
 		}
 		me.Stay = !c.stayed && c.tier() < topTier
 		me.Status, me.Away, me.Grace = c.statusTimes(), math.Round(c.away*10)/10, c.grace
-		me.Oxygen, me.Diving, me.CanDive = int(math.Ceil(c.oxygen)), c.diving, canDive(c)
+		me.Oxygen, me.Diving, me.CanDive, me.DiveCd = int(math.Ceil(c.oxygen)), c.diving, canDive(c), math.Round(c.diveCd*100)/100
 		data, _ = json.Marshal(me)
 	case v.died != nil:
 		d := v.died

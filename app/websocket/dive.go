@@ -4,8 +4,8 @@ package websocket
 // the surface can see, bite or hit it, and it cannot bite or hit anything on the surface either, nor use its skill;
 // creatures that are both under water fight as usual. A dive lasts as long as the creature's breath: its oxygen runs
 // down while it is under (faster for an amphibious creature than a sea one), and it comes back up when the oxygen runs
-// out or it leaves the water. Back at the surface it breathes again. Other players see only ripples and bubbles where
-// a diver is.
+// out or it leaves the water. Back at the surface it breathes again, and cannot dive again until diveCooldown has
+// passed, so it cannot bob up and down to dodge. Other players see only ripples and bubbles where a diver is.
 
 const (
 	maxOxygen     = 100.0
@@ -14,6 +14,7 @@ const (
 	breatheFor    = 5.0  // seconds to fill up again at the surface
 	minDiveOxygen = 25.0 // the least it needs to dive
 	diveSpeed     = 0.9  // the share of its speed it keeps under water
+	diveCooldown  = 4.0  // seconds after coming up before it can dive again
 )
 
 // divers can dive: sea and amphibious creatures.
@@ -22,9 +23,9 @@ func divers(c *creature) bool {
 	return h == sea || h == amph
 }
 
-// canDive says whether a creature could dive now: a diver, in water, with breath enough, and not stopped.
+// canDive says whether a creature could dive now: a diver, in water, with breath enough, not stopped, and not just up.
 func canDive(c *creature) bool {
-	return divers(c) && c.wet && !c.diving && c.oxygen >= minDiveOxygen && !c.stopped()
+	return divers(c) && c.wet && !c.diving && c.oxygen >= minDiveOxygen && c.diveCd == 0 && !c.stopped()
 }
 
 // dive takes a creature under, or brings it back up if it is under already.
@@ -32,7 +33,7 @@ func (a *arena) dive(c *creature) {
 	switch {
 	case c.dead != nil:
 	case c.diving:
-		c.diving = false
+		c.surface()
 	case canDive(c):
 		c.diving, c.charging, c.guard = true, 0, 0
 	}
@@ -43,6 +44,7 @@ func (a *arena) dive(c *creature) {
 func (c *creature) breathe(dt float64) {
 	if !c.diving {
 		c.oxygen = min(maxOxygen, c.oxygen+maxOxygen/breatheFor*dt)
+		c.diveCd = max(0, c.diveCd-dt)
 		return
 	}
 	lasts := seaDiveFor
@@ -51,8 +53,13 @@ func (c *creature) breathe(dt float64) {
 	}
 	c.oxygen = max(0, c.oxygen-maxOxygen/lasts*dt)
 	if c.oxygen == 0 || !c.wet || !divers(c) {
-		c.diving = false
+		c.surface()
 	}
+}
+
+// surface brings a diver up, and starts the wait before it can dive again.
+func (c *creature) surface() {
+	c.diving, c.diveCd = false, diveCooldown
 }
 
 // apart says whether two creatures are on either side of the surface, so they cannot touch.

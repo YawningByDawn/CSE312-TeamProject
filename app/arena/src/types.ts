@@ -89,6 +89,7 @@ export interface World {
   awayGrace: number; // seconds out of its home biome before a creature starts to waste away
   rift: Circle; // the Titan's Rift: home to every mythical creature, and where ambrosia grows
   mythicTier: number; // the first mythical tier
+  diveCooldown: number; // seconds after coming up before a creature can dive again
   lava: Circle[];
   ice: Circle[];
   edges: Edges;
@@ -114,6 +115,7 @@ export interface MeAlive {
   oxygen: number; // its breath for diving, out of 100
   diving: boolean;
   canDive: boolean; // it could dive now
+  diveCd: number; // seconds before it can dive again
   points: number;
   bite: number; // levels
   ability: number;

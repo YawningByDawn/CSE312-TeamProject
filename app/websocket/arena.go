@@ -131,6 +131,7 @@ type creature struct {
 	grace                 float64         // seconds it may be away before it wastes away: longer just after evolving
 	diving                bool            // under the water (dive.go)
 	oxygen                float64         // its breath, for diving
+	diveCd                float64         // seconds before it can dive again
 	offer                 bool            // it may evolve, and has not chosen
 	stayed                bool            // it has stayed for a stat point at this tier: once is all a tier gives
 	points                int             // stat points to spend

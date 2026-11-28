@@ -1244,3 +1244,30 @@ func TestBotsDiveToGetAway(t *testing.T) {
 		t.Fatalf("mode %d, diving %v", bot.bot.mode, bot.diving)
 	}
 }
+
+func TestADiverMustWaitBeforeDivingAgain(t *testing.T) {
+	a := newTestArena()
+	sx := a.coastX(8000) + 2000
+	fish := put(t, a, "ann", "Ichthyosaur", sx, 8000)
+	a.step(0.05)
+	a.dive(fish)
+	a.step(0.05)
+	a.dive(fish) // back up
+	a.dive(fish) // and straight down again: too soon
+	if fish.diving || fish.diveCd == 0 {
+		t.Fatalf("dived again at once: diving %v, wait %v", fish.diving, fish.diveCd)
+	}
+	for range int(diveCooldown/0.05) + 2 {
+		a.step(0.05)
+	}
+	a.dive(fish)
+	if !fish.diving {
+		t.Fatalf("could not dive after the wait: wait %v, oxygen %v", fish.diveCd, fish.oxygen)
+	}
+	// running out of breath starts the wait too
+	fish.oxygen = 1
+	a.step(0.2)
+	if fish.diving || fish.diveCd == 0 {
+		t.Fatalf("out of breath: diving %v, wait %v", fish.diving, fish.diveCd)
+	}
+}
