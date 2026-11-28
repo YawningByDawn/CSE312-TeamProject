@@ -1,7 +1,7 @@
 import { drawAnimal } from './animals';
 import type { Frame } from './view';
-import { BIOME_NAME } from './geo';
-import type { Circle, World } from './types';
+import { BIOME_NAME, nearestIn } from './geo';
+import type { Biome, Circle, MeAlive, Status, World } from './types';
 
 const within = (set: Circle[], x: number, y: number): boolean => set.some((k) => Math.hypot(x - k.x, y - k.y) < k.r);
 
@@ -26,6 +26,19 @@ const TAU = Math.PI * 2;
 
 export const HABITAT_LABEL: Record<string, string> = { land: 'Land', sea: 'Sea', amph: 'Land & water', air: 'Flies' };
 export const HABITAT_COLOR: Record<string, string> = { land: '#8fcf6a', sea: '#6cc2f0', amph: '#6adcc0', air: '#f2c45a' };
+
+/** Each status: what the player's chip says, and its colour. */
+const STATUS_LOOK: Record<Status, [string, string]> = {
+  burn: ['Burning', '#ff7a1a'],
+  poison: ['Poisoned', '#7fd23a'],
+  bleed: ['Bleeding', '#ff4a4a'],
+  blind: ['Blinded', '#a07ad0'],
+  chill: ['Chilled', '#8adcff'],
+  freeze: ['Frozen', '#d8f6ff'],
+  stun: ['Stunned', '#ffe45a'],
+  fear: ['Frightened', '#b08aff'],
+  daze: ['Dazed', '#ffd23a'],
+};
 
 interface Toast {
   text: string;
@@ -93,13 +106,6 @@ export class Hud {
     this.banner = { title, sub, t0: performance.now() / 1000 };
   }
 
-  private zoneName: { name: string; hint: string; t0: number } | null = null;
-
-  /** Names the biome the player has just come into, under the top of the screen. */
-  zone(name: string, hint: string): void {
-    this.zoneName = { name, hint, t0: performance.now() / 1000 };
-  }
-
   /** `bottom` is how much of the screen's foot the DOM panels take, so the bars sit above them. */
   draw(c: CanvasRenderingContext2D, w: number, h: number, dpr: number, f: Frame, world: World | null, myName: string | null, playing: boolean, bottom: number): void {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -128,7 +134,10 @@ export class Hud {
       else bar(c, x, y, bw, 26, me.offer ? 1 : me.progress / need, me.offer ? '#8fe05a' : '#f2b84b', me.offer ? `${sp.name}  ·  ready to evolve!` : `${sp.name}  ·  ${me.progress} / ${need} XP  →  evolve`);
       const half = (bw - 8) / 2;
       bar(c, x, y - 26, half, 20, me.hunger / 100, '#e98a3c', `Hunger ${me.hunger}`);
-      bar(c, x + half + 8, y - 26, half, 20, me.hp / me.maxHp, me.hp > me.maxHp * 0.35 ? '#6cc24a' : '#e2533f', `Health ${me.hp}`);
+      const wasting = me.away > world.awayGrace;
+      bar(c, x + half + 8, y - 26, half, 20, me.hp / me.maxHp, wasting ? '#b06ad8' : me.hp > me.maxHp * 0.35 ? '#6cc24a' : '#e2533f', wasting ? `Health ${me.hp} · wasting away` : `Health ${me.hp}`);
+      this.statuses(c, x, y - 58, bw - 100, me);
+      if (me.away > 0) this.homeward(c, world, f, me, sp.home, w, small, t);
       dial(c, x + bw - 22, y - 58, 1 - me.cooldown / world.boost, '#8fd3ff', 'BOOST', small ? '' : 'Space');
       dial(c, x + bw - 72, y - 58, 1 - me.abilityCd / sp.ability.cooldown, '#ffb14a', 'SKILL', small ? '' : 'E');
       const hint = terrainHint(world, f.camX, f.camY, sp.tier, sp.habitat, sp.fireproof, sp.home);
@@ -166,28 +175,6 @@ export class Hud {
       c.fillText(m.text, w / 2, y + 1);
       c.globalAlpha = 1;
     }
-    if (this.zoneName) {
-      const age = t - this.zoneName.t0;
-      if (age > 3.5) this.zoneName = null;
-      else {
-        c.globalAlpha = Math.min(1, age * 3, (3.5 - age) * 2);
-        c.textAlign = 'center';
-        c.textBaseline = 'middle';
-        const zy = small ? 150 : 74;
-        c.font = `800 ${small ? 20 : 26}px ${FONT}`;
-        c.lineWidth = 5;
-        c.strokeStyle = 'rgba(28,44,26,0.85)';
-        c.strokeText(this.zoneName.name, w / 2, zy);
-        c.fillStyle = '#ffffff';
-        c.fillText(this.zoneName.name, w / 2, zy);
-        c.font = `600 ${small ? 12 : 14}px ${FONT}`;
-        c.lineWidth = 3;
-        c.strokeText(this.zoneName.hint, w / 2, zy + 22);
-        c.fillStyle = '#ffe9a8';
-        c.fillText(this.zoneName.hint, w / 2, zy + 22);
-        c.globalAlpha = 1;
-      }
-    }
     if (this.banner) {
       const age = t - this.banner.t0;
       if (age > 3) this.banner = null;
@@ -212,6 +199,70 @@ export class Hud {
         c.globalAlpha = 1;
       }
     }
+  }
+
+  /** The player's statuses, as chips with the seconds left, in a row from x, y (their middle), at most w wide. */
+  private statuses(c: CanvasRenderingContext2D, x: number, y: number, w: number, me: MeAlive): void {
+    if (!me.status) return;
+    c.font = `800 12px ${FONT}`;
+    c.textBaseline = 'middle';
+    let cx = x;
+    for (const [s, left] of Object.entries(me.status) as [Status, number][]) {
+      const [label, color] = STATUS_LOOK[s] ?? [s, '#fff'];
+      const text = `${label} ${left.toFixed(1)}s`;
+      const cw = c.measureText(text).width + 30;
+      if (cx + cw > x + w) break;
+      rounded(c, cx, y - 11, cw, 22, 11);
+      c.fillStyle = 'rgba(28,44,26,0.75)';
+      c.fill();
+      c.lineWidth = 2;
+      c.strokeStyle = color;
+      c.stroke();
+      c.beginPath();
+      c.arc(cx + 12, y, 5, 0, TAU);
+      c.fillStyle = color;
+      c.fill();
+      c.textAlign = 'left';
+      c.fillStyle = '#fff';
+      c.fillText(text, cx + 21, y + 1);
+      cx += cw + 6;
+    }
+  }
+
+  /** Out of its home biome: a warning at the top, and an arrow by the player's creature pointing the way home. */
+  private homeward(c: CanvasRenderingContext2D, world: World, f: Frame, me: MeAlive, home: Biome, w: number, small: boolean, t: number): void {
+    const wasting = me.away > world.awayGrace;
+    const where = BIOME_NAME[home];
+    const text = wasting ? `Wasting away! Get back to ${where}` : `Away from home: back to ${where} in ${Math.ceil(world.awayGrace - me.away)}s`;
+    c.font = `800 ${small ? 12 : 14}px ${FONT}`;
+    const tw = Math.min(w - 24, c.measureText(text).width + 30);
+    const y = small ? 136 : 48;
+    rounded(c, (w - tw) / 2, y, tw, 26, 13);
+    c.fillStyle = wasting ? `rgba(140,40,120,${0.8 + Math.sin(t * 6) * 0.1})` : 'rgba(28,44,26,0.75)';
+    c.fill();
+    c.fillStyle = wasting ? '#ffffff' : '#ffd88a';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(text, w / 2, y + 14);
+    const spot = nearestIn(world, home, f.camX, f.camY);
+    if (!spot || !f.mine) return;
+    const a = Math.atan2(spot[1] - f.camY, spot[0] - f.camX);
+    const d = f.mine.r + 30 + Math.sin(t * 5) * 4;
+    c.save();
+    c.translate(f.mine.x + Math.cos(a) * d, f.mine.y + Math.sin(a) * d);
+    c.rotate(a);
+    c.beginPath();
+    c.moveTo(14, 0);
+    c.lineTo(-8, -11);
+    c.lineTo(-3, 0);
+    c.lineTo(-8, 11);
+    c.closePath();
+    c.fillStyle = wasting ? '#e070ff' : '#ffd23a';
+    c.fill();
+    c.lineWidth = 2.5;
+    c.strokeStyle = 'rgba(28,44,26,0.85)';
+    c.stroke();
+    c.restore();
   }
 
   /** What the player is, top left: its picture, name, home and ability, and the levels bought with stat points. */

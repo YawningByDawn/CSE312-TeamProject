@@ -1,18 +1,39 @@
 import { drawAnimal } from './animals';
 import { BIOME_NAME } from './geo';
 import { HABITAT_COLOR, HABITAT_LABEL } from './hud';
-import type { MeAlive, Species, World } from './types';
+import type { Ability, Effect, MeAlive, Species, World } from './types';
 
 // The game's clickable panels: the evolution choice (each species the player's own leads to, or, once a tier, staying
 // as it is for a stat point) and the stat buttons that spend points on bite, skill, health or speed.
 // Keys work too: 1, 2, 3... pick an evolution, the last number stays; Z, X, C and V raise bite, skill, health, speed.
 
-export const KIND_TEXT: Record<string, string> = {
+const KIND_TEXT: Record<string, string> = {
   charge: 'charges, hurting what it hits',
   stomp: 'hurts and throws back all around',
   spit: 'spits a shot that hurts what it hits',
   pull: 'hurts and drags in all around',
 };
+
+/** What each effect does to what a skill hits. */
+const EFFECT_TEXT: Record<Effect, string> = {
+  '': '',
+  burn: 'and sets it alight',
+  poison: 'and poisons it',
+  bleed: 'and makes it bleed',
+  blind: 'and blinds it with ink',
+  chill: 'and chills it (from level 3 it freezes)',
+  stone: 'and turns it to stone for a moment',
+  shock: 'and shocks it still',
+  squeeze: 'and squeezes it still',
+  fear: 'and frightens it: it bites half as hard',
+  daze: 'and dazes it',
+};
+
+/** What a skill does, in words. */
+export function skillText(ab: Ability): string {
+  const effect = EFFECT_TEXT[ab.effect] ?? '';
+  return `${KIND_TEXT[ab.kind] ?? ''}${effect ? `, ${effect}` : ''}`;
+}
 
 function icon(sp: Species, size: number): HTMLCanvasElement {
   const cv = document.createElement('canvas');
@@ -108,7 +129,7 @@ export class Panels {
         const sp = world.species[to]!;
         const habitat = el('small', 'habitat', `${HABITAT_LABEL[sp.habitat] ?? ''}${sp.fireproof ? ' · fireproof' : ''} · ${BIOME_NAME[sp.home]}`);
         habitat.style.color = HABITAT_COLOR[sp.habitat] ?? '';
-        b.append(icon(sp, 52), el('b', '', sp.name), habitat, el('small', 'hpatk', `HP ${sp.hp} · ATK ${sp.atk}`), el('small', '', `${sp.ability.name}: ${KIND_TEXT[sp.ability.kind] ?? ''}`));
+        b.append(icon(sp, 52), el('b', '', sp.name), habitat, el('small', 'hpatk', `HP ${sp.hp} · ATK ${sp.atk}`), el('small', '', `${sp.ability.name}: ${skillText(sp.ability)}`));
       }
       b.append(el('kbd', '', `${i + 1}`));
       b.addEventListener('click', () => {

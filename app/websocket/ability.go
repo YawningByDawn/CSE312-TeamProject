@@ -13,14 +13,13 @@ import (
 //
 // Skills grow with their level (the "ability" stat): a stomp or pull reaches further and throws harder, and from
 // level 3 a stomp dazes what it hits; a charge runs longer and goes through more creatures; a spit flies bigger,
-// faster and further, and from level 3 it fires three shots in a fan, five at level 5.
+// faster and further, and from level 3 it fires three shots in a fan, five at level 5. Besides the hurt, most skills
+// have an effect, as their names say: fire burns, ink blinds and so on (status.go), longer the higher the level.
 
 const (
 	chargeTime  = 0.45 // seconds an ability charge lasts
 	shotSpeed   = 720.0
 	abilityShow = 0.35 // seconds the views show an ability being used
-	dazeTime    = 1.0  // seconds a stomp from level 3 slows what it hits
-	dazeSlow    = 0.5  // to this share of its speed
 )
 
 // shot is a spit in flight.
@@ -60,7 +59,7 @@ func hittable(by, o *creature) bool {
 
 // useAbility starts a creature's ability, if it is ready. Using it ends spawn protection.
 func (a *arena) useAbility(c *creature) {
-	if c.dead != nil || c.abilityCd > 0 {
+	if c.dead != nil || c.abilityCd > 0 || c.stopped() {
 		return
 	}
 	ab := c.kind().Ability
@@ -77,9 +76,7 @@ func (a *arena) useAbility(c *creature) {
 		for _, o := range a.creatures {
 			if hittable(c, o) && math.Hypot(o.x-c.x, o.y-c.y) < reach(c)+o.r() {
 				a.hurt(c, o, dmg*against(c, o), knock)
-				if ab.Kind == stomp && c.abilityLv >= 3 {
-					o.dazed = dazeTime
-				}
+				a.inflict(c, o, ab, c.abilityLv, dmg*against(c, o))
 			}
 		}
 	case spit:
@@ -114,7 +111,6 @@ func (a *arena) abilities(dt float64) {
 		c.abilityCd = max(0, c.abilityCd-dt)
 		c.fx = max(0, c.fx-dt)
 		c.charging = max(0, c.charging-dt)
-		c.dazed = max(0, c.dazed-dt)
 		// a charge goes through creatures, more of them the higher its level
 		if c.charging == 0 || c.dead != nil || len(c.chargeHits) > c.abilityLv/2 {
 			continue
@@ -123,6 +119,7 @@ func (a *arena) abilities(dt float64) {
 			if hittable(c, o) && !slices.Contains(c.chargeHits, o.id) && math.Hypot(o.x-c.x, o.y-c.y) < c.r()+o.r()+4 {
 				c.chargeHits = append(c.chargeHits, o.id)
 				a.hurt(c, o, abilityDamage(c)*against(c, o), 480*grow(c, 0.1))
+				a.inflict(c, o, c.kind().Ability, c.abilityLv, abilityDamage(c)*against(c, o))
 				if len(c.chargeHits) > c.abilityLv/2 {
 					break
 				}
@@ -141,6 +138,7 @@ func (a *arena) abilities(dt float64) {
 				o.vx += s.vx / shotSpeed * 160
 				o.vy += s.vy / shotSpeed * 160
 				a.hurt(s.by, o, s.dmg*against(s.by, o), 0)
+				a.inflict(s.by, o, speciesList[s.sp].Ability, s.lv, s.dmg*against(s.by, o))
 				break
 			}
 		}

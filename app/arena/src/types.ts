@@ -11,11 +11,18 @@ export interface Edges {
   step: number;
 }
 
+/** What a skill does besides hurting (app/websocket/status.go). */
+export type Effect = '' | 'burn' | 'poison' | 'bleed' | 'blind' | 'chill' | 'stone' | 'shock' | 'squeeze' | 'fear' | 'daze';
+
+/** A status a creature can suffer, as a player's own numbers name it. */
+export type Status = 'burn' | 'poison' | 'bleed' | 'blind' | 'chill' | 'freeze' | 'stun' | 'fear' | 'daze';
+
 export interface Ability {
   name: string;
   kind: 'charge' | 'stomp' | 'spit' | 'pull';
-  style: string; // dust, quake, roar, wind, fire, venom, ink, water or gaze
+  style: string; // dust, quake, roar, wind, fire, venom, ink, water, gaze, frost or storm
   cooldown: number;
+  effect: Effect; // what it does besides hurting
 }
 
 export interface Species {
@@ -78,6 +85,7 @@ export interface World {
   reefs: Circle[]; // and at sea
   sources: Source[];
   climbTier: number;
+  awayGrace: number; // seconds out of its home biome before a creature starts to waste away
   lava: Circle[];
   ice: Circle[];
   edges: Edges;
@@ -97,6 +105,8 @@ export interface MeAlive {
   kills: number;
   offer: number[] | null; // what it may evolve into now
   stay: boolean; // it may still stay at this tier for a stat point: once a tier, never at the top
+  status: Partial<Record<Status, number>> | null; // what it suffers, and the seconds left of each
+  away: number; // seconds out of its home biome
   points: number;
   bite: number; // levels
   ability: number;
@@ -107,7 +117,7 @@ export interface MeAlive {
 export interface MeDead {
   alive: false;
   by: string; // '' when they starved or burned
-  cause: 'eaten' | 'starved' | 'lava';
+  cause: 'eaten' | 'starved' | 'lava' | 'burn' | 'poison' | 'bleed' | 'away';
   bySp: number;
   sp: number;
   xp: number;
@@ -153,9 +163,19 @@ export const USING = 32; // its ability
 export const CHARGING = 64;
 export const HURT = 128; // just now
 export const TAIL_BIT = 256; // its tail, just now
-export const BURNING = 512; // in lava
+export const BURNING = 512; // in lava, or set alight
 export const DAZED = 1024;
 export const SLIDING = 2048; // on ice
+export const POISONED = 1 << 12;
+export const BLEEDING = 1 << 13;
+export const BLINDED = 1 << 14;
+export const CHILLED = 1 << 15;
+export const FROZEN = 1 << 16;
+export const STUNNED = 1 << 17; // turned to stone, shocked or squeezed: the next two say which
+export const STONE = 1 << 18;
+export const SHOCKED = 1 << 19;
+export const FEARED = 1 << 20;
+export const AWAY = 1 << 21; // out of its home biome
 
 export interface Creature {
   id: number;

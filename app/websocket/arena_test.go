@@ -129,9 +129,18 @@ func TestASmallerCreatureFightsBackWithABoost(t *testing.T) {
 	}
 }
 
+// atHome adds a player's creature of the named species somewhere in its home biome.
+func atHome(t *testing.T, a *arena, name, species string) *creature {
+	x, y, ok := a.pointIn(speciesList[spOf(t, species)].Home, 400)
+	if !ok {
+		t.Fatalf("no room at home for a %s", species)
+	}
+	return put(t, a, name, species, x, y)
+}
+
 func TestHealthGrowsBackOnlyAWhileAfterAHurt(t *testing.T) {
 	a := newTestArena()
-	c := put(t, a, "ann", "Raptor", 1000, 1000)
+	c := atHome(t, a, "ann", "Raptor")
 	a.hurt(c, c, 50, 0)
 	hp := c.hp
 	a.step(1)
@@ -858,7 +867,7 @@ func TestSkillsGrowWithTheirLevel(t *testing.T) {
 	}
 	foe := put(t, a, "cy", "Mosasaur", 3100, 4000)
 	a.useAbility(rex)
-	if foe.dazed == 0 {
+	if !foe.has(dazed) {
 		t.Fatal("a level 3 stomp did not daze")
 	}
 	// a level 2 charge goes through two creatures, by its side as it passes
@@ -885,5 +894,242 @@ func TestEverySpeciesHasAHomeAndTheTopIsTier11(t *testing.T) {
 	}
 	if top != topTier || top != 10 {
 		t.Fatalf("the top tier is %d", top)
+	}
+}
+
+func TestSkillsHaveTheEffectsTheirNamesSay(t *testing.T) {
+	want := map[string]string{
+		"Fire Breath": burnFx, "Ember Spit": burnFx, "Ink Jet": blindFx, "Tentacle Grab": blindFx, "Tongue Spit": poisonFx,
+		"Deadly Gaze": stoneFx, "Lightning": shockFx, "Constrict": squeezeFx, "Roar": fearFx, "Stampede": dazeFx,
+		"Frost Breath": chillFx, "Saber Pounce": bleedFx, "Pounce": "",
+	}
+	for _, s := range speciesList {
+		if e, ok := want[s.Ability.Name]; ok && s.Ability.Effect != e {
+			t.Errorf("%s's %s does %q, want %q", s.Name, s.Ability.Name, s.Ability.Effect, e)
+		}
+	}
+}
+
+func TestADragonsFireBurnsUntilWaterPutsItOut(t *testing.T) {
+	a := newTestArena()
+	dragon := put(t, a, "ann", "Dragon", 3000, 4000)
+	dragon.angle = 0
+	rex := put(t, a, "bea", "T-Rex", 3300, 4000)
+	a.useAbility(dragon)
+	for range 10 {
+		a.step(0.05)
+	}
+	if !rex.has(burning) || rex.st[burning].by != dragon {
+		t.Fatal("the fire breath did not set the t-rex alight")
+	}
+	hp := rex.hp
+	a.step(1)
+	if rex.hp >= hp {
+		t.Fatal("burning did not hurt")
+	}
+	// the fireproof do not burn, and water puts a fire out
+	phoenix := put(t, a, "cy", "Phoenix", 1000, 1000)
+	a.inflict(dragon, phoenix, dragon.kind().Ability, 0, 50)
+	if phoenix.has(burning) {
+		t.Fatal("a phoenix caught fire")
+	}
+	rex.x, rex.y = 9000, 4000
+	a.step(0.05)
+	if rex.has(burning) {
+		t.Fatal("the sea did not put out the fire")
+	}
+	// a burn that empties a creature's health is the dragon's kill
+	rex.x, rex.y = 3300, 4000
+	a.step(0.05) // out of the water
+	rex.hp = 1
+	a.inflict(dragon, rex, dragon.kind().Ability, 0, 50)
+	a.step(0.5)
+	if rex.dead == nil || rex.dead.By != "ann" || rex.dead.Cause != "burn" {
+		t.Fatalf("burned to death: %+v", rex.dead)
+	}
+}
+
+func TestBurnsPoisonAndBleedingStopHealing(t *testing.T) {
+	a := newTestArena()
+	c := atHome(t, a, "ann", "Raptor")
+	snake := put(t, a, "bea", "Sea Serpent", 9000, 4000)
+	c.hp = c.maxHP() / 2
+	a.inflict(snake, c, snake.kind().Ability, 0, 1)
+	c.hurtAt = -100
+	hp := c.hp
+	a.step(1)
+	if !c.has(poisoned) || c.hp >= hp {
+		t.Fatalf("poisoned %v, hp %v from %v", c.has(poisoned), c.hp, hp)
+	}
+}
+
+func TestAStoneGazeStopsACreatureAndItCannotBeStoppedAgainAtOnce(t *testing.T) {
+	a := newTestArena()
+	basilisk := put(t, a, "ann", "Basilisk", 3000, 4000)
+	rex := put(t, a, "bea", "T-Rex", 3400, 4000)
+	a.inflict(basilisk, rex, basilisk.kind().Ability, 0, 1)
+	if !rex.stopped() || rex.st[stunned].how != stoneFx {
+		t.Fatal("the gaze did not turn the t-rex to stone")
+	}
+	rex.dx, rex.vx = 1, 0
+	x := rex.x
+	a.useAbility(rex)
+	a.boost(rex)
+	a.step(0.05)
+	if rex.x != x || rex.abilityCd != 0 || rex.dash != 0 {
+		t.Fatalf("stone moved %v, used its skill %v, boosted %v", rex.x-x, rex.abilityCd, rex.dash)
+	}
+	for range 40 {
+		a.step(0.05)
+	}
+	if rex.stopped() || rex.stopSafe == 0 {
+		t.Fatalf("still stopped %v, safe %v", rex.stopped(), rex.stopSafe)
+	}
+	a.inflict(basilisk, rex, basilisk.kind().Ability, 0, 1)
+	if rex.stopped() {
+		t.Fatal("stopped again at once")
+	}
+}
+
+func TestFrostChillsAndFromLevel3Freezes(t *testing.T) {
+	a := newTestArena()
+	wyrm := put(t, a, "ann", "Frost Wyrm", 1000, 7000)
+	slow := put(t, a, "bea", "Raptor", 3000, 4000)
+	fast := put(t, a, "cy", "Raptor", 3000, 4300)
+	a.inflict(wyrm, slow, wyrm.kind().Ability, 0, 1)
+	if !slow.has(chilled) || slow.stopped() {
+		t.Fatalf("level 0 frost: chilled %v, frozen %v", slow.has(chilled), slow.stopped())
+	}
+	slow.dx, fast.dx = 1, 1
+	for range 20 {
+		a.step(0.05)
+	}
+	if slow.x-3000 >= (fast.x-3000)*0.75 {
+		t.Fatalf("chilled went %v, free %v", slow.x-3000, fast.x-3000)
+	}
+	a.inflict(wyrm, fast, wyrm.kind().Ability, 3, 1)
+	if !fast.has(frozen) {
+		t.Fatal("level 3 frost did not freeze")
+	}
+}
+
+func TestInkBlindsABotToItsPrey(t *testing.T) {
+	a := newTestArena()
+	bot := put(t, a, "bot", "Raptor", 3000, 4000)
+	bot.bot = &brain{lifespan: 1e9, wary: 1, bold: 0.5}
+	put(t, a, "bea", "Compy", 3150, 4000)
+	a.decide(bot)
+	if bot.bot.mode != chasing {
+		t.Fatalf("a bot did not chase prey in sight: mode %d", bot.bot.mode)
+	}
+	ammonite := put(t, a, "cy", "Ammonite", 9000, 4000)
+	a.inflict(ammonite, bot, ammonite.kind().Ability, 0, 1)
+	bot.bot.mode = wandering
+	a.decide(bot)
+	if !bot.has(blinded) || bot.bot.mode == chasing {
+		t.Fatalf("blinded %v, mode %d", bot.has(blinded), bot.bot.mode)
+	}
+}
+
+func TestARoarFrightens(t *testing.T) {
+	a := newTestArena()
+	rex := put(t, a, "ann", "T-Rex", 3000, 4000)
+	bot := put(t, a, "bot", "Mammoth", 3200, 4000)
+	bot.bot = &brain{lifespan: 1e9, wary: 1, bold: 0.5}
+	bite := biteDamage(bot)
+	a.inflict(rex, bot, rex.kind().Ability, 0, 1)
+	if biteDamage(bot) >= bite || !bot.has(feared) {
+		t.Fatalf("a frightened mammoth bites %v, was %v", biteDamage(bot), bite)
+	}
+	a.decide(bot)
+	if bot.bot.mode != fleeing || bot.bot.target != rex {
+		t.Fatalf("a frightened bot is in mode %d", bot.bot.mode)
+	}
+}
+
+func TestEffectsAreShorterOnBiggerCreatures(t *testing.T) {
+	a := newTestArena()
+	ammonite := put(t, a, "ann", "Ammonite", 9000, 4000)
+	small := put(t, a, "bea", "Compy", 3000, 4000)
+	big := put(t, a, "cy", "Mammoth", 3000, 4500)
+	a.inflict(ammonite, small, ammonite.kind().Ability, 2, 1)
+	a.inflict(ammonite, big, ammonite.kind().Ability, 2, 1)
+	if big.st[blinded].left >= small.st[blinded].left {
+		t.Fatalf("blind %v on a mammoth, %v on a compy", big.st[blinded].left, small.st[blinded].left)
+	}
+	high := put(t, a, "dee", "Compy", 3000, 5000)
+	a.inflict(ammonite, high, ammonite.kind().Ability, 5, 1)
+	if high.st[blinded].left <= small.st[blinded].left {
+		t.Fatal("a higher level did not blind longer")
+	}
+}
+
+func TestAwayFromHomeACreatureStopsHealingThenWastesAway(t *testing.T) {
+	a := newTestArena()
+	x, y, _ := a.pointIn(tundra, 400)
+	c := put(t, a, "ann", "Raptor", x, y) // a meadow creature in the tundra
+	c.hp, c.hurtAt = c.maxHP()/2, -100
+	hp := c.hp
+	a.step(1)
+	if c.away == 0 || c.hp < hp {
+		t.Fatalf("away %v, hp %v from %v", c.away, c.hp, hp)
+	}
+	if c.hp > hp {
+		t.Fatal("healed away from home")
+	}
+	for range 8 {
+		a.step(1)
+	}
+	if c.hp >= hp {
+		t.Fatal("did not waste away from home")
+	}
+	// home again, it heals
+	hx, hy, _ := a.pointIn(meadow, 400)
+	c.x, c.y = hx, hy
+	a.step(0.05)
+	hp = c.hp
+	a.step(1)
+	if c.away != 0 || c.hp <= hp {
+		t.Fatalf("at home: away %v, hp %v from %v", c.away, c.hp, hp)
+	}
+	// and wasting away to nothing is a death of its own
+	c.x, c.y, c.away, c.hp = x, y, awayGrace+1, 0.01
+	a.step(0.05)
+	if c.dead == nil || c.dead.Cause != "away" {
+		t.Fatalf("died %+v", c.dead)
+	}
+}
+
+func TestABotAwayFromHomeHeadsBack(t *testing.T) {
+	a := newTestArena()
+	x, y, _ := a.pointIn(tundra, 400)
+	bot := put(t, a, "bot", "Raptor", x, y)
+	bot.bot = &brain{lifespan: 1e9, wary: 1, bold: 0.5}
+	bot.away = botAwayFor + 1
+	a.decide(bot)
+	if bot.bot.mode != homing || a.biomeAt(bot.bot.goalX, bot.bot.goalY) != meadow {
+		t.Fatalf("mode %d, goal in %s", bot.bot.mode, a.biomeAt(bot.bot.goalX, bot.bot.goalY))
+	}
+	d := math.Hypot(bot.bot.goalX-bot.x, bot.bot.goalY-bot.y)
+	for range 40 {
+		a.step(0.05)
+	}
+	if math.Hypot(bot.bot.goalX-bot.x, bot.bot.goalY-bot.y) >= d {
+		t.Fatal("the bot did not head home")
+	}
+}
+
+func TestStatusesReachThePlayer(t *testing.T) {
+	a := newTestArena()
+	dragon := put(t, a, "ann", "Dragon", 3000, 4000)
+	c := put(t, a, "bea", "Raptor", 3300, 7600)
+	a.inflict(dragon, c, dragon.kind().Ability, 0, 50)
+	a.step(0.05)
+	var m meAlive
+	if err := json.Unmarshal(encodeMe(nil, viewer{cr: c}), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Status["burn"] <= 0 || m.Away <= 0 || a.flags(c)&(512|1<<21) != 512|1<<21 {
+		t.Fatalf("status %v, away %v, flags %b", m.Status, m.Away, a.flags(c))
 	}
 }

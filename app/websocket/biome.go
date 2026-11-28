@@ -21,6 +21,13 @@ const (
 	lavaBurn   = 0.12  // the share of its health a creature loses a second in lava
 )
 
+// Away from home: a creature out of its home biome stops healing, and after awayGrace it loses awayDrain of its
+// health a second until it is back.
+const (
+	awayGrace = 8.0
+	awayDrain = 0.015
+)
+
 // biomeShare is roughly how much of the world each biome is, for spreading bots.
 var biomeShare = map[string]float64{meadow: 0.28, swamp: 0.18, volcano: 0.15, tundra: 0.17, oceanBiome: 0.22}
 

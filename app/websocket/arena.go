@@ -113,20 +113,22 @@ type creature struct {
 	xp                    float64 // all it has gained: its score
 	progress              float64 // xp gained toward its next evolution
 	hp, hunger            float64
-	cooldown, dash, guard float64 // seconds
-	abilityCd             float64 // seconds until its ability is ready
-	biteCd                float64 // seconds until it bites a smaller creature again
-	flee                  float64 // seconds of speed left from being bitten
-	tailBit               float64 // seconds its tail shows as bitten
-	hurtAt                float64 // arena clock when it was last hurt
-	charging              float64 // seconds left of an ability charge
-	fx                    float64 // seconds its ability shows
-	bit                   bool    // this boost already bit someone
-	chargeHits            []int   // the creatures this charge has hit
-	dazed                 float64 // seconds it is slowed by a stomp
-	offer                 bool    // it may evolve, and has not chosen
-	stayed                bool    // it has stayed for a stat point at this tier: once is all a tier gives
-	points                int     // stat points to spend
+	cooldown, dash, guard float64         // seconds
+	abilityCd             float64         // seconds until its ability is ready
+	biteCd                float64         // seconds until it bites a smaller creature again
+	flee                  float64         // seconds of speed left from being bitten
+	tailBit               float64         // seconds its tail shows as bitten
+	hurtAt                float64         // arena clock when it was last hurt
+	charging              float64         // seconds left of an ability charge
+	fx                    float64         // seconds its ability shows
+	bit                   bool            // this boost already bit someone
+	chargeHits            []int           // the creatures this charge has hit
+	st                    [nStatus]status // its status effects (status.go)
+	stopSafe              float64         // seconds it cannot be frozen or stunned again
+	away                  float64         // seconds it has been out of its home biome
+	offer                 bool            // it may evolve, and has not chosen
+	stayed                bool            // it has stayed for a stat point at this tier: once is all a tier gives
+	points                int             // stat points to spend
 	biteLv, abilityLv     int
 	hpLv, speedLv         int
 	hidden, wet           bool
@@ -378,7 +380,7 @@ func (a *arena) remove(c *creature) {
 
 // boost starts a dash, if the creature has the hunger and is not cooling down. A boost ends spawn protection.
 func (a *arena) boost(c *creature) {
-	if c.dead != nil || c.cooldown > 0 || c.hunger < boostCost {
+	if c.dead != nil || c.cooldown > 0 || c.hunger < boostCost || c.stopped() {
 		return
 	}
 	c.dash, c.cooldown, c.bit, c.guard = boostTime, boostCooldown, false, 0
@@ -408,6 +410,7 @@ func (a *arena) evolve(c *creature, to int) {
 	c.offer, c.stayed = false, false
 	c.progress -= need
 	c.sp = to
+	c.st, c.away = [nStatus]status{}, 0 // a new body: its old troubles are gone, and it has time to find its new home
 	c.hp = c.maxHP()
 	c.hunger = min(maxHunger, c.hunger+25)
 	c.abilityCd = 0
@@ -445,6 +448,7 @@ func (a *arena) step(dt float64) {
 	a.abilities(dt)
 	a.graze()
 	a.contact()
+	a.statuses(dt)
 	a.metabolise(dt)
 	a.creatures = slices.DeleteFunc(a.creatures, func(c *creature) bool { return c.dead != nil })
 	for _, c := range a.creatures { // pushes and growing can reach past the border, or onto a crag
@@ -471,7 +475,7 @@ func (a *arena) move(c *creature, dt float64) {
 	if m > 1 {
 		dx, dy, m = dx/m, dy/m, 1
 	}
-	if m > 0.05 && c.charging <= 0 {
+	if m > 0.05 && c.charging <= 0 && !c.stopped() {
 		c.angle = math.Atan2(dy, dx)
 	}
 	t := a.terrain(c.x, c.y)
@@ -480,14 +484,14 @@ func (a *arena) move(c *creature, dt float64) {
 	if c.flee > 0 {
 		speed *= adrenalineMul
 	}
-	if c.dazed > 0 {
-		speed *= dazeSlow
-	}
+	speed *= c.slowedBy()
 	if t == ground && sp.Habitat == land && !sp.Hides && inBush(a.bushes, c.x, c.y) {
 		speed *= 0.75 // the big ones push through
 	}
 	tx, ty := dx*speed, dy*speed
 	switch { // a dash and a charge go the way it faces, flat out
+	case c.stopped():
+		tx, ty = 0, 0
 	case c.charging > 0:
 		tx, ty = math.Cos(c.angle)*speed*2.6, math.Sin(c.angle)*speed*2.6
 	case c.dash > 0:
@@ -545,7 +549,11 @@ func (a *arena) gain(c *creature, xp float64) {
 }
 
 func biteDamage(c *creature) float64 {
-	return c.kind().ATK * (1 + levelBonus*float64(c.biteLv))
+	d := c.kind().ATK * (1 + levelBonus*float64(c.biteLv))
+	if c.has(feared) {
+		d *= fearBite
+	}
+	return d
 }
 
 // fightBack is the share of its damage a creature does to one `gap` tiers bigger: all of it a tier up, less beyond.
@@ -580,7 +588,7 @@ func (a *arena) preyBite(big, small *creature) {
 	big.biteCd = preyBiteCd
 	small.flee = adrenaline
 	a.hurt(big, small, biteDamage(big)*(1+0.3*float64(gap-1)), 380)
-	if small.dead == nil {
+	if small.dead == nil && !small.stopped() {
 		a.hurt(small, big, biteDamage(small)*counterShare*fightBack(gap), 0)
 	}
 }
@@ -607,7 +615,7 @@ func (a *arena) contact() {
 			switch {
 			case big.tier() > small.tier() && atTail(big, small):
 				// at a bigger creature's tail, the smaller one bites its weak spot, and it cannot bite back from there
-				if big.guard == 0 && (small.biteCd == 0 || small.dash > 0 && !small.bit) {
+				if big.guard == 0 && !small.stopped() && (small.biteCd == 0 || small.dash > 0 && !small.bit) {
 					dmg := biteDamage(small) * tailBonus * fightBack(big.tier()-small.tier())
 					if small.dash > 0 && !small.bit {
 						small.bit = true
@@ -627,7 +635,7 @@ func (a *arena) contact() {
 					small.flee = adrenaline
 					a.hurt(small, big, biteDamage(small)*fightBack(big.tier()-small.tier()), 420)
 				}
-				if big.dead == nil && small.guard == 0 && big.biteCd == 0 {
+				if big.dead == nil && small.guard == 0 && big.biteCd == 0 && !big.stopped() {
 					a.preyBite(big, small)
 				}
 				if big.dead == nil && small.dead == nil {
@@ -693,8 +701,8 @@ func (a *arena) dropMeat(c *creature) {
 	}
 }
 
-// metabolise burns hunger, heals or starves, and offers an evolution to whoever has gained enough, below the top of
-// the chain. Old bots die.
+// metabolise burns hunger, heals or starves, wears down whoever is too long away from home, and offers an evolution to
+// whoever has gained enough, below the top of the chain. Old bots die.
 func (a *arena) metabolise(dt float64) {
 	for _, c := range a.creatures {
 		if c.dead != nil {
@@ -702,18 +710,29 @@ func (a *arena) metabolise(dt float64) {
 		}
 		top := c.maxHP()
 		burned := a.lavaBurns(c, dt)
+		if a.biomeAt(c.x, c.y) == c.kind().Home {
+			c.away = 0
+		} else {
+			c.away += dt
+		}
+		homesick := c.away > awayGrace
+		if homesick {
+			c.hp -= awayDrain * top * dt
+		}
 		c.hunger -= (0.4 + 0.15*float64(c.tier())) * dt
 		switch {
 		case c.hunger <= 0:
 			c.hunger = 0
 			c.hp -= 0.06 * top * dt
-		case c.hunger > 30 && a.clock-c.hurtAt > healDelay:
+		case c.hunger > 30 && a.clock-c.hurtAt > healDelay && !c.hurting() && c.away == 0:
 			c.hp = min(top, c.hp+0.04*top*dt)
 		}
 		if c.hp <= 0 || c.bot != nil && a.clock-c.born > c.bot.lifespan {
 			cause := "starved"
 			if burned {
 				cause = "lava"
+			} else if homesick && c.hunger > 0 {
+				cause = "away"
 			}
 			c.dead = &death{Cause: cause, Sp: c.sp, XP: c.xp, Kills: c.kills, Secs: a.clock - c.born}
 			a.dropMeat(c)

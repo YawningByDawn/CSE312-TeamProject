@@ -1,7 +1,7 @@
 import { drawAnimal } from './animals';
 import { BIOME_NAME } from './geo';
 import { HABITAT_COLOR, HABITAT_LABEL } from './hud';
-import { KIND_TEXT } from './panels';
+import { skillText } from './panels';
 import type { Biome, Species, World } from './types';
 
 // The evolution tree: tiers left to right, each species a disc tinted by the biome it lives in and ringed by where it
@@ -537,7 +537,7 @@ export class Tree {
       stats.append(st);
     }
     const skill = el('div', 'tip-skill');
-    skill.append(el('b', '', s.ability.name), `: ${KIND_TEXT[s.ability.kind] ?? ''}, every ${s.ability.cooldown}s`);
+    skill.append(el('b', '', s.ability.name), `: ${skillText(s.ability)}, every ${s.ability.cooldown}s`);
     const names = (of: number[]): string => of.map((j) => world.species[j]!.name).join(', ');
     const from = this.plan!.parents[i]!;
     const lines = el('div', 'tip-lines');

@@ -33,7 +33,10 @@ const (
 	chasing
 	fleeing
 	tailing // going for a bigger creature's tail
+	homing  // back to its home biome
 )
+
+const botAwayFor = 3.0 // seconds out of its home biome before a bot turns back
 
 // think steers a bot: away from what could eat it, after what it could eat, to food, or anywhere it fits.
 func (a *arena) think(c *creature, dt float64) {
@@ -101,11 +104,15 @@ func (a *arena) think(c *creature, dt float64) {
 		if d < 90 && a.rng.Float64() < b.bold*dt*6 {
 			a.boost(c)
 		}
-	case grazing:
+	case grazing, homing:
 		tx, ty = b.goalX-c.x, b.goalY-c.y
+		if b.mode == homing && c.away == 0 {
+			b.mode, b.rethink = wandering, 0
+		}
 	default:
 		ahead := 160 + sp.R
-		if !a.fits(sp.Habitat, c.x+math.Cos(b.heading)*ahead, c.y+math.Sin(b.heading)*ahead) {
+		hx, hy := c.x+math.Cos(b.heading)*ahead, c.y+math.Sin(b.heading)*ahead
+		if !a.fits(sp.Habitat, hx, hy) || a.biomeAt(hx, hy) != sp.Home {
 			b.heading += math.Pi/2 + a.rng.Float64()*math.Pi
 		}
 		tx, ty = math.Cos(b.heading), math.Sin(b.heading)
@@ -208,8 +215,15 @@ func (a *arena) decide(c *creature) {
 	sp := c.kind()
 	var threat, prey *creature
 	td, pd := 320*b.wary, botChaseRange
-	if b.rest > 0 {
+	if b.rest > 0 || c.away > botAwayFor {
 		pd = 0
+	}
+	if c.has(blinded) { // it sees only what it bumps into
+		td, pd = min(td, 40), min(pd, 40)
+	}
+	if f := c.st[feared]; f.left > 0 && f.by != nil && f.by.dead == nil {
+		b.mode, b.target, b.goalX, b.goalY = fleeing, f.by, 0, 0
+		return
 	}
 	for _, o := range a.creatures {
 		if o == c || o.dead != nil {
@@ -254,6 +268,16 @@ func (a *arena) decide(c *creature) {
 			b.chased = 0
 		}
 		b.mode, b.target = chasing, prey
+	case c.away > botAwayFor:
+		if b.mode != homing {
+			b.mode, b.goalX, b.goalY = homing, c.x, c.y
+			best := math.Inf(1)
+			for range 6 { // the nearest of a few spots at home
+				if x, y, ok := a.pointIn(sp.Home, 200); ok && math.Hypot(x-c.x, y-c.y) < best {
+					best, b.goalX, b.goalY = math.Hypot(x-c.x, y-c.y), x, y
+				}
+			}
+		}
 	default:
 		best := 420.0
 		b.mode = wandering

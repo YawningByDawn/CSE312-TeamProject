@@ -11,14 +11,6 @@ export const BIOME_NAME: Record<Biome, string> = {
   ocean: 'The Deep Blue',
 };
 
-export const BIOME_HINT: Record<Biome, string> = {
-  meadow: 'Ferns, ginkgo trees and nests: a gentle place to grow',
-  swamp: 'Tar pits and murky ponds: big creatures bog down here',
-  volcano: 'Lava burns all but the fireproof and the fliers',
-  tundra: 'Ice sends all but its own creatures sliding',
-  ocean: 'Kelp hides the small; islands strand the sea-born',
-};
-
 export const within = (set: Circle[], x: number, y: number): boolean => set.some((k) => Math.abs(x - k.x) < k.r && Math.hypot(x - k.x, y - k.y) < k.r);
 
 export function coastX(w: World, y: number): number {
@@ -39,4 +31,31 @@ export function biomeAt(w: World, x: number, y: number): Biome {
   if (y > along(w.edges.tundra, w.edges.step, x)) return 'tundra';
   if (x < along(w.edges.swamp, w.edges.step, y)) return 'swamp';
   return 'meadow';
+}
+
+const homes = new WeakMap<World, Map<Biome, [number, number][]>>();
+
+/** The nearest spot in `biome` to x, y, on a grid of 160 px: where a creature far from home should head. */
+export function nearestIn(w: World, biome: Biome, x: number, y: number): [number, number] | null {
+  let byBiome = homes.get(w);
+  if (!byBiome) {
+    byBiome = new Map();
+    homes.set(w, byBiome);
+  }
+  let spots = byBiome.get(biome);
+  if (!spots) {
+    spots = [];
+    for (let gx = 80; gx < w.w; gx += 160) for (let gy = 80; gy < w.h; gy += 160) if (biomeAt(w, gx, gy) === biome) spots.push([gx, gy]);
+    byBiome.set(biome, spots);
+  }
+  let best: [number, number] | null = null;
+  let bd = Infinity;
+  for (const p of spots) {
+    const d = (p[0] - x) ** 2 + (p[1] - y) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = p;
+    }
+  }
+  return best;
 }

@@ -335,9 +335,14 @@ function drawLava(c: Ctx, w: World, v: Rect, t: number): void {
   for (const [i, p] of w.lava.entries()) {
     if (!touches(p, v, 40)) continue;
     const rnd = seeded(1500 + i);
-    c.save();
-    c.shadowColor = 'rgba(255,110,30,0.8)';
-    c.shadowBlur = 30;
+    // the glow round it: a gradient, far cheaper than a shadow blur this big
+    const halo = c.createRadialGradient(p.x, p.y, p.r * 0.9, p.x, p.y, p.r * 1.22);
+    halo.addColorStop(0, 'rgba(255,110,30,0.55)');
+    halo.addColorStop(1, 'rgba(255,110,30,0)');
+    c.beginPath();
+    c.arc(p.x, p.y, p.r * 1.22, 0, TAU);
+    c.fillStyle = halo;
+    c.fill();
     c.beginPath();
     for (let k = 0; k <= 22; k++) {
       const a = (k / 22) * TAU;
@@ -347,7 +352,6 @@ function drawLava(c: Ctx, w: World, v: Rect, t: number): void {
     c.closePath();
     c.fillStyle = '#2a1a14';
     c.fill();
-    c.restore();
     const g = c.createRadialGradient(p.x, p.y, p.r * 0.1, p.x, p.y, p.r * 0.85);
     const pulse = (Math.sin(t * 1.5 + i) + 1) / 2;
     g.addColorStop(0, `rgb(255,${210 + pulse * 30},${80 + pulse * 40})`);

@@ -2,7 +2,7 @@ import './style.css';
 import { Hud } from './hud';
 import { Input } from './input';
 import { Net } from './net';
-import { BIOME_HINT, BIOME_NAME } from './geo';
+import { BIOME_NAME } from './geo';
 import { Panels } from './panels';
 import { quality } from './shapes';
 import { Tree } from './tree';
@@ -60,6 +60,10 @@ const TIPS = [
   'The bigger you are, the faster you get hungry: big creatures have to hunt.',
   'Land creatures crawl in the sea, and sea creatures flop on land. Fliers go anywhere.',
   'Bots never grow past tier 7: the mythical tiers are for players.',
+  'Every creature has a home biome. Stay away too long and you waste away: watch for the arrow pointing home.',
+  'Water puts out a fire. Burning, poison and bleeding stop your health growing back.',
+  'Ink blinds, a gaze turns to stone, lightning shocks and a roar frightens: each skill does what its name says.',
+  'Frozen, stony or shocked creatures cannot move or bite: a good moment to strike, or to get away.',
 ];
 
 /** This tab's guest key: random, kept for the tab so a reload is the same guest. */
@@ -101,11 +105,29 @@ const view = new View({
   ate: (name, sp) => hud.toast(`You ate ${name} the ${net.world?.species[sp]?.name ?? 'creature'}`, '#c9ffb0'),
 });
 
+const DEATH: Record<MeDead['cause'], string> = {
+  eaten: 'You were eaten!',
+  starved: 'You starved!',
+  lava: 'You burned!',
+  burn: 'You burned!',
+  poison: 'You were poisoned!',
+  bleed: 'You bled out!',
+  away: 'You wasted away!',
+};
+
 function showDeath(me: MeDead): void {
   const species = net.world?.species ?? [];
-  $('dead-title').textContent = me.cause === 'lava' ? 'You burned!' : me.by ? 'You were eaten!' : 'You starved!';
+  const killer = species[me.bySp];
+  const mine = species[me.sp];
+  $('dead-title').textContent = DEATH[me.cause] ?? 'You died!';
   $('dead-sub').textContent =
-    me.cause === 'lava' ? 'Lava burns all but the fireproof: Salamanders, Dimetrodons and the fire-born.' : me.by ? `by ${me.by}, a ${species[me.bySp]?.name ?? 'creature'}` : 'Big creatures get hungry fast.';
+    me.cause === 'lava'
+      ? 'Lava burns all but the fireproof: Salamanders, Dimetrodons and the fire-born.'
+      : me.cause === 'away'
+        ? `Too long away from ${mine ? BIOME_NAME[mine.home] : 'home'}. Every creature belongs in its home biome.`
+        : me.by
+          ? `by ${me.by}, a ${killer?.name ?? 'creature'}${me.cause === 'eaten' || !killer ? '' : `, and its ${killer.ability.name}`}`
+          : 'Big creatures get hungry fast.';
   $('st-sp').textContent = species[me.sp]?.name ?? '?';
   $('st-xp').textContent = `${me.xp}`;
   $('st-kills').textContent = `${me.kills}`;
@@ -218,7 +240,6 @@ window.addEventListener('keydown', (e) => {
 let last = performance.now();
 let sent = { dx: 0, dy: 0, at: 0 };
 let slowFrames = 0; // frames in a row over budget: enough of them and creatures are drawn flat
-let lastBiome: string | null = null;
 
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -235,8 +256,6 @@ function frame(now: number): void {
   const f = view.frame(ctx, w, h, dpr, net, now / 1000, dt);
   hud.draw(ctx, w, h, dpr, f, net.world, net.name, playing, 0);
   const alive = f.me?.alive && playing ? f.me : null;
-  if (alive && f.biome && f.biome !== lastBiome) hud.zone(BIOME_NAME[f.biome], BIOME_HINT[f.biome]);
-  lastBiome = alive ? f.biome : null;
   panels.update(alive, net.world);
 
   if (alive) {

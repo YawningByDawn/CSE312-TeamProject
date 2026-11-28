@@ -53,6 +53,7 @@ type worldMessage struct {
 	Ice       []circle   `json:"ice"`
 	Edges     edges      `json:"edges"`     // the biome borders
 	ClimbTier int        `json:"climbTier"` // the biggest tier that gets onto rocks and reefs; fliers do too
+	AwayGrace float64    `json:"awayGrace"` // seconds out of its home biome before a creature starts to waste away
 }
 
 // boardEntry is one row of the leaderboard.
@@ -65,24 +66,26 @@ type boardEntry struct {
 
 // meAlive and meDead are a player's own numbers in their state messages; null before their first spawn.
 type meAlive struct {
-	Alive     bool    `json:"alive"`
-	ID        int     `json:"id"`
-	Sp        int     `json:"sp"`
-	XP        int     `json:"xp"`
-	Progress  int     `json:"progress"` // xp toward the next evolution
-	HP        int     `json:"hp"`
-	MaxHP     int     `json:"maxHp"`
-	Hunger    int     `json:"hunger"`
-	Cooldown  float64 `json:"cooldown"`  // seconds until it can boost
-	AbilityCd float64 `json:"abilityCd"` // seconds until its ability is ready
-	Kills     int     `json:"kills"`
-	Offer     []int   `json:"offer"` // the species it may evolve into now; null when it may not
-	Stay      bool    `json:"stay"`  // it may still stay at this tier for a stat point (once a tier, and never at the top)
-	Points    int     `json:"points"`
-	Bite      int     `json:"bite"`    // its bite's level
-	Ability   int     `json:"ability"` // its ability's level
-	Health    int     `json:"health"`  // its health's level
-	Speed     int     `json:"speed"`   // its speed's level
+	Alive     bool               `json:"alive"`
+	ID        int                `json:"id"`
+	Sp        int                `json:"sp"`
+	XP        int                `json:"xp"`
+	Progress  int                `json:"progress"` // xp toward the next evolution
+	HP        int                `json:"hp"`
+	MaxHP     int                `json:"maxHp"`
+	Hunger    int                `json:"hunger"`
+	Cooldown  float64            `json:"cooldown"`  // seconds until it can boost
+	AbilityCd float64            `json:"abilityCd"` // seconds until its ability is ready
+	Kills     int                `json:"kills"`
+	Offer     []int              `json:"offer"`  // the species it may evolve into now; null when it may not
+	Stay      bool               `json:"stay"`   // it may still stay at this tier for a stat point (once a tier, and never at the top)
+	Status    map[string]float64 `json:"status"` // its status effects and the seconds they have left; null for none
+	Away      float64            `json:"away"`   // seconds out of its home biome
+	Points    int                `json:"points"`
+	Bite      int                `json:"bite"`    // its bite's level
+	Ability   int                `json:"ability"` // its ability's level
+	Health    int                `json:"health"`  // its health's level
+	Speed     int                `json:"speed"`   // its speed's level
 }
 
 type meDead struct {
@@ -172,7 +175,7 @@ func encodeLobbies(list []*lobby, refused string) []byte {
 func encodeWorld(a *arena) []byte {
 	data, _ := json.Marshal(worldMessage{
 		Type: "world", W: worldW, H: worldH, Tick: a.rate, Boost: boostCooldown, Coast: a.coast, CoastStep: coastStep,
-		Needs: tierNeed, MaxLevel: maxLevel, Species: speciesList, Foods: foodKinds, Ponds: a.ponds, Bushes: a.bushes, Kelp: a.kelp,
+		AwayGrace: awayGrace, Needs: tierNeed, MaxLevel: maxLevel, Species: speciesList, Foods: foodKinds, Ponds: a.ponds, Bushes: a.bushes, Kelp: a.kelp,
 		Islands: a.islands, Tar: a.tar, Rocks: a.rocks, Reefs: a.reefs, Sources: a.sources, ClimbTier: climbTier,
 		Lava: a.lava, Ice: a.ice, Edges: a.edges,
 	})
@@ -206,6 +209,7 @@ func encodeMe(b []byte, v viewer) []byte {
 			me.Offer = c.kind().Next
 		}
 		me.Stay = !c.stayed && c.tier() < topTier
+		me.Status, me.Away = c.statusTimes(), math.Round(c.away*10)/10
 		data, _ = json.Marshal(me)
 	case v.died != nil:
 		d := v.died

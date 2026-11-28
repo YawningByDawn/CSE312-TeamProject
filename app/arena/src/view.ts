@@ -4,11 +4,13 @@ import { type Rig, stepRig } from './shapes';
 import { biomeAt } from './geo';
 import type { Net } from './net';
 import { drawCover, drawFood, drawGround, drawPonds, drawTerrain, type Rect } from './scene';
-import { BOOSTING, BOT, BURNING, CHARGING, DAZED, GUARDED, HIDDEN, HURT, TAIL_BIT, USING, WET, type Biome, type BoardRow, type Creature, type MeAlive, type MeDead, type Snap, type Species, type World } from './types';
+import { BLEEDING, BLINDED, BOOSTING, BOT, BURNING, CHARGING, CHILLED, DAZED, FEARED, FROZEN, GUARDED, HIDDEN, HURT, POISONED, SHOCKED, STONE, STUNNED, TAIL_BIT, USING, WET, type Biome, type BoardRow, type Creature, type MeAlive, type MeDead, type Snap, type Species, type World } from './types';
 
 // The world as one frame sees it: a little in the past, between the two snapshots either side of that moment, so
 // creatures glide at any tick rate. A snapshot's events play as the frame passes it: food and prey slide into
-// whoever ate them, and abilities flash.
+// whoever ate them, and abilities flash. Skills' marks on the ground go under the creatures; a creature's statuses
+// (burning, poisoned, bleeding, blinded, chilled, frozen, stunned, frightened) show on it; and a blinded player's
+// screen goes dark with ink but for a little round them.
 
 const TAU = Math.PI * 2;
 const SPECTATOR_VIEW = 1100;
@@ -172,6 +174,7 @@ export class View {
       const lift = d.s.habitat === 'air' ? 0.7 : 0; // fliers cast their shadow further off
       drawShadow(c, d.x + d.s.r * lift, d.y + d.s.r * lift * 1.3, d.s.r * (1 - lift * 0.25));
     }
+    this.fx.drawGround(c, t, (id) => byId.get(id)); // shockwaves, cracks and vortices, under the creatures
     const myTier = mySpecies ? mySpecies.tier : -1;
     const ring = (d: Drawn): string | null => (myTier < 0 || d === mine || d.s.tier === myTier ? null : d.s.tier > myTier ? PREDATOR : PREY);
     for (const d of drawn) {
@@ -229,6 +232,8 @@ export class View {
         c.fillRect(sx - bw / 2, by, (bw * d.hp) / 100, 4);
       }
     }
+    const blind = me?.alive ? (me.status?.blind ?? 0) : 0;
+    if (blind > 0 && mine) this.ink(c, (mine.x - this.camX) * scale + w / 2, (mine.y - this.camY) * scale + h / 2, mine.s.r * scale, w, h, Math.min(1, blind * 2), t);
     return {
       me,
       board: cur.board,
@@ -302,7 +307,12 @@ export class View {
       c.arc(d.x, d.y, r * (1.15 + Math.sin(t * 4 + d.id) * 0.08), 0, TAU);
       c.stroke();
     }
-    drawAnimal(c, d.s.name, d.x, d.y, r, d.a, t + d.id, d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, this.rig(d));
+    const still = d.flags & (STUNNED | FROZEN); // a stopped creature does not breathe or step
+    const shake = d.flags & FEARED ? Math.sin(t * 55 + d.id) * r * 0.05 : 0; // a frightened one trembles
+    if (d.flags & STONE) c.filter = 'grayscale(1) brightness(0.82) contrast(1.2)';
+    drawAnimal(c, d.s.name, d.x + shake, d.y, r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, this.rig(d));
+    if (d.flags & STONE) c.filter = 'none';
+    this.statuses(c, d, t, scale);
     if (d.flags & HURT) {
       c.beginPath();
       c.arc(d.x, d.y, r * 0.95, 0, TAU);
@@ -315,22 +325,6 @@ export class View {
       c.fillStyle = `rgba(255,110,20,${0.25 + Math.sin(t * 12) * 0.1})`;
       c.fill();
     }
-    if (d.flags & DAZED) { // stars circling its head
-      for (let k = 0; k < 3; k++) {
-        const a = t * 5 + (k * TAU) / 3;
-        const sx = d.x + Math.cos(d.a) * r * 0.4 + Math.cos(a) * r * 0.55;
-        const sy = d.y + Math.sin(d.a) * r * 0.4 + Math.sin(a) * r * 0.3;
-        c.beginPath();
-        for (let n = 0; n < 10; n++) {
-          const sa = (n / 10) * TAU - Math.PI / 2;
-          const sr = n % 2 ? 2.5 : 6;
-          c.lineTo(sx + Math.cos(sa) * sr, sy + Math.sin(sa) * sr);
-        }
-        c.closePath();
-        c.fillStyle = '#ffe45a';
-        c.fill();
-      }
-    }
     if (d.flags & GUARDED) {
       c.strokeStyle = `rgba(255,255,255,${0.45 + Math.sin(t * 10) * 0.25})`;
       c.lineWidth = 3;
@@ -339,6 +333,180 @@ export class View {
       c.stroke();
     }
     c.globalAlpha = 1;
+  }
+
+  /** What a creature suffers, drawn on it: fire, poison, bleeding, ink, frost, ice, stone, lightning, stars, fear. */
+  private statuses(c: CanvasRenderingContext2D, d: Drawn, t: number, scale: number): void {
+    const f = d.flags;
+    const r = d.s.r;
+    const px = 1 / scale;
+    const tint = (color: string): void => {
+      c.beginPath();
+      c.arc(d.x, d.y, r * 0.95, 0, TAU);
+      c.fillStyle = color;
+      c.fill();
+    };
+    const somewhere = (): [number, number] => {
+      const a = Math.random() * TAU;
+      const k = Math.random() * r * 0.8;
+      return [d.x + Math.cos(a) * k, d.y + Math.sin(a) * k];
+    };
+    const rim = (color: string): void => {
+      c.beginPath();
+      c.arc(d.x, d.y, r * 1.02, 0, TAU);
+      c.lineWidth = Math.max(2.5 * px, r * 0.06);
+      c.strokeStyle = color;
+      c.stroke();
+    };
+    if (f & POISONED) {
+      tint(`rgba(110,220,60,${0.28 + Math.sin(t * 6 + d.id) * 0.1})`);
+      rim('rgba(120,230,60,0.85)');
+      if (Math.random() < 0.5) this.fx.emit('venom', ...somewhere(), 1, 20);
+    }
+    if (f & BLEEDING) { // gashes, and drops falling
+      c.strokeStyle = 'rgba(200,20,30,0.85)';
+      c.lineWidth = Math.max(2.5 * px, r * 0.07);
+      c.lineCap = 'round';
+      c.beginPath();
+      for (const k of [-0.25, 0.05, 0.35]) {
+        c.moveTo(d.x + r * (k - 0.2), d.y - r * 0.35);
+        c.lineTo(d.x + r * (k + 0.1), d.y + r * 0.2);
+      }
+      c.stroke();
+      if (Math.random() < 0.6) this.fx.emit('blood', ...somewhere(), 1, 25);
+    }
+    if (f & CHILLED && !(f & FROZEN)) {
+      tint('rgba(170,230,255,0.38)');
+      rim('rgba(200,240,255,0.95)');
+      if (Math.random() < 0.25) this.fx.emit('frost', ...somewhere(), 1, 15);
+    }
+    if (f & BLINDED) { // ink over its eyes
+      const hx = d.x + Math.cos(d.a) * r * 0.5;
+      const hy = d.y + Math.sin(d.a) * r * 0.5;
+      c.fillStyle = 'rgba(38,18,58,0.85)';
+      for (let k = 0; k < 5; k++) {
+        const a = d.id + k * 1.7 + Math.sin(t * 2 + k) * 0.2;
+        c.beginPath();
+        c.arc(hx + Math.cos(a) * r * 0.22, hy + Math.sin(a) * r * 0.22, r * (0.2 + (k % 2) * 0.08), 0, TAU);
+        c.fill();
+      }
+      if (Math.random() < 0.08) this.fx.emit('ink', hx, hy, 1, 15);
+    }
+    if (f & FROZEN) { // a block of ice
+      c.save();
+      c.translate(d.x, d.y);
+      c.rotate(d.a);
+      c.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * TAU + Math.PI / 6;
+        c.lineTo(Math.cos(a) * r * 1.3, Math.sin(a) * r * 1.15);
+      }
+      c.closePath();
+      c.fillStyle = 'rgba(200,240,255,0.5)';
+      c.fill();
+      c.lineWidth = Math.max(2 * px, r * 0.06);
+      c.strokeStyle = 'rgba(255,255,255,0.9)';
+      c.stroke();
+      c.beginPath(); // glints
+      c.moveTo(-r * 0.7, -r * 0.55);
+      c.lineTo(-r * 0.3, -r * 0.8);
+      c.moveTo(-r * 0.75, -r * 0.3);
+      c.lineTo(-r * 0.55, -r * 0.42);
+      c.stroke();
+      c.restore();
+    }
+    if (f & STONE) { // cracks in the stone
+      c.strokeStyle = 'rgba(40,40,40,0.55)';
+      c.lineWidth = Math.max(1.5 * px, r * 0.04);
+      c.beginPath();
+      for (let k = 0; k < 3; k++) {
+        const a = d.id + k * 2.1;
+        c.moveTo(d.x + Math.cos(a) * r * 0.1, d.y + Math.sin(a) * r * 0.1);
+        c.lineTo(d.x + Math.cos(a + 0.3) * r * 0.45, d.y + Math.sin(a + 0.3) * r * 0.45);
+        c.lineTo(d.x + Math.cos(a - 0.1) * r * 0.75, d.y + Math.sin(a - 0.1) * r * 0.75);
+      }
+      c.stroke();
+    } else if (f & SHOCKED) { // lightning crawling over it
+      tint(`rgba(255,240,120,${0.15 + Math.random() * 0.15})`);
+      c.save();
+      c.lineCap = 'round';
+      for (let k = 0; k < 3; k++) {
+        const a = Math.random() * TAU;
+        c.beginPath();
+        for (let s = 0; s <= 4; s++) {
+          const q = a + s * 0.45;
+          const rr = r * (0.9 + (Math.random() - 0.5) * 0.4);
+          c.lineTo(d.x + Math.cos(q) * rr, d.y + Math.sin(q) * rr);
+        }
+        c.strokeStyle = '#ffe84a';
+        c.lineWidth = Math.max(3 * px, r * 0.08);
+        c.stroke();
+        c.strokeStyle = '#ffffff';
+        c.lineWidth = Math.max(1.2 * px, r * 0.03);
+        c.stroke();
+      }
+      c.restore();
+    } else if (f & STUNNED) this.stars(c, d, t, '#ffffff', 4, scale); // squeezed breathless
+    if (f & DAZED) this.stars(c, d, t, '#ffe45a', 3, scale);
+    if (f & FEARED) { // a "!" over its head
+      const bob = Math.sin(t * 8 + d.id) * 3 * px;
+      const x = d.x;
+      const y = d.y - r - 16 * px + bob;
+      c.beginPath();
+      c.arc(x, y, 9 * px, 0, TAU);
+      c.fillStyle = '#8a5ad8';
+      c.fill();
+      c.lineWidth = 2 * px;
+      c.strokeStyle = '#ffffff';
+      c.stroke();
+      c.fillStyle = '#ffffff';
+      c.font = `900 ${13 * px}px ui-rounded, "Nunito", system-ui, sans-serif`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText('!', x, y + px);
+      if (Math.random() < 0.1) this.fx.emit('water', d.x + Math.cos(d.a) * r * 0.5, d.y - r * 0.4, 1, 40, 1.2, -Math.PI / 2);
+    }
+  }
+
+  /** Stars circling a creature's head. */
+  private stars(c: CanvasRenderingContext2D, d: Drawn, t: number, color: string, n: number, scale: number): void {
+    const r = d.s.r;
+    const size = Math.max(1, r / 40, 1 / scale); // never smaller than a few pixels on screen
+    for (let k = 0; k < n; k++) {
+      const a = t * 5 + (k * TAU) / n;
+      const sx = d.x + Math.cos(d.a) * r * 0.4 + Math.cos(a) * r * 0.55;
+      const sy = d.y + Math.sin(d.a) * r * 0.4 + Math.sin(a) * r * 0.3;
+      c.beginPath();
+      for (let m = 0; m < 10; m++) {
+        const sa = (m / 10) * TAU - Math.PI / 2;
+        const sr = (m % 2 ? 2.5 : 6) * size;
+        c.lineTo(sx + Math.cos(sa) * sr, sy + Math.sin(sa) * sr);
+      }
+      c.closePath();
+      c.fillStyle = color;
+      c.fill();
+      c.lineWidth = 1;
+      c.strokeStyle = 'rgba(60,40,10,0.5)';
+      c.stroke();
+    }
+  }
+
+  /** Ink over a blinded player's screen: dark, but for a ragged round about their creature at sx, sy. */
+  private ink(c: CanvasRenderingContext2D, sx: number, sy: number, r: number, w: number, h: number, k: number, t: number): void {
+    const clear = r * 1.8 + 60;
+    const g = c.createRadialGradient(sx, sy, clear * 0.75, sx, sy, clear * 1.25);
+    g.addColorStop(0, 'rgba(22,10,34,0)');
+    g.addColorStop(1, `rgba(22,10,34,${0.97 * k})`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = `rgba(22,10,34,${0.9 * k})`;
+    for (let i = 0; i < 22; i++) { // a ragged edge of blots round what it can see
+      const a = (i / 22) * TAU + Math.sin(t * 0.8 + i) * 0.05;
+      const d = clear * (1.3 + Math.sin(i * 2.3) * 0.08);
+      c.beginPath();
+      c.arc(sx + Math.cos(a) * d, sy + Math.sin(a) * d, clear * (0.3 + (i % 3) * 0.05), 0, TAU);
+      c.fill();
+    }
   }
 
   /** A creature's rig, moved on to where it is now. */

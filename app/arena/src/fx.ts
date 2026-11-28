@@ -1,7 +1,9 @@
 import type { Biome } from './types';
 
 // Effects: what skills look like going off, and the weather of each biome. Everything here grows with a skill's
-// level (0 to 5): more particles, wider rings, longer trails. Particles live in world units; weather in screen space.
+// level (0 to 5): more particles, wider rings, longer trails. What happens on the ground (a stomp's shockwaves, cracks
+// and dent, a pull's vortex) is drawn under the creatures, with drawGround; what flies (debris, sparks, bolts, splashes)
+// over them, with draw. Particles live in world units; weather in screen space.
 
 const TAU = Math.PI * 2;
 
@@ -18,6 +20,7 @@ export const STYLE_COLOR: Record<string, [string, string]> = {
   gaze: ['#ffd23a', '#fff8c8'],
   frost: ['#8adcff', '#f0fcff'],
   storm: ['#ffe84a', '#e8f4ff'],
+  blood: ['#c8202a', '#ff5a4a'],
 };
 
 type Shape = 'dot' | 'glow' | 'shard' | 'streak' | 'bubble' | 'puff' | 'spark';
@@ -47,6 +50,16 @@ interface Ring {
   color: string;
   width: number;
   follow?: number; // a creature's id to stay on
+  ground?: boolean; // drawn under the creatures
+}
+
+/** Where a stomp struck: a dent in the ground that fades. */
+interface Dent {
+  x: number;
+  y: number;
+  r: number;
+  t0: number;
+  color: string;
 }
 
 interface Vortex {
@@ -97,6 +110,7 @@ const STYLE_PARTICLE: Record<string, { shape: Shape; rise: number; life: number;
   gaze: { shape: 'spark', rise: 0, life: 0.45, size: 3 },
   frost: { shape: 'shard', rise: 0, life: 0.8, size: 5 },
   storm: { shape: 'spark', rise: 0, life: 0.35, size: 3 },
+  blood: { shape: 'dot', rise: -70, life: 0.6, size: 2.5 },
 };
 
 export class Fx {
@@ -104,6 +118,7 @@ export class Fx {
   private rings: Ring[] = [];
   private vortices: Vortex[] = [];
   private cracks: Crack[] = [];
+  private dents: Dent[] = [];
   private bolts: Bolt[] = [];
   private trails = new Map<number, { x: number; y: number }[]>();
   private flakes: Flake[] = [];
@@ -128,12 +143,13 @@ export class Fx {
     const [main, light] = STYLE_COLOR[style] ?? ['#fff', '#fff'];
     const waves = 1 + Math.ceil(lv / 2);
     for (let i = 0; i < waves; i++) {
-      this.rings.push({ x, y, r0: r, r1: reach * (1 - i * 0.12), t0: t + i * 0.08, dur: 0.5, color: i % 2 ? light : main, width: 10 + lv * 2, follow });
+      this.rings.push({ x, y, r0: r, r1: reach * (1 - i * 0.12), t0: t + i * 0.08, dur: 0.5, color: i % 2 ? light : main, width: 10 + lv * 2, follow, ground: true });
     }
-    this.rings.push({ x, y, r0: r * 0.5, r1: r * 1.6, t0: t, dur: 0.25, color: '#ffffff', width: 6 }); // the flash
+    this.rings.push({ x, y, r0: r * 0.5, r1: r * 1.6, t0: t, dur: 0.25, color: '#ffffff', width: 6, ground: true }); // the flash
     if (style !== 'water' && style !== 'roar' && style !== 'wind') {
       const n = 6 + lv * 2;
       this.cracks.push({ x, y, angles: Array.from({ length: n }, (_, k) => (k / n) * TAU + Math.random() * 0.4), len: reach * 0.8, t0: t, color: style === 'fire' ? '#ff7a1a' : style === 'frost' ? '#bff0ff' : '#3a2a18' });
+      this.dents.push({ x, y, r: r * 1.3 + reach * 0.25, t0: t, color: style === 'fire' ? '255,110,30' : style === 'frost' ? '220,245,255' : '58,42,24' });
     }
     for (let k = 0; k < 2 + lv; k++) this.emit(style, x, y, 8, reach * 1.6);
     if (style === 'storm' || lv >= 4) this.lightning(x, y, reach, main, 2 + lv);
@@ -226,7 +242,21 @@ export class Fx {
     for (const id of this.trails.keys()) if (!ids.has(id)) this.trails.delete(id);
   }
 
-  draw(c: CanvasRenderingContext2D, t: number, dt: number, at: (id: number) => { x: number; y: number } | undefined): void {
+  /** What happens on the ground: dents, cracks, shockwaves and vortices, under the creatures. */
+  drawGround(c: CanvasRenderingContext2D, t: number, at: (id: number) => { x: number; y: number } | undefined): void {
+    this.dents = this.dents.filter((d) => {
+      const p = (t - d.t0) / 1.1;
+      if (p >= 1) return false;
+      const g = c.createRadialGradient(d.x, d.y, 0, d.x, d.y, d.r);
+      g.addColorStop(0, `rgba(${d.color},${0.45 * (1 - p)})`);
+      g.addColorStop(0.7, `rgba(${d.color},${0.25 * (1 - p)})`);
+      g.addColorStop(1, `rgba(${d.color},0)`);
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(d.x, d.y, d.r, 0, TAU);
+      c.fill();
+      return true;
+    });
     this.cracks = this.cracks.filter((k) => {
       const p = (t - k.t0) / 0.9;
       if (p >= 1) return false;
@@ -251,23 +281,7 @@ export class Fx {
       c.globalAlpha = 1;
       return true;
     });
-    this.rings = this.rings.filter((g) => {
-      const p = (t - g.t0) / g.dur;
-      if (p >= 1) return false;
-      if (p < 0) return true;
-      const pos = g.follow !== undefined ? at(g.follow) : undefined;
-      const x = pos?.x ?? g.x;
-      const y = pos?.y ?? g.y;
-      const ease = 1 - (1 - p) * (1 - p);
-      c.globalAlpha = (1 - p) * 0.85;
-      c.strokeStyle = g.color;
-      c.lineWidth = g.width * (1 - p) + 1.5;
-      c.beginPath();
-      c.arc(x, y, Math.max(1, g.r0 + (g.r1 - g.r0) * ease), 0, TAU);
-      c.stroke();
-      c.globalAlpha = 1;
-      return true;
-    });
+    this.drawRings(c, t, at, true);
     this.vortices = this.vortices.filter((v) => {
       const p = (t - v.t0) / v.dur;
       if (p >= 1) return false;
@@ -299,6 +313,11 @@ export class Fx {
       c.globalAlpha = 1;
       return true;
     });
+  }
+
+  /** What flies: splashes, bolts and particles, over the creatures. */
+  draw(c: CanvasRenderingContext2D, t: number, dt: number, at: (id: number) => { x: number; y: number } | undefined): void {
+    this.drawRings(c, t, at, false);
     const now = performance.now() / 1000;
     this.bolts = this.bolts.filter((b) => {
       const p = (now - b.t0) / 0.25;
@@ -391,10 +410,31 @@ export class Fx {
     });
   }
 
-  /** The weather of the biome the camera is in, over the whole screen: embers rising in the Ashen Peaks, snow in
-   * Frostmarch, fireflies in Mirewood. */
+  /** The rings on the ground, or the ones in the air. */
+  private drawRings(c: CanvasRenderingContext2D, t: number, at: (id: number) => { x: number; y: number } | undefined, ground: boolean): void {
+    this.rings = this.rings.filter((g) => {
+      if (!!g.ground !== ground) return true;
+      const p = (t - g.t0) / g.dur;
+      if (p >= 1) return false;
+      if (p < 0) return true;
+      const pos = g.follow !== undefined ? at(g.follow) : undefined;
+      const x = pos?.x ?? g.x;
+      const y = pos?.y ?? g.y;
+      const ease = 1 - (1 - p) * (1 - p);
+      c.globalAlpha = (1 - p) * 0.85;
+      c.strokeStyle = g.color;
+      c.lineWidth = g.width * (1 - p) + 1.5;
+      c.beginPath();
+      c.arc(x, y, Math.max(1, g.r0 + (g.r1 - g.r0) * ease), 0, TAU);
+      c.stroke();
+      c.globalAlpha = 1;
+      return true;
+    });
+  }
+
+  /** The weather of the biome the camera is in, over the whole screen: snow in Frostmarch, fireflies in Mirewood. */
   weather(c: CanvasRenderingContext2D, w: number, h: number, biome: Biome | null, t: number, dt: number): void {
-    const want = biome === 'volcano' ? 60 : biome === 'tundra' ? 110 : biome === 'swamp' ? 26 : 0;
+    const want = biome === 'tundra' ? 110 : biome === 'swamp' ? 26 : 0;
     while (this.flakes.length < want) {
       this.flakes.push({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - 0.5) * 20, vy: 0, r: 1 + Math.random() * 2.5, phase: Math.random() * TAU });
     }
@@ -403,9 +443,6 @@ export class Fx {
       if (biome === 'tundra') {
         f.x += (f.vx + Math.sin(t + f.phase) * 15) * dt;
         f.y += (30 + f.r * 12) * dt;
-      } else if (biome === 'volcano') {
-        f.x += (f.vx + Math.sin(t * 2 + f.phase) * 10) * dt;
-        f.y -= (25 + f.r * 10) * dt;
       } else {
         f.x += Math.sin(t * 0.7 + f.phase) * 12 * dt;
         f.y += Math.cos(t * 0.9 + f.phase) * 12 * dt;
@@ -420,9 +457,9 @@ export class Fx {
         c.arc(f.x, f.y, f.r, 0, TAU);
         c.fill();
       } else {
-        const glow = biome === 'volcano' ? (Math.sin(t * 5 + f.phase) > 0 ? '#ff8a2a' : '#ffd23a') : 'rgba(220,255,120,0.9)';
+        const glow = 'rgba(220,255,120,0.9)';
         c.save();
-        c.globalAlpha = biome === 'swamp' ? (Math.sin(t * 2 + f.phase) + 1) / 2 : 0.85;
+        c.globalAlpha = (Math.sin(t * 2 + f.phase) + 1) / 2;
         c.shadowColor = glow;
         c.shadowBlur = 8;
         c.fillStyle = glow;
