@@ -1,15 +1,13 @@
 package websocket
 
 import (
+	"math/rand/v2"
 	"os"
 	"strconv"
 	"time"
 )
 
-const (
-	gracePeriod = 10 * time.Second
-	speed       = 100.0 // px a second, whatever the tick rate
-)
+const gracePeriod = 10 * time.Second
 
 type client struct {
 	username string
@@ -17,9 +15,14 @@ type client struct {
 }
 
 type player struct {
-	x, y, dx, dy float64
-	client       *client // nil while disconnected
-	leftAt       time.Time
+	dx, dy     float64   // where they steer, each in [-1, 1]
+	boost      bool      // they asked for a boost since the last tick
+	ability    bool      // and for their ability
+	cr         *creature // theirs in the arena; nil before they first spawn and while they are dead
+	died       *death    // how their last creature died; nil until it has
+	camX, camY float64   // where their view stays while they are dead
+	client     *client   // nil while disconnected
+	leftAt     time.Time
 }
 
 type input struct {
@@ -38,13 +41,20 @@ func RunHub() {
 	players := map[string]*player{}
 	lb := newLobbies(func(to string, data []byte) { deliver(players, to, data) })
 	rate := tickRate()
+	ar := newArena(rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x67726f7665)), rate)
+	ar.learnedShare = learnedBots()
+	for _, c := range ar.creatures { // the bots it began with, too
+		if c.bot != nil && !c.bot.apex && botPolicy != nil {
+			c.bot.learned = ar.rng.Float64() < ar.learnedShare
+		}
+	}
 	ticker := time.NewTicker(time.Second / time.Duration(rate))
 	for {
 		select {
 		case c := <-joinChan:
 			p := players[c.username]
 			if p == nil {
-				p = &player{x: 400, y: 300}
+				p = &player{}
 				players[c.username] = p
 			}
 			if p.client != nil { // a newer connection replaces the old one
@@ -55,6 +65,8 @@ func RunHub() {
 				close(p.client.send)
 			}
 			p.client = c
+			deliver(players, c.username, encodeHello(c.username))
+			deliver(players, c.username, ar.world)
 			if host, ok := lb.of[c.username]; ok { // a takeover tab picks up the lobby
 				lb.show(lb.byHost[host])
 			}
@@ -72,32 +84,70 @@ func RunHub() {
 				relay(players, in.username, encodeGame(in.username, in.msg.Data))
 			case "input":
 				p.dx, p.dy = clamp(in.msg.DX), clamp(in.msg.DY)
+			case "spawn":
+				if p.cr == nil {
+					p.cr, p.died = ar.spawn(in.username), nil
+				}
+			case "boost":
+				p.boost = true
+			case "ability":
+				p.ability = true
+			case "dive":
+				if p.cr != nil {
+					ar.dive(p.cr)
+				}
+			case "evolve":
+				if p.cr != nil {
+					ar.evolve(p.cr, *in.msg.To)
+				}
+			case "upgrade":
+				if p.cr != nil {
+					ar.upgrade(p.cr, in.msg.Stat)
+				}
 			default:
 				lb.handle(in.username, in.msg)
 			}
 		case <-ticker.C:
-			tick(players, lb, speed/float64(rate))
+			tick(players, lb, ar, 1/float64(rate))
 		}
 	}
 }
 
-// tick moves everyone and tells them. A player without a connection is out of their lobby.
-func tick(players map[string]*player, lb *lobbies, step float64) {
-	states := []playerState{}
+// tick steers every player's creature, steps the arena and sends each player their view of it. A player without a
+// connection is out of their lobby, and their creature stands still until they come back or the grace period ends.
+func tick(players map[string]*player, lb *lobbies, ar *arena, dt float64) {
 	for name, p := range players {
 		if p.client == nil {
 			lb.leave(name)
 			if time.Since(p.leftAt) > gracePeriod {
+				if p.cr != nil {
+					ar.remove(p.cr)
+				}
 				delete(players, name)
+				guests.release(name)
+				continue
 			}
-			continue
 		}
-		p.x += p.dx * step
-		p.y += p.dy * step
-		states = append(states, playerState{Name: name, X: p.x, Y: p.y})
+		if p.cr != nil {
+			p.cr.dx, p.cr.dy = p.dx, p.dy
+			if p.boost {
+				ar.boost(p.cr)
+			}
+			if p.ability {
+				ar.useAbility(p.cr)
+			}
+		}
+		p.boost, p.ability = false, false
 	}
-
-	relay(players, "", encodeState(states))
+	ar.step(dt)
+	for name, p := range players {
+		if p.cr != nil && p.cr.dead != nil {
+			p.died, p.camX, p.camY, p.cr = p.cr.dead, p.cr.x, p.cr.y, nil
+		}
+		if p.client != nil {
+			deliver(players, name, ar.view(viewer{cr: p.cr, died: p.died, camX: p.camX, camY: p.camY, follow: p.cr == nil && p.died == nil}))
+		}
+	}
 }
 
 // deliver sends data to one connected player.
@@ -139,9 +189,21 @@ func clamp(v float64) float64 {
 	return max(-1, min(1, v))
 }
 
+// learnedBots is the share of bots the trained policy steers: BOT_LEARNED (0 to 1), or learnedShare, and none
+// without a policy.
+func learnedBots() float64 {
+	if botPolicy == nil {
+		return 0
+	}
+	if v, err := strconv.ParseFloat(os.Getenv("BOT_LEARNED"), 64); err == nil {
+		return max(0, min(1, v))
+	}
+	return learnedShare
+}
+
 func tickRate() int {
 	if n, err := strconv.Atoi(os.Getenv("TICK_RATE")); err == nil && n > 0 {
 		return n
 	}
-	return 10
+	return 20
 }

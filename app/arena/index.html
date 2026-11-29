@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23a5d17f'/><ellipse cx='15' cy='17' rx='9' ry='8' fill='%23c8442f' stroke='%236e1d16' stroke-width='1.5'/><circle cx='24' cy='16' r='3.5' fill='%23d4503a'/></svg>" />
+    <title>Gobble Grove</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="view"></canvas>
+      <div id="status" hidden></div>
+      <div id="evolve" hidden></div>
+      <div id="stats" hidden></div>
+      <div id="touch" hidden>
+        <button id="dive-btn" type="button" hidden>Dive</button>
+        <button id="ability-btn" type="button">Skill</button>
+        <button id="boost-btn" type="button">Boost</button>
+      </div>
+
+      <section id="menu" class="overlay">
+        <div class="card">
+          <h1 class="logo"><span class="a">Gobble</span><span class="b">Grove</span></h1>
+          <p class="tag">Eat. Evolve. From millipede to myth, across five lands.</p>
+
+          <div id="ready" hidden>
+            <button id="play" type="button" class="primary big">Play</button>
+            <p class="who" id="who"></p>
+          </div>
+
+          <form id="auth" hidden>
+            <p class="or">Log in to keep your name</p>
+            <input name="username" autocomplete="username" placeholder="Username" maxlength="20" required />
+            <input name="password" type="password" autocomplete="current-password" placeholder="Password" maxlength="72" required />
+            <div class="row">
+              <button type="submit" value="login">Log in</button>
+              <button type="submit" value="register">Register</button>
+            </div>
+            <p class="error" id="auth-error"></p>
+          </form>
+
+          <p id="offline" class="error" hidden>Can't reach the game server. Start the stack with <code>docker compose up</code>.</p>
+
+          <ul class="help">
+            <li><b>Move</b> with the mouse, or WASD</li>
+            <li><b>Boost</b> with a click or Space: it bites creatures your size</li>
+            <li><b>Skill</b> with right-click or E: every species has its own</li>
+            <li>Eat to evolve, and pick your path: land or sea, up to myth</li>
+            <li>Or <b>stay</b> as you are for a stat point: bite, skill, max HP, regen or speed (Z X C B V)</li>
+            <li>Rocks and reefs are safe for the small: big ones can't climb on</li>
+            <li>Bite a bigger creature's <b>tail</b>: it can't bite back there</li>
+            <li>In water, sea creatures <b>dive</b> with Q to hide, while their breath lasts</li>
+            <li>Mythical creatures feast on ambrosia in the <b>Titan's Rift</b>, in the middle of the map; sea ones swim there up the river</li>
+            <li>The <b>apex</b>, the mythic with the most xp, remakes the Rift in its nature: fire, ice, flood, bog or storm</li>
+          </ul>
+          <button id="tree-open" type="button" class="link">See the evolution tree</button>
+        </div>
+      </section>
+
+      <section id="dead" class="overlay" hidden>
+        <div class="card">
+          <h2 id="dead-title">You were eaten</h2>
+          <p id="dead-sub" class="tag"></p>
+          <dl class="stats">
+            <div><dt>Reached</dt><dd id="st-sp"></dd></div>
+            <div><dt>XP</dt><dd id="st-xp"></dd></div>
+            <div><dt>Eaten</dt><dd id="st-kills"></dd></div>
+            <div><dt>Lasted</dt><dd id="st-time"></dd></div>
+          </dl>
+          <p id="dead-tip" class="tip"></p>
+          <div class="row">
+            <button id="again" type="button" class="primary big">Play again</button>
+            <button id="to-menu" type="button">Menu</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="tree" class="overlay" hidden>
+        <div class="card wide">
+          <div class="tree-head">
+            <h2>Evolution tree</h2>
+            <div id="tree-legend" class="tree-legend"></div>
+            <button id="tree-close" type="button" class="close-x" aria-label="Close" title="Close (Esc)">×</button>
+          </div>
+          <p class="tree-hint">Hover or tap a creature to see its line and details. Press T or Esc to close.</p>
+          <div id="tree-scroller" class="scroller"><canvas id="tree-canvas"></canvas><div id="tree-tip" class="tree-tip" hidden></div></div>
+        </div>
+      </section>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
