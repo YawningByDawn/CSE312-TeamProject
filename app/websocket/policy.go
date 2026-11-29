@@ -38,7 +38,7 @@ const (
 	nearCount    = 6
 	foodCount    = 4
 	decideEvery  = 0.1 // seconds between a learned bot's choices
-	learnedShare = 0.3 // of new bots, when a policy is built in and BOT_LEARNED does not say otherwise
+	learnedShare = 1.0 // of new bots, when a policy is built in and BOT_LEARNED does not say otherwise: all of them
 )
 
 // action is a learned bot's choice: a way to go (moveChoices-1 for none), whether to boost and use its skill, and
