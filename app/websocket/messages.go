@@ -234,7 +234,7 @@ func encodeMe(b []byte, v viewer) []byte {
 	return append(b, data...)
 }
 
-// encodeHello tells a new connection the name it plays under: a guest's is made up for it.
+// encodeHello tells a new connection the name it plays under: its verified JWT's username.
 func encodeHello(name string) []byte {
 	data, _ := json.Marshal(struct {
 		Type string `json:"type"`

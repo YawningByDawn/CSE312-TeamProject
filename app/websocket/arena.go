@@ -9,7 +9,7 @@ import (
 	"slices"
 )
 
-// The arena is the game, Gobble Grove: one world that every player (logged in or a guest) shares, topped up with bots
+// The arena is the game, Gobble Grove: one world that every logged-in player shares, topped up with bots
 // so it is never empty. Land runs west to a beach; the sea lies east of it. Creatures eat food to gain xp, and with
 // enough of it a creature may evolve into one of the species its own leads to (species.go), or, once a tier, stay as it
 // is for a stat point that raises its bite, ability, health or speed. The top tier evolves no further and earns no

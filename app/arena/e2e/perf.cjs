@@ -1,5 +1,5 @@
 // The frame's cost while playing, on the site as it runs in production (the Go app serving the game's build, its arena
-// and bots): a guest joins, steers its creature around a circle with the pointer and plays again when it dies. First the
+// and bots): a logged-in player joins, steers its creature around a circle with the pointer and plays again when it dies. First the
 // game's own page (no probe in it): every rAF callback timed, the interval between frames and the heap's growth in the
 // callbacks, over PLAY_MS; then the server's tick (`/api/tick`, the last 256 ticks, the client still live). Then the
 // profiled page (`?prof=1`) played the same way, for where the frame goes by function (its probes add their own time and
@@ -11,7 +11,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launchBrowser, startSite, joinAsGuest, collectConsole, ROOT } = require('./lib/browser.cjs');
+const { launchBrowser, startSite, joinArena, collectConsole, ROOT } = require('./lib/browser.cjs');
 
 const OUT = path.join(ROOT, process.env.OUT || 'screenshots');
 const W = 1600, H = 900;
@@ -76,9 +76,10 @@ async function play(page, ms) {
     const page = await browser.newPage({ viewport: { width: W, height: H } });
     if (init) await page.addInitScript(init);
     errors.push(collectConsole(page));
+    await srv.login(page);
     await page.goto(`${srv.url}/${url}`, { timeout: 120000 });
     await page.waitForFunction(() => window.__gg, null, { timeout: 120000 });
-    await joinAsGuest(page);
+    await joinArena(page);
     return page;
   };
   try {

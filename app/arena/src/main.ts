@@ -9,10 +9,9 @@ import { Tree } from './tree';
 import type { MeDead } from './types';
 import { View } from './view';
 
-// Gobble Grove's page: the menu (play as a guest, or log in or register to keep a name), the canvas, the panels, and
-// the loop that draws a frame and sends the player's steering. Logging in uses the auth service (`/login`,
-// `/register`, `/logout`); `/api/me` says who is logged in; the arena runs on the app's hub at `/ws`, opened with the
-// login cookie or, for a guest, a random key this tab keeps.
+// Gobble Grove's page: the menu (log in or register to play), the canvas, the panels, and the loop that draws a frame
+// and sends the player's steering. Logging in uses the auth service (`/login`, `/register`, `/logout`); `/api/me` says
+// who is logged in; the arena runs on the app's hub at `/ws`, opened with the login cookie once someone is logged in.
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -38,7 +37,7 @@ const panels = new Panels($('evolve'), $('stats'), {
   evolve: (to) => net.send({ type: 'evolve', to }),
   upgrade: (stat) => net.send({ type: 'upgrade', stat }),
 });
-let account: string | null = null; // the logged-in username; null for a guest
+let account: string | null = null; // the logged-in username; null for nobody
 let playing = false;
 let lineage: number[] = []; // the species this life has been, in order
 let lastApex: string | null = null; // the apex we last told the player of: its id and theme
@@ -81,23 +80,6 @@ const TIPS = [
   'Ink blinds, a gaze turns to stone, lightning shocks and a roar frightens: each skill does what its name says.',
   'Frozen, stony or shocked creatures cannot move or bite: a good moment to strike, or to get away.',
 ];
-
-/** This tab's guest key: random, kept for the tab so a reload is the same guest. */
-function guestKey(): string {
-  try {
-    const kept = sessionStorage.getItem('gg-guest');
-    if (kept && /^[0-9a-f]{32}$/.test(kept)) return kept;
-  } catch {
-    // no storage: a fresh key each load
-  }
-  const key = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  try {
-    sessionStorage.setItem('gg-guest', key);
-  } catch {
-    // as above
-  }
-  return key;
-}
 
 const view = new View({
   spawned: (me) => {
@@ -160,7 +142,7 @@ function showDeath(me: MeDead): void {
 function showMenu(reachable: boolean): void {
   dead.hidden = true;
   menu.hidden = false;
-  ready.hidden = !reachable;
+  ready.hidden = !reachable || account === null;
   auth.hidden = !reachable || account !== null;
   offline.hidden = reachable;
   const who = $('who');
@@ -174,10 +156,7 @@ function showMenu(reachable: boolean): void {
     const b = document.createElement('b');
     b.textContent = account;
     who.append('Playing as ', b, ' · ', out);
-  } else {
-    who.textContent = "You'll play as a guest.";
   }
-  $('play').textContent = account === null ? 'Play as guest' : 'Play';
 }
 
 /** The logged-in username, null for nobody, undefined when the server cannot be reached. */
@@ -192,14 +171,13 @@ async function whoAmI(): Promise<string | null | undefined> {
   }
 }
 
-/** Finds out who is playing and opens the socket for them: logged in, or as this tab's guest. */
+/** Finds out who is logged in and opens the socket for them; nobody logged in gets the login form and no socket. */
 async function start(): Promise<void> {
   const name = await whoAmI();
   account = name ?? null;
   showMenu(name !== undefined);
-  if (name === undefined) return;
   net.close();
-  net.connect(account === null ? guestKey() : null);
+  if (account !== null) net.connect();
 }
 
 async function logOut(): Promise<void> {

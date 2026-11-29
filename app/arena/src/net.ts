@@ -1,7 +1,6 @@
 import type { Creature, Food, Shot, Snap, StateMessage, World } from './types';
 
-// The arena's socket: the hub's `/ws`, which the login cookie authorises, or for a guest a random key of the tab's. The
-// hub sends the map once ("world"), then a "state" a tick. Snapshots are kept for a second so the view can draw a
+// The arena's socket: the hub's `/ws`, which the login cookie authorises. The hub sends the map once ("world"), then a "state" a tick. Snapshots are kept for a second so the view can draw a
 // little in the past, between two of them, and stay smooth whatever the tick rate.
 
 const RECONNECT_MS = 1000;
@@ -21,16 +20,13 @@ export class Net {
   private socket: WebSocket | null = null;
   private offset = NaN; // local seconds minus server seconds, from the quickest message lately
   private wanted = false;
-  private guestKey: string | null = null;
 
-  /** Opens the socket: as the logged-in player, or with a guest key as a guest. */
-  connect(guestKey: string | null): void {
+  /** Opens the socket as the logged-in player. */
+  connect(): void {
     this.wanted = true;
-    this.guestKey = guestKey;
     if (this.socket) return;
     this.status = 'connecting';
-    const query = guestKey ? `?guest=${guestKey}` : '';
-    const s = (this.socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${query}`));
+    const s = (this.socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`));
     let opened = false;
     s.onopen = () => {
       opened = true;
@@ -44,7 +40,7 @@ export class Net {
       this.offset = NaN;
       if (this.status === 'kicked') return;
       this.status = opened ? 'lost' : 'offline';
-      if (this.wanted && opened) setTimeout(() => this.wanted && this.connect(this.guestKey), RECONNECT_MS);
+      if (this.wanted && opened) setTimeout(() => this.wanted && this.connect(), RECONNECT_MS);
     };
   }
 

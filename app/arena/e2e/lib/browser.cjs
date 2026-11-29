@@ -64,10 +64,12 @@ function jobPort(offset = 0) {
 
 /**
  * The app as it runs in production, on `jobPort(offset)`: the Go server of the job's site/ (tools/browser_job.py --build)
- * serving the game's build, its arena and its bots. Its login key is a fresh RSA public key whose private half nobody
- * holds, so no one logs in and every player is a guest. The job's environment reaches it (TICK_RATE, BOT_LEARNED).
- * Throws if the port is taken (never talks to a foreign server) or the server exits before it answers `/api/me`.
- * Returns { url, log(), stop() }; stop() resolves once its process group is gone (SIGKILL after 2 s), safe to call twice.
+ * serving the game's build, its arena and its bots. Its login key is a fresh RSA key pair: the server reads the public
+ * half, and `login(page, name)` signs an RS256 JWT with the private half, as the auth service does, and sets it as the
+ * page's `authToken` cookie, so a page loaded after it plays logged in. The job's environment reaches it (TICK_RATE,
+ * BOT_LEARNED). Throws if the port is taken (never talks to a foreign server) or the server exits before it answers
+ * `/api/me`. Returns { url, log(), login(), stop() }; stop() resolves once its process group is gone (SIGKILL after 2 s),
+ * safe to call twice.
  */
 async function startSite(offset = 0) {
   const port = jobPort(offset);
@@ -77,7 +79,8 @@ async function startSite(offset = 0) {
   if (!(await portIsFree(port))) throw new Error(`startSite: port ${port} is already in use; refusing to use a foreign server`);
   const keys = fs.mkdtempSync(path.join(os.tmpdir(), 'gg-site-'));
   const key = path.join(keys, 'public.pem');
-  fs.writeFileSync(key, crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ type: 'spki', format: 'pem' }));
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  fs.writeFileSync(key, publicKey.export({ type: 'spki', format: 'pem' }));
   const child = spawn('./server', [], {
     cwd: site,
     env: { ...process.env, PORT: String(port), PUBLIC_KEY: key },
@@ -116,11 +119,19 @@ async function startSite(offset = 0) {
     }
     await sleep(150);
   }
-  return { url, log: () => out, stop };
+  const login = (page, name = 'perf') => page.context().addCookies([{ name: 'authToken', value: jwt(privateKey, name), url }]);
+  return { url, log: () => out, login, stop };
 }
 
-/** Into the arena as a guest, as a player does: the socket opens on load, then Play as guest. */
-async function joinAsGuest(page, timeout = 30000) {
+/** An RS256 JWT for `name`, an hour long. */
+function jwt(privateKey, name) {
+  const part = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const body = `${part({ alg: 'RS256', typ: 'JWT' })}.${part({ sub: name, exp: Math.floor(Date.now() / 1000) + 3600 })}`;
+  return `${body}.${crypto.sign('sha256', Buffer.from(body), privateKey).toString('base64url')}`;
+}
+
+/** Into the arena as a logged-in player does (after `login`): the socket opens on load, then Play. */
+async function joinArena(page, timeout = 30000) {
   await page.waitForFunction(() => window.__gg.net.status === 'open', null, { timeout });
   await page.click('#play');
   await page.waitForFunction(() => window.__gg.net.snaps.at(-1)?.me?.alive, null, { timeout });
@@ -134,4 +145,4 @@ function collectConsole(page) {
   return errors;
 }
 
-module.exports = { launchBrowser, jobPort, startSite, joinAsGuest, collectConsole, ROOT };
+module.exports = { launchBrowser, jobPort, startSite, joinArena, collectConsole, ROOT };
