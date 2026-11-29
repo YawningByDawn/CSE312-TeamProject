@@ -1,4 +1,4 @@
-import { across, bodyLine, type Draw, ell, eyes, feet, flippers, glowEyes, paint, poly, serpent, shag, spine, stride, TAU, tail, tailFin, wings, type Ctx } from './shapes';
+import { across, bodyLine, type Draw, ell, eyes, feet, flippers, glowEyes, paint, poly, serpent, shag, spine, stride, TAU, tail, tailFin, teeth, wings, type Ctx } from './shapes';
 
 // The creatures that came with the biomes and the top tiers: the air line from the Meganeura to Quetzalcoatl, the
 // fire-walkers of the Ashen Peaks, the beasts of Frostmarch and Mirewood, more of the sea, and the last myths.
@@ -372,12 +372,12 @@ const dimetrodon: Draw = (c, t, mv) => {
   paint(c, '#d8602e', '#7a2e12');
   c.strokeStyle = '#ffd08a';
   c.lineWidth = 0.035;
+  c.beginPath();
   for (let x = -0.65; x < 0.5; x += 0.1) {
-    c.beginPath();
     c.moveTo(x, -0.2 * Math.sin(((x + 0.75) / 1.3) * Math.PI));
     c.lineTo(x, 0.2 * Math.sin(((x + 0.75) / 1.3) * Math.PI));
-    c.stroke();
   }
+  c.stroke();
   c.lineWidth = 0.06;
   ell(c, 0.78, 0, 0.32, 0.26);
   paint(c, '#7a8a6a', '#3a4430');
@@ -443,12 +443,7 @@ const sarcosuchus: Draw = (c, t, mv) => {
   paint(c, '#6a7a44', '#2f3a1c');
   ell(c, 1.62, 0, 0.12, 0.14);
   paint(c, '#7a8a50', '#2f3a1c');
-  for (const s of [-1, 1]) {
-    for (let x = 0.75; x < 1.5; x += 0.12) {
-      poly(c, [[x, s * 0.19], [x + 0.04, s * 0.12], [x + 0.08, s * 0.19]]);
-      paint(c, '#f4efdf');
-    }
-  }
+  teeth(c, 0.75, 1.5, 0.12, 0.08, 0.19, 0.12, '#f4efdf');
   eyes(c, 0.72, 0.17, 0.055, '#e0c040');
 };
 
@@ -689,18 +684,13 @@ const livyatan: Draw = (c, t, mv) => {
   c.quadraticCurveTo(0.2, -0.62, 1.1, -0.42);
   paint(c, '#4a5058', '#1a1e22');
   c.strokeStyle = '#3a4048';
+  c.beginPath();
   for (let x = -0.6; x < 0.5; x += 0.15) {
-    c.beginPath();
     c.moveTo(x, -0.35);
     c.quadraticCurveTo(x + 0.05, 0, x, 0.35);
-    c.stroke();
   }
-  for (const s of [-1, 1]) {
-    for (let x = 0.55; x < 1.08; x += 0.1) {
-      poly(c, [[x, s * 0.42], [x + 0.05, s * 0.32], [x + 0.1, s * 0.42]]);
-      paint(c, '#f4efdf');
-    }
-  }
+  c.stroke();
+  teeth(c, 0.55, 1.08, 0.1, 0.1, 0.42, 0.32, '#f4efdf');
   eyes(c, 0.55, 0.36, 0.05);
 };
 
@@ -733,12 +723,7 @@ const jormungandr: Draw = (c, t, mv) => {
   }
   ell(c, 0.2, 0, 0.48, 0.36);
   paint(c, '#34704a', '#0f2a18');
-  for (const s of [-1, 1]) {
-    for (let x = 0.2; x < 0.65; x += 0.1) {
-      poly(c, [[x, s * 0.3], [x + 0.05, s * 0.2], [x + 0.1, s * 0.3]]);
-      paint(c, '#f4efdf');
-    }
-  }
+  teeth(c, 0.2, 0.65, 0.1, 0.1, 0.3, 0.2, '#f4efdf');
   glowEyes(c, 0.32, 0.2, 0.065, '#b0ff6a');
   c.restore();
 };

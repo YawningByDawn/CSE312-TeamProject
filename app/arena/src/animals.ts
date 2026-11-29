@@ -3,7 +3,7 @@
 // by species name, so the server's species list can change order freely.
 
 import { BEAST_COLOR, BEASTS } from './beasts';
-import { across, bodyLine, clearPose, Ctx, Draw, ell, eyes, feet, flippers, glowEyes, paint, poly, type Rig, serpent, setPose, shag, spine, stride, tail, tailFin, TAU, wings } from './shapes';
+import { across, bodyLine, clearPose, Ctx, Draw, ell, eyes, feet, flippers, glowEyes, paint, poly, type Rig, serpent, setPose, shag, spine, stride, tail, tailFin, TAU, teeth, wings } from './shapes';
 
 // ---- tier 0 to 2
 
@@ -183,14 +183,15 @@ const glyptodon: Draw = (c, t, mv) => {
   ell(c, -0.05, 0, 0.95, 0.83);
   c.clip();
   c.strokeStyle = '#7d6a48';
+  c.beginPath(); // the shell's plates: one path, one stroke
   for (let x = -1.1; x < 1; x += 0.22) {
     for (let y = -1; y < 1; y += 0.2) {
       const ox = Math.round((y + 1) / 0.2) % 2 ? 0.11 : 0;
-      c.beginPath();
+      c.moveTo(x + ox + 0.085, y);
       c.arc(x + ox, y, 0.085, 0, TAU);
-      c.stroke();
     }
   }
+  c.stroke();
   c.restore();
   ell(c, -0.2, -0.3, 0.4, 0.18, -0.2);
   paint(c, 'rgba(255,255,255,0.15)');
@@ -462,12 +463,12 @@ const spinosaurus: Draw = (c, t, mv) => {
   c.bezierCurveTo(-0.6, 0.22, 0.3, 0.24, 0.6, 0);
   paint(c, '#c4553d', '#7a2e1e');
   c.strokeStyle = '#8a3a28';
+  c.beginPath();
   for (let x = -0.8; x < 0.55; x += 0.12) {
-    c.beginPath();
     c.moveTo(x, -0.14);
     c.lineTo(x, 0.14);
-    c.stroke();
   }
+  c.stroke();
   for (const s of [-1, 1]) {
     ell(c, 0.45, s * 0.42, 0.14, 0.07, s * 0.5);
     paint(c, '#5d6b48', '#3f4a30');
@@ -576,12 +577,7 @@ const tRex: Draw = (c, t, mv) => {
   }
   ell(c, 0.95, 0, 0.52, 0.42);
   paint(c, '#77874c', '#3f4a24');
-  for (const s of [-1, 1]) {
-    for (let x = 0.75; x < 1.38; x += 0.1) {
-      poly(c, [[x, s * 0.37], [x + 0.05, s * 0.29], [x + 0.1, s * 0.37]]);
-      paint(c, '#f4efdf');
-    }
-  }
+  teeth(c, 0.75, 1.38, 0.1, 0.1, 0.37, 0.29, '#f4efdf');
   ell(c, 0.85, -0.26, 0.12, 0.06);
   paint(c, '#56633a');
   ell(c, 0.85, 0.26, 0.12, 0.06);
@@ -846,12 +842,7 @@ const leviathan: Draw = (c, t, mv) => {
   flippers(c, t, mv, -0.25, 0.3, 0.6, '#2c5490', '#0f2142');
   ell(c, 0.2, 0, 0.45, 0.36);
   paint(c, '#264a85', '#0f2142');
-  for (const s of [-1, 1]) {
-    for (let x = 0.15; x < 0.6; x += 0.1) {
-      poly(c, [[x, s * 0.3], [x + 0.05, s * 0.21], [x + 0.1, s * 0.3]]);
-      paint(c, '#e8f4ff');
-    }
-  }
+  teeth(c, 0.15, 0.6, 0.1, 0.1, 0.3, 0.21, '#e8f4ff');
   glowEyes(c, 0.3, 0.18, 0.06, '#7ff0ff');
   c.restore();
 };

@@ -1,5 +1,5 @@
 import { biomeAt, riverDist } from './geo';
-import type { Biome, Circle, FoodKind, Source, Theme, World } from './types';
+import type { Biome, Circle, FoodKind, Theme, World } from './types';
 
 // The world: grass, the beach, the sea and its islands, ponds and tar pits, rocks and reefs, ferns and kelp, the
 // places food grows, and food. All in world units, on a context the view has moved.
@@ -916,11 +916,10 @@ export function drawTerrain(c: Ctx, w: World, v: Rect, t: number): void {
   }
   for (const i of inView(w.rocks, v, 20)) terrainStills.draw(c, v, w, w.rocks, i, w.rocks[i]!.r * 0.1 + 16, paintRock);
   for (const i of inView(w.reefs, v, 20)) terrainStills.draw(c, v, w, w.reefs, i, w.reefs[i]!.r * 0.1 + 16, paintReef);
-  terrainStills.done();
   for (const i of inView(w.sources, v, 0, 2)) { // a source shows out to twice its radius
-    const s = w.sources[i]!;
-    if (s.kind !== 'lilies') drawSource(c, s, t);
+    if (w.sources[i]!.kind !== 'lilies') drawSource(c, w, v, i, t);
   }
+  terrainStills.done();
 }
 
 /** A crag on land or a reef at sea: a lumpy outline, a flat top, and cracks or coral. */
@@ -985,17 +984,76 @@ function paintCrag(c: Ctx, w: World, i: number, sea: boolean): void {
 const paintRock = (c: Ctx, w: World, i: number): void => paintCrag(c, w, i, false);
 const paintReef = (c: Ctx, w: World, i: number): void => paintCrag(c, w, i, true);
 
-function drawSource(c: Ctx, s: Source, t: number): void {
+/** A place food grows: its still picture baked, what moves (a crystal's glow, a ginkgo's leaves, the shine on bones, a
+ * hole's ripple, a vent's smoke) drawn live with it. */
+function drawSource(c: Ctx, w: World, v: Rect, i: number, t: number): void {
+  const s = w.sources[i]!;
+  if (s.kind === 'tree') { // a ginkgo: a fan of fan-shaped leaves round a trunk, swaying (they never meet, so a colour is one fill)
+    c.beginPath();
+    c.arc(s.x + 8, s.y + 10, s.r * 1.1, 0, TAU);
+    c.fillStyle = 'rgba(20,50,20,0.2)';
+    c.fill();
+    for (const odd of [0, 1]) {
+      c.beginPath();
+      for (let k = odd; k < 9; k += 2) {
+        const a = (k / 9) * TAU + Math.sin(t * 0.8 + k) * 0.03;
+        c.moveTo(s.x, s.y);
+        c.arc(s.x, s.y, s.r * 1.05, a - 0.3, a + 0.3);
+        c.closePath();
+      }
+      c.fillStyle = odd ? '#d8c03a' : '#c4b030';
+      c.fill();
+    }
+    c.beginPath();
+    c.arc(s.x, s.y, s.r * 0.6, 0, TAU);
+    c.fillStyle = '#b09a28';
+    c.fill();
+    c.beginPath();
+    c.arc(s.x, s.y, s.r * 0.22, 0, TAU);
+    c.fillStyle = '#6b4a2a';
+    c.fill();
+    return;
+  }
+  if (s.kind === 'crystal') { // the glow under the crystals
+    const glow = c.createRadialGradient(s.x, s.y, s.r * 0.2, s.x, s.y, s.r * 1.8);
+    glow.addColorStop(0, `rgba(255,220,130,${0.45 + Math.sin(t * 2 + s.x) * 0.12})`);
+    glow.addColorStop(1, 'rgba(180,130,255,0)');
+    c.beginPath();
+    c.arc(s.x, s.y, s.r * 1.8, 0, TAU);
+    c.fillStyle = glow;
+    c.fill();
+  }
+  terrainStills.draw(c, v, w, w.sources, i, s.r * 0.5 + 12, paintSource);
+  if (s.kind === 'bones') { // a slow shine, so it catches the eye as food does
+    const glint = (Math.sin(t * 2 + s.x) + 1) / 2;
+    c.beginPath();
+    c.ellipse(s.x - s.r * 0.3, s.y - s.r * 0.06, s.r * 0.25, s.r * 0.05, 0, 0, TAU);
+    c.fillStyle = `rgba(255,255,255,${0.15 + glint * 0.35})`;
+    c.fill();
+  } else if (s.kind === 'hole') {
+    const phase = (t * 0.5 + s.x) % 1;
+    c.beginPath();
+    c.arc(s.x, s.y, s.r * (0.2 + phase * 0.7), 0, TAU);
+    c.strokeStyle = `rgba(200,235,255,${0.6 * (1 - phase)})`;
+    c.lineWidth = 2;
+    c.stroke();
+  } else if (s.kind === 'vent') {
+    for (let b = 0; b < 3; b++) {
+      const phase = (t * 0.6 + b / 3) % 1;
+      c.beginPath();
+      c.arc(s.x + Math.sin(t + b) * 6, s.y - phase * s.r * 2.2, s.r * (0.25 + phase * 0.5), 0, TAU);
+      c.fillStyle = `rgba(230,240,255,${0.35 * (1 - phase)})`;
+      c.fill();
+    }
+  }
+}
+
+/** A source's still picture: crystals, a mound, a nest, a fallen giant's bones, a hole in the ice, a vent. */
+function paintSource(c: Ctx, w: World, i: number): void {
+  const s = w.sources[i]!;
   const TAU2 = TAU;
   switch (s.kind) {
-    case 'crystal': { // a cluster of glowing crystals that ambrosia grows round
-      const glow = c.createRadialGradient(s.x, s.y, s.r * 0.2, s.x, s.y, s.r * 1.8);
-      glow.addColorStop(0, `rgba(255,220,130,${0.45 + Math.sin(t * 2 + s.x) * 0.12})`);
-      glow.addColorStop(1, 'rgba(180,130,255,0)');
-      c.beginPath();
-      c.arc(s.x, s.y, s.r * 1.8, 0, TAU2);
-      c.fillStyle = glow;
-      c.fill();
+    case 'crystal': { // a cluster of crystals that ambrosia grows round
       for (let k = 0; k < 7; k++) {
         const a = (k / 7) * TAU2 + 0.3;
         const len = s.r * (0.7 + ((k * 37) % 10) / 20);
@@ -1030,29 +1088,6 @@ function drawSource(c: Ctx, s: Source, t: number): void {
       c.fill();
       break;
     }
-    case 'tree': // a ginkgo: a fan of fan-shaped leaves round a trunk
-      c.beginPath();
-      c.arc(s.x + 8, s.y + 10, s.r * 1.1, 0, TAU2);
-      c.fillStyle = 'rgba(20,50,20,0.2)';
-      c.fill();
-      for (let k = 0; k < 9; k++) {
-        const a = (k / 9) * TAU2 + Math.sin(t * 0.8 + k) * 0.03;
-        c.beginPath();
-        c.moveTo(s.x, s.y);
-        c.arc(s.x, s.y, s.r * 1.05, a - 0.3, a + 0.3);
-        c.closePath();
-        c.fillStyle = k % 2 ? '#d8c03a' : '#c4b030';
-        c.fill();
-      }
-      c.beginPath();
-      c.arc(s.x, s.y, s.r * 0.6, 0, TAU2);
-      c.fillStyle = '#b09a28';
-      c.fill();
-      c.beginPath();
-      c.arc(s.x, s.y, s.r * 0.22, 0, TAU2);
-      c.fillStyle = '#6b4a2a';
-      c.fill();
-      break;
     case 'mound': // a termite mound: a lumpy cone of earth
       for (const [k, fill] of [[1, '#a8743c'], [0.7, '#bf8a4a'], [0.4, '#d4a060']] as const) {
         c.beginPath();
@@ -1144,15 +1179,9 @@ function drawSource(c: Ctx, s: Source, t: number): void {
         c.fillStyle = '#5a4a3a';
         c.fill();
       }
-      // a slow shine, so it catches the eye as food does
-      const glint = (Math.sin(t * 2 + s.x) + 1) / 2;
-      c.beginPath();
-      c.ellipse(s.x - s.r * 0.3, s.y - s.r * 0.06, s.r * 0.25, s.r * 0.05, 0, 0, TAU2);
-      c.fillStyle = `rgba(255,255,255,${0.15 + glint * 0.35})`;
-      c.fill();
       break;
     }
-    case 'hole': { // a fishing hole cut in the ice
+    case 'hole': // a fishing hole cut in the ice
       c.beginPath();
       c.arc(s.x, s.y, s.r * 1.25, 0, TAU2);
       c.fillStyle = '#e8f6ff';
@@ -1161,15 +1190,8 @@ function drawSource(c: Ctx, s: Source, t: number): void {
       c.arc(s.x, s.y, s.r, 0, TAU2);
       c.fillStyle = '#1f4a6a';
       c.fill();
-      const phase = (t * 0.5 + s.x) % 1;
-      c.beginPath();
-      c.arc(s.x, s.y, s.r * (0.2 + phase * 0.7), 0, TAU2);
-      c.strokeStyle = `rgba(200,235,255,${0.6 * (1 - phase)})`;
-      c.lineWidth = 2;
-      c.stroke();
       break;
-    }
-    case 'vent': { // a smoking vent on the sea floor
+    case 'vent': // a smoking vent on the sea floor
       c.beginPath();
       c.arc(s.x, s.y, s.r, 0, TAU2);
       c.fillStyle = '#3a3a44';
@@ -1178,15 +1200,7 @@ function drawSource(c: Ctx, s: Source, t: number): void {
       c.arc(s.x, s.y, s.r * 0.45, 0, TAU2);
       c.fillStyle = '#ff8a3a';
       c.fill();
-      for (let b = 0; b < 3; b++) {
-        const phase = (t * 0.6 + b / 3) % 1;
-        c.beginPath();
-        c.arc(s.x + Math.sin(t + b) * 6, s.y - phase * s.r * 2.2, s.r * (0.25 + phase * 0.5), 0, TAU2);
-        c.fillStyle = `rgba(230,240,255,${0.35 * (1 - phase)})`;
-        c.fill();
-      }
       break;
-    }
   }
 }
 
