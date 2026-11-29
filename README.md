@@ -71,7 +71,9 @@ npm ci
 npm run dev
 ```
 
-Then open http://127.0.0.1:5173; the dev server forwards `/ws`, `/api`, `/login`, `/register` and `/logout` to http://localhost:8080. The server's tests: `cd app && go mod tidy && go test ./...` (the repo leaves `go.sum` out; the Dockerfile tidies too).
+Then open http://127.0.0.1:5173; the dev server forwards `/ws`, `/api`, `/login`, `/register` and `/logout` to http://localhost:8080. The server's tests: `cd app && go mod tidy && go test ./...` (the repo leaves `go.sum` out; the Dockerfile tidies too). The app reads `PORT` and `PUBLIC_KEY` (the auth service's key file); the Dockerfile sets both.
+
+Profiling and the perf run (the profiler at `?prof=1` or F3, `GET /api/tick`, `e2e/perf.cjs`, paired A/B runs): `app/arena/docs/perf.md`.
 
 ## Deploy (Ubuntu server)
 

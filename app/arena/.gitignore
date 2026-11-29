@@ -1,2 +1,7 @@
 node_modules
 dist
+# tools/browser_job.py: a job's copy of this folder while it runs on the game VM, and the sites it built
+/.gamejob/
+# shots and perf runs stay local
+/screenshots/
+__pycache__/

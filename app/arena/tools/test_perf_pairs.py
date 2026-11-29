@@ -1,0 +1,30 @@
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import perf_pairs as pp  # noqa: E402
+
+
+def test_the_arms_alternate_which_runs_first():
+    assert pp.order(3) == [(1, "before"), (1, "after"), (2, "after"), (2, "before"), (3, "before"), (3, "after")]
+
+
+REP = {
+    "game": {"frames": 1200, "cb": 1.2, "cbP95": 2.5, "interval": 16.7, "intervalP95": 17.4, "allocKB": 3.5, "gcs": 4},
+    "server": {"rate": 20, "ticks": 256, "tick": {"p50": 1.1, "p95": 1.6, "max": 3.0}, "phases": {}},
+    "frame": {"cb": 3.1, "draws": 840.5},
+    "memory": {"heapMB": 12.0},
+}
+
+
+def test_a_report_gives_the_games_own_frame_the_tick_and_the_profiled_counts():
+    assert pp.metrics(REP) == {"cb ms": 1.2, "cb p95 ms": 2.5, "interval ms": 16.7, "interval p95 ms": 17.4,
+                               "alloc KB/f": 3.5, "GCs": 4, "tick p50 ms": 1.1, "tick p95 ms": 1.6,
+                               "profiled cb ms": 3.1, "draws/f": 840.5, "heap MB": 12.0}
+
+
+def test_the_summary_counts_only_clean_runs_per_arm():
+    runs = [{"arm": "before", "why": "", "metrics": {"x": 4}}, {"arm": "before", "why": "", "metrics": {"x": 6}},
+            {"arm": "after", "why": "", "metrics": {"x": 1}}, {"arm": "after", "why": "exit 1", "metrics": {"x": 99}}]
+    assert pp.summary(runs) == {"x": {"before": {"mean": 5, "min": 4, "max": 6, "n": 2}, "after": {"mean": 1, "min": 1, "max": 1, "n": 1}}}
+    assert pp.cell(None) == "-" and pp.cell({"mean": 5, "min": 4, "max": 6, "n": 2}) == "5 (4-6, N=2)"
