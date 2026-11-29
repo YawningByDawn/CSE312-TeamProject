@@ -142,6 +142,10 @@ def main():
     p.add_argument('--mintier', type=int, help='the lowest tier agents are born at, counting from 0')
     p.add_argument('--maxtier', type=int, help='the highest: an agent that evolves past it ends its life (3 trains the small creatures\' policy)')
     p.add_argument('--init', help='a checkpoint.pt to train on from, rather than starting afresh')
+    p.add_argument('--demos', help="rule bots' demonstrations (gym -demos) to keep imitating while PPO goes on (see clone.py)")
+    p.add_argument('--bc-coef', type=float, default=0.5, help='how much imitating the demonstrations counts at first')
+    p.add_argument('--bc-end', type=float, default=0.05, help='and at the end: it fades between the two over the run')
+    p.add_argument('--bc-batch', type=int, default=2048)
     p.add_argument('--out', default=os.path.join(here, 'runs'), help='where to write policies and the log')
     p.add_argument('--seed', type=int, default=1)
     p.add_argument('--threads', type=int, default=1, help="PyTorch's threads (leave the rest of the CPU to the gyms)")
@@ -186,7 +190,15 @@ def main():
     start = time.time()
     steps, update = 0, 0
     sample_obs = obs[:8].copy()
+    demos = None
+    if args.demos:
+        import clone  # beside this file
+        _, rows = clone.load(args.demos)
+        demos = (torch.as_tensor(np.ascontiguousarray(rows['obs'])), torch.as_tensor(rows['act'].astype(np.int64)),
+                 1 + 3 * torch.as_tensor(rows['threat'].astype(np.float32)))  # moments a predator was near count 4 times
     while time.time() - start < args.minutes * 60:
+        done_share = min(1.0, (time.time() - start) / (args.minutes * 60))
+        bc_coef = args.bc_coef + (args.bc_end - args.bc_coef) * done_share
         update += 1
         t0 = time.time()
         for t in range(T):
@@ -227,7 +239,7 @@ def main():
         b_adv = torch.as_tensor(adv.reshape(-1))
         b_ret = torch.as_tensor(ret.reshape(-1))
         b_adv = (b_adv - b_adv.mean()) / (b_adv.std() + 1e-8)
-        stats = {'entropy': [], 'kl': [], 'clip': [], 'vloss': []}
+        stats = {'entropy': [], 'kl': [], 'clip': [], 'vloss': [], 'bc': []}
         for _ in range(args.epochs):
             order = torch.randperm(len(b_obs))
             for s in range(0, len(order), args.minibatch):
@@ -240,6 +252,11 @@ def main():
                 pg = -torch.min(ratio * a, torch.clamp(ratio, 1 - args.clip, 1 + args.clip) * a).mean()
                 vloss = ((value(b_obs[idx]).squeeze(1) - b_ret[idx]) ** 2).mean()
                 loss = pg + 0.5 * vloss - args.entropy * entropy
+                if demos is not None:  # and keep close to what the rule bots would do, less so as it goes
+                    j = torch.randint(len(demos[0]), (args.bc_batch,))
+                    bc = (clone.losses(policy, demos[0][j], demos[1][j]) * demos[2][j]).sum() / demos[2][j].sum()
+                    loss = loss + bc_coef * bc
+                    stats['bc'].append(bc.item())
                 opt.zero_grad()
                 loss.backward()
                 nn.utils.clip_grad_norm_(list(policy.parameters()) + list(value.parameters()), 0.5)
@@ -257,7 +274,7 @@ def main():
         out.writerow(row)
         log.flush()
         if update % 5 == 1:
-            print(f'update {update} steps {steps} min {row[2]} return {row[3]} length {row[4]} xp {row[5]} tiers {row[6]} entropy {row[7]} kl {row[8]} sps {row[11]}', flush=True)
+            print(f'update {update} steps {steps} min {row[2]} return {row[3]} length {row[4]} xp {row[5]} tiers {row[6]} entropy {row[7]} kl {row[8]} sps {row[11]}' + (f" imitation {np.mean(stats['bc']):.3f} x {bc_coef:.2f}" if stats['bc'] else ''), flush=True)
         if update % 20 == 0:
             export(policy, d, steps, os.path.join(args.out, 'policy.json'), sample_obs)
     export(policy, d, steps, os.path.join(args.out, 'policy.json'), sample_obs)

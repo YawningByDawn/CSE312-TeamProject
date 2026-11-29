@@ -1,6 +1,7 @@
 // Command gym runs Gobble Grove's arena headless, for training learned bots (app/training/train.py starts it and
-// talks to it over stdin and stdout), or with -eval, pits learned bots against rule-driven ones and prints how each
-// fared as JSON.
+// talks to it over stdin and stdout); with -eval, pits learned bots against rule-driven ones and prints how each
+// fared as JSON; with -demos, records the rule-driven bots' observations and choices for behaviour cloning
+// (app/training/clone.py).
 package main
 
 import (
@@ -25,6 +26,8 @@ func main() {
 	minTier := flag.Int("mintier", d.MinTier, "the lowest tier agents are born at, counting from 0")
 	maxTier := flag.Int("maxtier", d.MaxTier, "the highest tier agents are born at; one that evolves past it ends its life")
 	small := flag.String("small", "", "a small creatures' policy JSON to use instead of the built-in one (for -eval)")
+	demos := flag.String("demos", "", "record the rule-driven bots' observations and choices to this file instead (for behaviour cloning)")
+	samples := flag.Int("samples", 400000, "how many to record (for -demos); bots up to -maxtier")
 	eval := flag.Bool("eval", false, "pit learned bots against rule-driven ones instead")
 	policy := flag.String("policy", "", "a policy JSON to use instead of the built-in one (for -eval)")
 	share := flag.Float64("share", 0.5, "the share of bots that are learned (for -eval)")
@@ -47,6 +50,19 @@ func main() {
 		if err := websocket.LoadSmallPolicy(data); err != nil {
 			log.Fatal(err)
 		}
+	}
+	if *demos != "" {
+		f, err := os.Create(*demos)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := websocket.RecordDemos(*seed, *samples, *maxTier, f); err != nil {
+			log.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	if *eval {
 		learned, rule := websocket.Evaluate(*seed, *share, *secs)
