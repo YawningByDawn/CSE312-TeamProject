@@ -161,12 +161,7 @@ type EvalResult struct {
 // fared: the same spawns, the same world, only who chooses differs.
 func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 	a := newArena(rand.New(rand.NewPCG(seed, 0x6576616c)), 20)
-	a.learnedShare = share
-	for _, c := range a.creatures {
-		if c.bot != nil && !c.bot.apex {
-			c.bot.learned = a.rng.Float64() < share
-		}
-	}
+	a.learn(share)
 	type life struct {
 		start, xp0 float64
 		kills      int

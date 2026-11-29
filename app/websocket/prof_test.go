@@ -1,6 +1,9 @@
 package websocket
 
 import (
+	"encoding/binary"
+	"hash/fnv"
+	"math"
 	"math/rand/v2"
 	"testing"
 )
@@ -31,9 +34,68 @@ func TestTickTimerAllocatesNothing(t *testing.T) {
 	}
 }
 
-// BenchmarkTick steps the full arena (its 240 bots, food and map) as the hub does, with no players.
-func BenchmarkTick(b *testing.B) {
+// liveArena is the arena as the hub starts it, seeded: its 240 bots, learnedShare of them steered by the policy.
+func liveArena() *arena {
 	a := newArena(rand.New(rand.NewPCG(1, 2)), 20)
+	a.learn(learnedShare)
+	return a
+}
+
+// TestSeededArenaStepsAsItDid steps the live arena with two players for 60 s and digests every creature, food, shot
+// and both players' views each tick. A speedup leaves the digest as it is; a change to the rules changes it, and
+// then the new digest is written here with the change.
+func TestSeededArenaStepsAsItDid(t *testing.T) {
+	const want = uint64(0x49bd35c859748299)
+	a := liveArena()
+	h := fnv.New64a()
+	var buf []byte
+	num := func(vs ...float64) {
+		for _, v := range vs {
+			buf = binary.LittleEndian.AppendUint64(buf, math.Float64bits(v))
+		}
+	}
+	var me [2]*creature
+	for i := range 20 * 60 {
+		for k := range me {
+			if me[k] == nil || me[k].dead != nil {
+				me[k] = a.spawn("p")
+			}
+			ang := float64(i)*0.05 + float64(k)*math.Pi
+			me[k].dx, me[k].dy = math.Cos(ang), math.Sin(ang)
+			if i%40 == k*20 {
+				a.boost(me[k])
+				a.useAbility(me[k])
+			}
+		}
+		a.step(0.05)
+		buf = buf[:0]
+		num(a.clock, float64(a.nextID), float64(len(a.creatures)), float64(len(a.food)), float64(len(a.shots)))
+		for _, c := range a.creatures {
+			num(float64(c.id), float64(c.sp), c.x, c.y, c.vx, c.vy, c.angle, c.dx, c.dy, c.hp, c.hunger, c.xp, c.away)
+			if c.bot != nil {
+				num(float64(c.bot.mode), c.bot.goalX, c.bot.goalY, c.bot.heading, c.bot.rethink)
+			}
+		}
+		for _, f := range a.food {
+			num(float64(f.id), float64(f.kind), f.x, f.y)
+		}
+		for _, s := range a.shots {
+			num(float64(s.id), s.x, s.y)
+		}
+		buf = append(buf, a.board...)
+		for _, c := range me {
+			buf = append(buf, a.view(viewer{cr: c})...)
+		}
+		h.Write(buf)
+	}
+	if got := h.Sum64(); got != want {
+		t.Fatalf("digest %#x, want %#x", got, want)
+	}
+}
+
+// BenchmarkTick steps the live arena as the hub does, with no players.
+func BenchmarkTick(b *testing.B) {
+	a := liveArena()
 	players := map[string]*player{}
 	lb := newLobbies(func(string, []byte) {})
 	for b.Loop() {
@@ -42,4 +104,17 @@ func BenchmarkTick(b *testing.B) {
 	r := a.prof.report(20)
 	b.ReportMetric(float64(r.Tick.P50), "p50-ms")
 	b.ReportMetric(float64(r.Tick.P95), "p95-ms")
+	b.ReportMetric(float64(r.Phases["think"].P50), "think-ms")
+}
+
+// BenchmarkView encodes one player's view of the live arena: what each connected player costs a tick.
+func BenchmarkView(b *testing.B) {
+	a := liveArena()
+	me := a.spawn("p")
+	for range 100 {
+		a.step(0.05)
+	}
+	for b.Loop() {
+		a.view(viewer{cr: me})
+	}
 }

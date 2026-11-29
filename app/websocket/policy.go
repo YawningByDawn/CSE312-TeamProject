@@ -134,6 +134,16 @@ func (a *arena) observe(c *creature) []float32 {
 	return o
 }
 
+// learn has the trained policy steer share of the bots, those there now (but the apex bot) and those to come.
+func (a *arena) learn(share float64) {
+	a.learnedShare = share
+	for _, c := range a.creatures {
+		if c.bot != nil && !c.bot.apex {
+			c.bot.learned = a.rng.Float64() < share
+		}
+	}
+}
+
 // act carries out a learned bot's choice.
 func (a *arena) act(c *creature, ac action) {
 	if ac.move < 8 {
