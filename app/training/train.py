@@ -26,8 +26,8 @@ import numpy as np
 import torch
 from torch import nn
 
-MOVE, BOOST, SKILL = 9, 2, 2  # the three choices, as policy.go makes them
-HEADS = (MOVE, BOOST, SKILL)
+MOVE, BOOST, SKILL, DIVE = 9, 2, 2, 2  # the four choices, as policy.go makes them
+HEADS = (MOVE, BOOST, SKILL, DIVE)
 
 
 class Gym:
@@ -74,6 +74,23 @@ def mlp(sizes, last_gain):
         if i < len(sizes) - 2:
             layers.append(nn.Tanh())
     return nn.Sequential(*layers)
+
+
+def widen(model, saved):
+    """Loads a checkpoint into a network that may be wider than it was: one with more observation numbers (added at
+    the end, so the first layer gains input columns, which start at zero and so change nothing) or more choices (added
+    at the end, so the last layer gains output rows, which keep their small new weights). What was learned is kept."""
+    state = model.state_dict()
+    for name, old in saved.items():
+        new = state[name]
+        if new.shape == old.shape:
+            new.copy_(old)
+            continue
+        if new.dim() == 2 and new.shape[1] > old.shape[1]:  # more inputs: the new ones count for nothing yet
+            new[:, old.shape[1]:] = 0
+        block = tuple(slice(0, min(a, b)) for a, b in zip(new.shape, old.shape))
+        new[block] = old[block]
+    model.load_state_dict(state)
 
 
 def heads(logits):
@@ -140,8 +157,8 @@ def main():
     value = mlp([d, 64, 64, 1], 1.0)
     if args.init:
         saved = torch.load(args.init)
-        policy.load_state_dict(saved['policy'])
-        value.load_state_dict(saved['value'])  # its scale was for the old rewards: it relearns quickly
+        widen(policy, saved['policy'])
+        widen(value, saved['value'])  # its scale may be for other rewards: it relearns quickly
     opt = torch.optim.Adam(list(policy.parameters()) + list(value.parameters()), lr=args.lr, eps=1e-5)
 
     def recv_all():
@@ -151,7 +168,7 @@ def main():
     obs, _, _, _, _ = recv_all()
     T = args.rollout
     buf_obs = np.zeros((T, n, d), np.float32)
-    buf_act = np.zeros((T, n, 3), np.int64)
+    buf_act = np.zeros((T, n, len(HEADS)), np.int64)
     buf_logp = np.zeros((T, n), np.float32)
     buf_val = np.zeros((T, n), np.float32)
     buf_rew = np.zeros((T, n), np.float32)
@@ -201,7 +218,7 @@ def main():
             adv[t] = gae
         ret = adv + buf_val
         b_obs = torch.as_tensor(buf_obs.reshape(-1, d))
-        b_act = torch.as_tensor(buf_act.reshape(-1, 3))
+        b_act = torch.as_tensor(buf_act.reshape(-1, len(HEADS)))
         b_logp = torch.as_tensor(buf_logp.reshape(-1))
         b_adv = torch.as_tensor(adv.reshape(-1))
         b_ret = torch.as_tensor(ret.reshape(-1))

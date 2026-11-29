@@ -13,17 +13,22 @@ import (
 // file is what both sides share, so training and the live game see and act the same way:
 //
 //   - observe: what a bot knows, as obsSize numbers: itself, the nearest creatures and food within its senses (where
-//     they are from it, how big, whether they could eat it or it them), and which ways it should not go.
-//   - act: what it does, three choices made together every decideEvery seconds: one of 8 ways to go or to stop,
-//     whether to boost, and whether to use its skill (aimed the way it goes).
+//     they are from it, how big, whether they could eat it or it them), which ways it should not go, the nearest
+//     refuge it could get to (cover it fits under, a crag it can climb, lava if it is fireproof) and whether it is
+//     safe in one now, and its breath for diving.
+//   - act: what it does, four choices made together every decideEvery seconds: one of 8 ways to go or to stop,
+//     whether to boost, whether to use its skill (aimed the way it goes), and whether to be under the water (for
+//     those that dive).
 //   - policy: the network, two tanh layers and a set of logits for each choice, loaded from policy.json (made by the
 //     trainer and built into the server). The live game samples each choice from its softmax.
 //
 // Bots still choose what to evolve into the old way, and learned bots never grow past botTopTier either.
 
 const (
-	obsSize      = 80
-	moveChoices  = 9 // 8 ways, east first and going clockwise on screen, then staying put
+	obsSize      = 89
+	moveChoices  = 9                       // 8 ways, east first and going clockwise on screen, then staying put
+	logitCount   = moveChoices + 2 + 2 + 2 // move, boost, skill, dive
+	refugeRange  = 900.0
 	senseRange   = 900.0
 	foodRange    = 600.0
 	nearCount    = 6
@@ -32,10 +37,11 @@ const (
 	learnedShare = 0.3 // of new bots, when a policy is built in and BOT_LEARNED does not say otherwise
 )
 
-// action is a learned bot's choice: a way to go (moveChoices-1 for none), and whether to boost and use its skill.
+// action is a learned bot's choice: a way to go (moveChoices-1 for none), whether to boost and use its skill, and
+// whether it wants to be under the water.
 type action struct {
-	move         int
-	boost, skill bool
+	move               int
+	boost, skill, dive bool
 }
 
 // observe is what c knows of the world, for its policy.
@@ -131,6 +137,39 @@ func (a *arena) observe(c *creature) []float32 {
 		}
 		put(bad)
 	}
+	// the nearest refuge it could get to, from its middle: 3
+	best, rx, ry := refugeRange, 0.0, 0.0
+	consider := func(set []circle) {
+		for _, k := range set {
+			if math.Abs(k.X-c.x) > best+k.R || math.Abs(k.Y-c.y) > best+k.R {
+				continue
+			}
+			if d := max(0, math.Hypot(k.X-c.x, k.Y-c.y)-k.R*0.6); d < best {
+				best, rx, ry = d, k.X-c.x, k.Y-c.y
+			}
+		}
+	}
+	if sp.Hides { // under ferns or kelp, or for an amphibious one in a pond
+		consider(a.bushes)
+		consider(a.kelp)
+		if sp.Habitat == amph {
+			consider(a.ponds)
+		}
+	}
+	if climbs(c) && sp.Habitat != air {
+		consider(a.rocks)
+		consider(a.reefs)
+	}
+	if sp.Fireproof && sp.Habitat != air {
+		consider(a.lava)
+	}
+	put(max(-1, min(1, rx/refugeRange)), max(-1, min(1, ry/refugeRange)), best/refugeRange)
+	// whether it is safe where it is: up on a crag it climbs, or in lava it is fireproof against: 2
+	onCrag := climbs(c) && sp.Habitat != air && (inside(a.rocks, c.x, c.y) != nil || inside(a.reefs, c.x, c.y) != nil)
+	inLava := sp.Fireproof && sp.Habitat != air && inside(a.lava, c.x, c.y) != nil
+	put(flag(onCrag), flag(inLava))
+	// diving: whether it ever can, can now, is under, and its breath: 4
+	put(flag(divers(c)), flag(canDive(c)), flag(c.diving), c.oxygen/maxOxygen)
 	return o
 }
 
@@ -151,6 +190,9 @@ func (a *arena) act(c *creature, ac action) {
 		}
 		a.useAbility(c)
 	}
+	if ac.dive != c.diving && (c.diving || canDive(c)) { // under, or back up, as it wants
+		a.dive(c)
+	}
 }
 
 // layer is one of the network's layers: out x in weights, row by row, and out biases.
@@ -161,7 +203,7 @@ type layer struct {
 	Out int       `json:"out"`
 }
 
-// policy is the trained network: tanh hidden layers, then the logits of the three choices (move, boost, skill).
+// policy is the trained network: tanh hidden layers, then the logits of the four choices (move, boost, skill, dive).
 type policy struct {
 	Obs    int     `json:"obs"`
 	Layers []layer `json:"layers"`
@@ -174,7 +216,7 @@ var policyJSON []byte
 // botPolicy is the built-in policy; nil if it does not fit this build's observations.
 var botPolicy = func() *policy {
 	var p policy
-	if json.Unmarshal(policyJSON, &p) != nil || p.Obs != obsSize || len(p.Layers) == 0 || p.Layers[len(p.Layers)-1].Out != moveChoices+4 {
+	if json.Unmarshal(policyJSON, &p) != nil || p.Obs != obsSize || len(p.Layers) == 0 || p.Layers[len(p.Layers)-1].Out != logitCount {
 		return nil
 	}
 	return &p
@@ -222,7 +264,9 @@ func sample(rng *rand.Rand, logits []float32) int {
 // choose samples the policy's choice for an observation.
 func (p *policy) choose(rng *rand.Rand, obs []float32) action {
 	l := p.logits(obs)
-	return action{move: sample(rng, l[:moveChoices]), boost: sample(rng, l[moveChoices:moveChoices+2]) == 1, skill: sample(rng, l[moveChoices+2:]) == 1}
+	at := moveChoices
+	pick := func() bool { at += 2; return sample(rng, l[at-2:at]) == 1 }
+	return action{move: sample(rng, l[:moveChoices]), boost: pick(), skill: pick(), dive: pick()}
 }
 
 // thinkLearned steers a learned bot by its policy, a choice every decideEvery seconds.

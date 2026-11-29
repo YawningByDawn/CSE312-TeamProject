@@ -89,7 +89,7 @@ func TestTheGymSpeaksItsProtocol(t *testing.T) {
 	n := 4
 	step := n*obsSize*4 + n*4 + n + n*4 + n
 	for range 4 { // past the agents' lives being cut short
-		inW.Write(bytes.Repeat([]byte{2, 0, 0}, n))
+		inW.Write(bytes.Repeat([]byte{2, 0, 0, 0}, n))
 	}
 	inW.Close()
 	if err := <-done; err != nil {

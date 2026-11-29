@@ -19,7 +19,7 @@ import (
 //	gym -> trainer, once:  "GYM1", n (int32), obsSize (int32)
 //	gym -> trainer, each step: observations (n x obsSize float32), rewards (n float32), dones (n uint8),
 //	                           episode xp so far (n float32), tiers gained this episode (n uint8)
-//	trainer -> gym, each step: actions (n x 3 uint8: move, boost, skill)
+//	trainer -> gym, each step: actions (n x 4 uint8: move, boost, skill, dive)
 //
 // all little-endian. A step is `repeat` ticks of the arena with the agents' choices held. An agent's episode is a
 // life: when it dies (or lives maxSteps steps) its done is 1, and the observation in that row is already the next
@@ -97,7 +97,7 @@ func RunGym(cfg GymConfig, in io.Reader, out io.Writer) error {
 	dones := make([]uint8, n)
 	xps := make([]float32, n)
 	tiers := make([]uint8, n) // gained this episode
-	acts := make([]uint8, n*3)
+	acts := make([]uint8, n*4)
 	for {
 		obs := make([]float32, 0, n*obsSize)
 		for i := range agents {
@@ -118,7 +118,8 @@ func RunGym(cfg GymConfig, in io.Reader, out io.Writer) error {
 			return err
 		}
 		for i := range agents {
-			a.act(agents[i].c, action{move: int(acts[i*3]) % moveChoices, boost: acts[i*3+1] == 1, skill: acts[i*3+2] == 1})
+			ac := acts[i*4 : i*4+4]
+			a.act(agents[i].c, action{move: int(ac[0]) % moveChoices, boost: ac[1] == 1, skill: ac[2] == 1, dive: ac[3] == 1})
 		}
 		for range cfg.Repeat {
 			a.step(0.05)
@@ -154,8 +155,11 @@ func LoadPolicy(data []byte) error {
 	if err := json.Unmarshal(data, &p); err != nil {
 		return err
 	}
-	if p.Obs != obsSize || len(p.Layers) == 0 || p.Layers[len(p.Layers)-1].Out != moveChoices+4 {
-		return fmt.Errorf("the policy takes %d numbers and gives %d, not %d and %d", p.Obs, p.Layers[len(p.Layers)-1].Out, obsSize, moveChoices+4)
+	if len(p.Layers) == 0 {
+		return errors.New("the policy has no layers")
+	}
+	if out := p.Layers[len(p.Layers)-1].Out; p.Obs != obsSize || out != logitCount {
+		return fmt.Errorf("the policy takes %d numbers and gives %d, not %d and %d", p.Obs, out, obsSize, logitCount)
 	}
 	botPolicy = &p
 	return nil
