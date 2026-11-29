@@ -204,3 +204,31 @@ func TestTheGymEndsALifeThatOutgrowsItsTiers(t *testing.T) {
 		t.Fatalf("dones %v", dones)
 	}
 }
+
+func TestDemosRecordWhatRuleBotsSawAndChose(t *testing.T) {
+	var out bytes.Buffer
+	if err := RecordDemos(1, 500, 3, &out); err != nil {
+		t.Fatal(err)
+	}
+	b := out.Bytes()
+	row := obsSize*4 + 5
+	if string(b[:4]) != "DEM1" || binary.LittleEndian.Uint32(b[4:]) != obsSize || (len(b)-8) != 500*row {
+		t.Fatalf("header %q, %d bytes", b[:8], len(b))
+	}
+	stops := 0
+	for i := range 500 {
+		ch := b[8+i*row+obsSize*4:][:5]
+		if ch[0] >= moveChoices || ch[1] > 1 || ch[2] > 1 || ch[3] > 1 || ch[4] > 1 {
+			t.Fatalf("sample %d chose %v", i, ch)
+		}
+		if ch[0] == moveChoices-1 {
+			stops++
+		}
+		if tier := math.Float32frombits(binary.LittleEndian.Uint32(b[8+i*row:])) * 10; tier > 3.01 {
+			t.Fatalf("sample %d is of tier %v, past the most asked for", i, tier)
+		}
+	}
+	if stops == 500 {
+		t.Fatal("every bot stood still")
+	}
+}
