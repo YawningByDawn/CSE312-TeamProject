@@ -33,8 +33,8 @@ HEADS = (MOVE, BOOST, SKILL)
 class Gym:
     """One gym process: send it the agents' actions, then read what came of them."""
 
-    def __init__(self, path, agents, seed, max_steps):
-        self.proc = subprocess.Popen([path, '-agents', str(agents), '-seed', str(seed), '-max', str(max_steps)],
+    def __init__(self, path, agents, seed, extra):
+        self.proc = subprocess.Popen([path, '-agents', str(agents), '-seed', str(seed)] + extra,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         if self._read(4) != b'GYM1':
             raise RuntimeError('not a gym')
@@ -52,8 +52,8 @@ class Gym:
         reward = np.frombuffer(self._read(n * 4), dtype='<f4')
         done = np.frombuffer(self._read(n), dtype='u1')
         xp = np.frombuffer(self._read(n * 4), dtype='<f4')
-        tier = np.frombuffer(self._read(n), dtype='u1')
-        return obs, reward, done, xp, tier
+        tiers = np.frombuffer(self._read(n), dtype='u1')  # gained this life
+        return obs, reward, done, xp, tiers
 
     def send(self, actions):
         self.proc.stdin.write(actions.astype('u1').tobytes())
@@ -117,7 +117,11 @@ def main():
     p.add_argument('--epochs', type=int, default=4)
     p.add_argument('--minibatch', type=int, default=4096)
     p.add_argument('--entropy', type=float, default=0.01)
-    p.add_argument('--max-steps', type=int, default=1500, help="steps before an agent's life is cut short")
+    p.add_argument('--max-steps', type=int, help="steps before an agent's life is cut short (the gym's default if not given)")
+    p.add_argument('--death', type=float, help="the penalty for dying (the gym's default if not given)")
+    p.add_argument('--hurt', type=float, help="the penalty for losing all its health (the gym's default if not given)")
+    p.add_argument('--tier', type=float, help="the reward for each tier evolved up (the gym's default if not given)")
+    p.add_argument('--init', help='a checkpoint.pt to train on from, rather than starting afresh')
     p.add_argument('--out', default=os.path.join(here, 'runs'), help='where to write policies and the log')
     p.add_argument('--seed', type=int, default=1)
     p.add_argument('--threads', type=int, default=1, help="PyTorch's threads (leave the rest of the CPU to the gyms)")
@@ -126,10 +130,18 @@ def main():
     torch.set_num_threads(args.threads)
     os.makedirs(args.out, exist_ok=True)
 
-    gyms = [Gym(args.gym, args.agents, args.seed * 100 + i, args.max_steps) for i in range(args.envs)]
+    extra = []
+    for flag, v in (('-max', args.max_steps), ('-death', args.death), ('-hurt', args.hurt), ('-tier', args.tier)):
+        if v is not None:
+            extra += [flag, str(v)]
+    gyms = [Gym(args.gym, args.agents, args.seed * 100 + i, extra) for i in range(args.envs)]
     n, d = sum(g.n for g in gyms), gyms[0].obs_size
     policy = mlp([d, 64, 64, sum(HEADS)], 0.01)
     value = mlp([d, 64, 64, 1], 1.0)
+    if args.init:
+        saved = torch.load(args.init)
+        policy.load_state_dict(saved['policy'])
+        value.load_state_dict(saved['value'])  # its scale was for the old rewards: it relearns quickly
     opt = torch.optim.Adam(list(policy.parameters()) + list(value.parameters()), lr=args.lr, eps=1e-5)
 
     def recv_all():
@@ -146,10 +158,10 @@ def main():
     buf_done = np.zeros((T, n), np.float32)
     ep_ret = np.zeros(n)
     ep_len = np.zeros(n)
-    finished = []  # (return, length, xp, tier) of lives that ended
+    finished = []  # (return, length, xp, tiers gained) of lives that ended
     log = open(os.path.join(args.out, 'log.csv'), 'w', newline='')
     out = csv.writer(log)
-    out.writerow(['update', 'steps', 'minutes', 'ep_return', 'ep_length', 'ep_xp', 'entropy', 'approx_kl', 'clip_frac', 'value_loss', 'samples_per_s'])
+    out.writerow(['update', 'steps', 'minutes', 'ep_return', 'ep_length', 'ep_xp', 'ep_tiers', 'entropy', 'approx_kl', 'clip_frac', 'value_loss', 'samples_per_s'])
     start = time.time()
     steps, update = 0, 0
     sample_obs = obs[:8].copy()
@@ -218,13 +230,13 @@ def main():
                     stats['vloss'].append(vloss.item())
         recent = finished[-500:]
         mean = lambda k: float(np.mean([f[k] for f in recent])) if recent else 0.0
-        row = [update, steps, round((time.time() - start) / 60, 2), round(mean(0), 3), round(mean(1), 1), round(mean(2), 1),
+        row = [update, steps, round((time.time() - start) / 60, 2), round(mean(0), 3), round(mean(1), 1), round(mean(2), 1), round(mean(3), 3),
                round(np.mean(stats['entropy']), 3), round(np.mean(stats['kl']), 4), round(np.mean(stats['clip']), 3),
                round(np.mean(stats['vloss']), 3), int(T * n / (time.time() - t0))]
         out.writerow(row)
         log.flush()
         if update % 5 == 1:
-            print(f'update {update} steps {steps} min {row[2]} return {row[3]} length {row[4]} xp {row[5]} entropy {row[6]} kl {row[7]} sps {row[10]}', flush=True)
+            print(f'update {update} steps {steps} min {row[2]} return {row[3]} length {row[4]} xp {row[5]} tiers {row[6]} entropy {row[7]} kl {row[8]} sps {row[11]}', flush=True)
         if update % 20 == 0:
             export(policy, d, steps, os.path.join(args.out, 'policy.json'), sample_obs)
     export(policy, d, steps, os.path.join(args.out, 'policy.json'), sample_obs)

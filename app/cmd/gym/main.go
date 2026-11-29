@@ -13,10 +13,14 @@ import (
 )
 
 func main() {
-	agents := flag.Int("agents", 64, "learning agents in the arena")
-	seed := flag.Uint64("seed", 1, "the arena's seed")
-	repeat := flag.Int("repeat", 2, "ticks (of 0.05 s) a step")
-	maxSteps := flag.Int("max", 1500, "steps before an agent's life is cut short")
+	d := websocket.DefaultGym()
+	agents := flag.Int("agents", d.Agents, "learning agents in the arena")
+	seed := flag.Uint64("seed", d.Seed, "the arena's seed")
+	repeat := flag.Int("repeat", d.Repeat, "ticks (of 0.05 s) a step")
+	maxSteps := flag.Int("max", d.MaxSteps, "steps before an agent's life is cut short")
+	hurt := flag.Float64("hurt", d.Hurt, "the penalty for losing all its health")
+	death := flag.Float64("death", d.Death, "the penalty for dying")
+	tier := flag.Float64("tier", d.Tier, "the reward for each tier an agent evolves up")
 	eval := flag.Bool("eval", false, "pit learned bots against rule-driven ones instead")
 	policy := flag.String("policy", "", "a policy JSON to use instead of the built-in one (for -eval)")
 	share := flag.Float64("share", 0.5, "the share of bots that are learned (for -eval)")
@@ -36,7 +40,7 @@ func main() {
 		json.NewEncoder(os.Stdout).Encode(map[string]websocket.EvalResult{"learned": learned, "rule": rule})
 		return
 	}
-	cfg := websocket.GymConfig{Agents: *agents, Seed: *seed, Repeat: *repeat, MaxSteps: *maxSteps}
+	cfg := websocket.GymConfig{Agents: *agents, Seed: *seed, Repeat: *repeat, MaxSteps: *maxSteps, Hurt: *hurt, Death: *death, Tier: *tier}
 	if err := websocket.RunGym(cfg, os.Stdin, os.Stdout); err != nil {
 		log.Fatal(err)
 	}

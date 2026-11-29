@@ -18,33 +18,44 @@ import (
 //
 //	gym -> trainer, once:  "GYM1", n (int32), obsSize (int32)
 //	gym -> trainer, each step: observations (n x obsSize float32), rewards (n float32), dones (n uint8),
-//	                           episode xp so far (n float32), tiers (n uint8)
+//	                           episode xp so far (n float32), tiers gained this episode (n uint8)
 //	trainer -> gym, each step: actions (n x 3 uint8: move, boost, skill)
 //
 // all little-endian. A step is `repeat` ticks of the arena with the agents' choices held. An agent's episode is a
 // life: when it dies (or lives maxSteps steps) its done is 1, and the observation in that row is already the next
 // agent's, born in its place at a tier drawn evenly from 1 to botTopTier+1, in its home biome.
 //
-// Rewards: xp gained (what eating gives), a sting for health lost, and a penalty for dying.
+// Rewards: xp gained (what eating gives), a bonus for each tier it evolves up, a sting for health lost, and a
+// penalty for dying, each as GymConfig says (cmd/gym's flags; the defaults are below).
 
 const (
 	xpReward     = 0.25 // a step's reward for each xp gained (bots gain xp at botXP of the rate)
-	hurtPenalty  = 1.0  // and for losing all its health
-	deathPenalty = 3.0
+	hurtPenalty  = 2.0  // for losing all its health
+	deathPenalty = 25.0 // for dying: about half what a life of eating earns
+	tierReward   = 15.0 // for each tier it evolves up
 )
 
 // GymConfig says how to run a gym.
 type GymConfig struct {
-	Agents   int    // learning agents in the arena
-	Seed     uint64 // for the arena's randomness
-	Repeat   int    // ticks a step
-	MaxSteps int    // steps before an agent's life is cut short
+	Agents   int     // learning agents in the arena
+	Seed     uint64  // for the arena's randomness
+	Repeat   int     // ticks a step
+	MaxSteps int     // steps before an agent's life is cut short
+	Hurt     float64 // the penalty for losing all its health
+	Death    float64 // the penalty for dying
+	Tier     float64 // the reward for each tier it evolves up
 }
 
 type agent struct {
 	c                   *creature
 	startXP, lastXP, hp float64
+	startTier, lastTier int
 	steps               int
+}
+
+// DefaultGym is the gym as cmd/gym runs it unless told otherwise.
+func DefaultGym() GymConfig {
+	return GymConfig{Agents: 64, Seed: 1, Repeat: 2, MaxSteps: 3000, Hurt: hurtPenalty, Death: deathPenalty, Tier: tierReward}
 }
 
 // spawnAgent brings in an agent bot of a random tier, in its home biome.
@@ -72,7 +83,7 @@ func RunGym(cfg GymConfig, in io.Reader, out io.Writer) error {
 	agents := make([]agent, n)
 	born := func(i int) {
 		c := a.spawnAgent()
-		agents[i] = agent{c: c, startXP: c.xp, lastXP: c.xp, hp: c.hp}
+		agents[i] = agent{c: c, startXP: c.xp, lastXP: c.xp, hp: c.hp, startTier: c.tier(), lastTier: c.tier()}
 	}
 	for i := range n {
 		born(i)
@@ -85,13 +96,12 @@ func RunGym(cfg GymConfig, in io.Reader, out io.Writer) error {
 	rewards := make([]float32, n)
 	dones := make([]uint8, n)
 	xps := make([]float32, n)
-	tiers := make([]uint8, n)
+	tiers := make([]uint8, n) // gained this episode
 	acts := make([]uint8, n*3)
 	for {
 		obs := make([]float32, 0, n*obsSize)
 		for i := range agents {
 			obs = append(obs, a.observe(agents[i].c)...)
-			tiers[i] = uint8(agents[i].c.tier())
 		}
 		for _, v := range []any{obs, rewards, dones, xps, tiers} {
 			if err := binary.Write(w, binary.LittleEndian, v); err != nil {
@@ -118,12 +128,15 @@ func RunGym(cfg GymConfig, in io.Reader, out io.Writer) error {
 			c := g.c
 			g.steps++
 			rw := (c.xp - g.lastXP) * xpReward
-			rw -= hurtPenalty * max(0, g.hp-max(0, c.hp)) / c.maxHP()
-			g.lastXP, g.hp = c.xp, max(0, c.hp)
-			dones[i], xps[i] = 0, float32(c.xp-g.startXP)
+			rw -= cfg.Hurt * max(0, g.hp-max(0, c.hp)) / c.maxHP()
+			if t := c.tier(); t > g.lastTier {
+				rw += cfg.Tier * float64(t-g.lastTier)
+			}
+			g.lastXP, g.hp, g.lastTier = c.xp, max(0, c.hp), c.tier()
+			dones[i], xps[i], tiers[i] = 0, float32(c.xp-g.startXP), uint8(c.tier()-g.startTier)
 			if c.dead != nil || g.steps >= cfg.MaxSteps {
 				if c.dead != nil {
-					rw -= deathPenalty
+					rw -= cfg.Death
 				} else {
 					a.remove(c)
 				}
@@ -155,6 +168,7 @@ type EvalResult struct {
 	Lifetime   float64 `json:"lifetime"`    // seconds a life lasted, on average (lives cut short by the end count as they were)
 	EatenShare float64 `json:"eatenShare"`  // the share of lives that ended in being eaten
 	Kills      float64 `json:"killsPerMin"` // creatures eaten a minute of life
+	Tiers      float64 `json:"tiersGained"` // tiers it evolved up in a life, on average
 }
 
 // Evaluate runs an arena for secs seconds with share of its bots learned, and reports how learned and rule-driven bots
@@ -168,12 +182,12 @@ func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 		}
 	}
 	type life struct {
-		start, xp0 float64
-		kills      int
+		start, xp0  float64
+		kills, tier int
 	}
 	lives := map[*creature]life{}
 	var sums [2]struct {
-		n, secs, xp, eaten, kills float64
+		n, secs, xp, eaten, kills, tiers float64
 	}
 	end := func(c *creature, l life) {
 		k := 1
@@ -185,6 +199,7 @@ func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 		s.secs += a.clock - l.start
 		s.xp += (c.xp - l.xp0) / botXP // as a player would have gained it
 		s.kills += float64(c.kills - l.kills)
+		s.tiers += float64(c.tier() - l.tier)
 		if c.dead != nil && c.dead.Cause == "eaten" {
 			s.eaten++
 		}
@@ -192,7 +207,7 @@ func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 	for t := 0.0; t < secs; t += 0.05 {
 		for _, c := range a.creatures {
 			if _, ok := lives[c]; !ok && c.bot != nil && !c.bot.apex {
-				lives[c] = life{a.clock, c.xp, c.kills}
+				lives[c] = life{a.clock, c.xp, c.kills, c.tier()}
 			}
 		}
 		a.step(0.05)
@@ -218,7 +233,7 @@ func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 		if s.n == 0 || s.secs == 0 {
 			return EvalResult{}
 		}
-		return EvalResult{Bots: int(s.n), XPPerMin: s.xp / s.secs * 60, Lifetime: s.secs / s.n, EatenShare: s.eaten / s.n, Kills: s.kills / s.secs * 60}
+		return EvalResult{Bots: int(s.n), XPPerMin: s.xp / s.secs * 60, Lifetime: s.secs / s.n, EatenShare: s.eaten / s.n, Kills: s.kills / s.secs * 60, Tiers: s.tiers / s.n}
 	}
 	return result(0), result(1)
 }
