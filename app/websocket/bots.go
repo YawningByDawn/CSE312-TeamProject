@@ -248,6 +248,10 @@ func (a *arena) decide(c *creature) {
 		if o == c || o.dead != nil || o.diving && !c.diving { // nobody sees a diver from above
 			continue
 		}
+		// d is at least this, so beyond both ranges on an axis it is beyond them
+		if far := max(math.Abs(o.x-c.x), math.Abs(o.y-c.y)) - o.r() - sp.R; far >= td && far >= pd {
+			continue
+		}
 		d := math.Hypot(o.x-c.x, o.y-c.y) - o.r() - sp.R
 		if o.tier() > c.tier() && d < td {
 			threat, td = o, d

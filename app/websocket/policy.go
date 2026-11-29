@@ -61,53 +61,45 @@ func (a *arena) observe(c *creature) []float32 {
 	put(float64(c.tier())/10, max(0, c.hp)/c.maxHP(), c.hunger/maxHunger, flag(c.abilityCd == 0), flag(c.cooldown == 0),
 		flag(sp.Habitat == land), flag(sp.Habitat == sea), flag(sp.Habitat == amph), flag(sp.Habitat == air), flag(c.wet), away, flag(c.hidden))
 	// the nearest creatures it can see: 6 x 8
-	type seen struct {
-		c *creature
-		d float64
-	}
-	var near []seen
+	var nearBuf [nearCount]ranked[*creature]
+	near := nearBuf[:0]
 	for _, x := range a.creatures {
-		if x == c || x.dead != nil || x.hidden || x.diving && !c.diving {
+		if x == c || x.dead != nil || x.hidden || x.diving && !c.diving || math.Abs(x.x-c.x) >= senseRange {
 			continue
 		}
 		if d := math.Hypot(x.x-c.x, x.y-c.y); d < senseRange {
-			near = append(near, seen{x, d})
+			near = rank(near, x, d)
 		}
 	}
-	slices.SortFunc(near, func(p, q seen) int { return int(math.Copysign(1, p.d-q.d)) })
 	for i := range nearCount {
 		if i >= len(near) {
 			put(0, 0, 0, 0, 0, 0, 0, 0)
 			continue
 		}
-		x, d := near[i].c, near[i].d
+		x, d := near[i].v, near[i].d
 		gap := float64(x.tier() - c.tier())
 		put((x.x-c.x)/senseRange, (x.y-c.y)/senseRange, d/senseRange, max(-1, min(1, gap/4)),
 			flag(gap > 0), flag(gap < 0 && x.guard == 0), facing(x, c), max(0, x.hp)/x.maxHP())
 	}
 	// the nearest food it can eat: 4 x 3
-	type morsel struct {
-		f *foodItem
-		d float64
-	}
-	var food []morsel
+	var foodBuf [foodCount]ranked[*foodItem]
+	food := foodBuf[:0]
 	a.grid.near(c.x, c.y, foodRange, func(f *foodItem) {
 		k := foodKinds[f.kind]
 		if f.gone || k.Mythic && c.tier() < mythicTier {
 			return
 		}
 		if d := math.Hypot(f.x-c.x, f.y-c.y); d < foodRange {
-			food = append(food, morsel{f, d})
+			food = rank(food, f, d)
 		}
 	})
-	slices.SortFunc(food, func(p, q morsel) int { return int(math.Copysign(1, p.d-q.d)) })
 	plant := max(0.3, 1-0.08*float64(c.tier()))
 	for i := range foodCount {
 		if i >= len(food) {
 			put(0, 0, 0)
 			continue
 		}
-		f := food[i].f
+		f := food[i].v
 		k := foodKinds[f.kind]
 		share := plant
 		if k.Full {
@@ -132,6 +124,30 @@ func (a *arena) observe(c *creature) []float32 {
 		put(bad)
 	}
 	return o
+}
+
+// ranked is something at a distance, among the nearest few.
+type ranked[T any] struct {
+	v T
+	d float64
+}
+
+// rank puts v, at distance d, among top: the nearest cap(top) so far, nearest first; of two as near, the earlier.
+func rank[T any](top []ranked[T], v T, d float64) []ranked[T] {
+	i := len(top)
+	if i == cap(top) {
+		if d >= top[i-1].d {
+			return top
+		}
+		i--
+	} else {
+		top = top[:i+1]
+	}
+	for ; i > 0 && top[i-1].d > d; i-- {
+		top[i] = top[i-1]
+	}
+	top[i] = ranked[T]{v, d}
+	return top
 }
 
 // learn has the trained policy steer share of the bots, those there now (but the apex bot) and those to come.
@@ -197,7 +213,7 @@ func (p *policy) logits(obs []float32) []float32 {
 		y := make([]float32, l.Out)
 		for i := range l.Out {
 			s := l.B[i]
-			row := l.W[i*l.In : (i+1)*l.In]
+			row := l.W[i*l.In:][:len(x)] // as long as x: no bounds check in the loop
 			for j, v := range x {
 				s += row[j] * v
 			}

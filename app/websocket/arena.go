@@ -335,19 +335,22 @@ func (a *arena) growFood(biome string) {
 	}
 }
 
+// looseOrder is the biomes food grows loose in, in the order they are restocked.
+var looseOrder = append(slices.Clone(biomeOrder), rift)
+
 // restockFood grows up to n loose food in the biomes that have less than they should.
 func (a *arena) restockFood(n int) {
-	have := map[string]int{}
+	have := make([]int, len(looseOrder))
 	for _, f := range a.food {
-		if f.biome != "" {
-			have[f.biome]++
+		if i := slices.Index(looseOrder, f.biome); i >= 0 {
+			have[i]++
 		}
 	}
-	for _, b := range append(slices.Clone(biomeOrder), rift) {
+	for i, b := range looseOrder {
 		want := a.foodTarget[b]
-		for ; n > 0 && have[b] < want; n-- {
+		for ; n > 0 && have[i] < want; n-- {
 			a.growFood(b)
-			have[b]++
+			have[i]++
 		}
 	}
 }
@@ -633,6 +636,9 @@ func (a *arena) contact() {
 				break
 			}
 			if q.dead != nil {
+				continue
+			}
+			if reach := p.r() + q.r(); math.Abs(p.x-q.x) >= reach || math.Abs(p.y-q.y) >= reach { // apart on an axis
 				continue
 			}
 			big, small := p, q
