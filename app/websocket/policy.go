@@ -211,16 +211,30 @@ func (p *policy) logits(obs []float32) []float32 {
 	x := obs
 	for li, l := range p.Layers {
 		y := make([]float32, l.Out)
-		for i := range l.Out {
-			s := l.B[i]
-			row := l.W[i*l.In:][:len(x)] // as long as x: no bounds check in the loop
+		row := func(i int) []float32 { return l.W[i*l.In:][:len(x)] } // as long as x: no bounds checks in the loops
+		i := 0
+		for ; i+4 <= l.Out; i += 4 { // four rows at a time, each summed in its own order, so no one chain waits on another
+			r0, r1, r2, r3 := row(i), row(i+1), row(i+2), row(i+3)
+			s0, s1, s2, s3 := l.B[i], l.B[i+1], l.B[i+2], l.B[i+3]
 			for j, v := range x {
-				s += row[j] * v
+				s0 += r0[j] * v
+				s1 += r1[j] * v
+				s2 += r2[j] * v
+				s3 += r3[j] * v
 			}
-			if li < len(p.Layers)-1 {
-				s = float32(math.Tanh(float64(s)))
+			y[i], y[i+1], y[i+2], y[i+3] = s0, s1, s2, s3
+		}
+		for ; i < l.Out; i++ {
+			s, r := l.B[i], row(i)
+			for j, v := range x {
+				s += r[j] * v
 			}
 			y[i] = s
+		}
+		if li < len(p.Layers)-1 {
+			for i, s := range y {
+				y[i] = float32(math.Tanh(float64(s)))
+			}
 		}
 		x = y
 	}

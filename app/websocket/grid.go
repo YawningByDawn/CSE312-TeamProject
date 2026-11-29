@@ -1,6 +1,9 @@
 package websocket
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // The world's grid: square cells gridCell px a side. foodGrid buckets the food on it (a spatial hash), so a creature
 // looks only at the food in the cells about it rather than at all of it; circles index the map's terrain the same way.
@@ -12,10 +15,13 @@ var gridCols, gridRows = int(math.Ceil(worldW / gridCell)), int(math.Ceil(worldH
 func gridCol(x float64) int { return max(0, min(gridCols-1, int(x/gridCell))) }
 func gridRow(y float64) int { return max(0, min(gridRows-1, int(y/gridCell))) }
 
-// foodGrid is the food by cell. The arena rebuilds it from a.food at the start of each step, which keeps a.food the
-// one true list; nothing in a step adds food before grazing and the bots' choices are done with it.
+// foodGrid is the food by cell, packed as circles' indices are: cell i's food is items[start[i]:start[i+1]], in
+// a.food's order. The arena rebuilds it from a.food at the start of each step, which keeps a.food the one true list;
+// nothing in a step adds food before grazing and the bots' choices are done with it.
 type foodGrid struct {
-	cells [][]*foodItem
+	start []int32
+	cell  []int32 // each food's cell, while building
+	items []*foodItem
 }
 
 // maxFoodR is the biggest food's radius, for how far round a creature to look.
@@ -28,31 +34,41 @@ var maxFoodR = func() float64 {
 }()
 
 func (g *foodGrid) build(food []*foodItem) {
-	if g.cells == nil {
-		g.cells = make([][]*foodItem, gridCols*gridRows)
+	if g.start == nil {
+		g.start = make([]int32, gridCols*gridRows+1)
 	}
-	for i := range g.cells {
-		clear(g.cells[i])
-		g.cells[i] = g.cells[i][:0]
-	}
+	clear(g.start)
+	g.cell = g.cell[:0]
 	for _, f := range food {
-		i := gridRow(f.y)*gridCols + gridCol(f.x)
-		g.cells[i] = append(g.cells[i], f)
+		i := int32(gridRow(f.y)*gridCols + gridCol(f.x))
+		g.cell = append(g.cell, i)
+		g.start[i+1]++
 	}
+	for i := range gridCols * gridRows {
+		g.start[i+1] += g.start[i]
+	}
+	clear(g.items[min(len(food), len(g.items)):]) // let go of food gone since the last build
+	g.items = slices.Grow(g.items[:0], len(food))[:len(food)]
+	for k, f := range food { // start[i] runs on through cell i as it fills, ending at where cell i+1 starts
+		i := g.cell[k]
+		g.items[g.start[i]] = f
+		g.start[i]++
+	}
+	copy(g.start[1:], g.start[:gridCols*gridRows]) // each cell's end is the next one's start
+	g.start[0] = 0
 }
 
 // near calls fn for each food in the cells that the square of half-side r about x, y touches: all the food within r
 // of it, and some a little further, so fn checks the distance itself.
 func (g *foodGrid) near(x, y, r float64, fn func(f *foodItem)) {
-	if g.cells == nil {
+	if g.start == nil {
 		return
 	}
 	r = math.Abs(r)
-	for cy := gridRow(y - r); cy <= gridRow(y+r); cy++ {
-		for cx := gridCol(x - r); cx <= gridCol(x+r); cx++ {
-			for _, f := range g.cells[cy*gridCols+cx] {
-				fn(f)
-			}
+	x0, x1 := gridCol(x-r), gridCol(x+r)
+	for cy := gridRow(y - r); cy <= gridRow(y+r); cy++ { // a row's cells are side by side in items
+		for _, f := range g.items[g.start[cy*gridCols+x0]:g.start[cy*gridCols+x1+1]] {
+			fn(f)
 		}
 	}
 }
