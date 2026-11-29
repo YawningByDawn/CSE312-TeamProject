@@ -138,6 +138,7 @@ def main():
     p.add_argument('--death', type=float, help="the penalty for dying (the gym's default if not given)")
     p.add_argument('--hurt', type=float, help="the penalty for losing all its health (the gym's default if not given)")
     p.add_argument('--tier', type=float, help="the reward for each tier evolved up (the gym's default if not given)")
+    p.add_argument('--hide', type=float, help="the reward for each step out of reach of every predator near it (the gym's default if not given)")
     p.add_argument('--init', help='a checkpoint.pt to train on from, rather than starting afresh')
     p.add_argument('--out', default=os.path.join(here, 'runs'), help='where to write policies and the log')
     p.add_argument('--seed', type=int, default=1)
@@ -148,7 +149,7 @@ def main():
     os.makedirs(args.out, exist_ok=True)
 
     extra = []
-    for flag, v in (('-max', args.max_steps), ('-death', args.death), ('-hurt', args.hurt), ('-tier', args.tier)):
+    for flag, v in (('-max', args.max_steps), ('-death', args.death), ('-hurt', args.hurt), ('-tier', args.tier), ('-hide', args.hide)):
         if v is not None:
             extra += [flag, str(v)]
     gyms = [Gym(args.gym, args.agents, args.seed * 100 + i, extra) for i in range(args.envs)]

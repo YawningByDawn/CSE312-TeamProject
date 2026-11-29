@@ -119,3 +119,32 @@ func TestEvaluatePitsLearnedBotsAgainstRuleBots(t *testing.T) {
 		t.Fatalf("learned %+v, rule %+v", learned, rule)
 	}
 }
+
+func TestRefugedKnowsWhatIsOutOfAPredatorsReach(t *testing.T) {
+	a := newTestArena()
+	rex := put(t, a, "rex", "T-Rex", 3000, 3000)
+	compy := put(t, a, "ann", "Compy", 3200, 3000)
+	if threatened, safe := a.refuged(compy); !threatened || safe {
+		t.Fatalf("a compy in the open by a t-rex: threatened %v, safe %v", threatened, safe)
+	}
+	a.bushes = []circle{{X: 3200, Y: 3000, R: 90}}
+	a.step(0.05)
+	if _, safe := a.refuged(compy); !compy.hidden || !safe {
+		t.Fatal("a compy in a fern is not safe")
+	}
+	a.bushes = nil
+	raptor := put(t, a, "bea", "Raptor", 3000, 3300)
+	a.rocks = []circle{{X: 3000, Y: 3300, R: 100}}
+	if _, safe := a.refuged(raptor); !safe {
+		t.Fatal("a raptor on a rock is not safe from a t-rex")
+	}
+	put(t, a, "cy", "Pteranodon", 3000, 3450) // a flier reaches the rock
+	if _, safe := a.refuged(raptor); safe {
+		t.Fatal("a raptor on a rock is safe from a flier")
+	}
+	rex.x, rex.y = 9000, 9000
+	far := put(t, a, "dee", "Raptor", 15000, 3000)
+	if threatened, _ := a.refuged(far); threatened {
+		t.Fatal("threatened with nothing near")
+	}
+}

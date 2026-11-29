@@ -21,6 +21,7 @@ func main() {
 	hurt := flag.Float64("hurt", d.Hurt, "the penalty for losing all its health")
 	death := flag.Float64("death", d.Death, "the penalty for dying")
 	tier := flag.Float64("tier", d.Tier, "the reward for each tier an agent evolves up")
+	hide := flag.Float64("hide", d.Hide, "the reward for each step out of reach of every predator near it")
 	eval := flag.Bool("eval", false, "pit learned bots against rule-driven ones instead")
 	policy := flag.String("policy", "", "a policy JSON to use instead of the built-in one (for -eval)")
 	share := flag.Float64("share", 0.5, "the share of bots that are learned (for -eval)")
@@ -40,7 +41,7 @@ func main() {
 		json.NewEncoder(os.Stdout).Encode(map[string]websocket.EvalResult{"learned": learned, "rule": rule})
 		return
 	}
-	cfg := websocket.GymConfig{Agents: *agents, Seed: *seed, Repeat: *repeat, MaxSteps: *maxSteps, Hurt: *hurt, Death: *death, Tier: *tier}
+	cfg := websocket.GymConfig{Agents: *agents, Seed: *seed, Repeat: *repeat, MaxSteps: *maxSteps, Hurt: *hurt, Death: *death, Tier: *tier, Hide: *hide}
 	if err := websocket.RunGym(cfg, os.Stdin, os.Stdout); err != nil {
 		log.Fatal(err)
 	}

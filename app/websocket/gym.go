@@ -25,15 +25,43 @@ import (
 // life: when it dies (or lives maxSteps steps) its done is 1, and the observation in that row is already the next
 // agent's, born in its place at a tier drawn evenly from 1 to botTopTier+1, in its home biome.
 //
-// Rewards: xp gained (what eating gives), a bonus for each tier it evolves up, a sting for health lost, and a
-// penalty for dying, each as GymConfig says (cmd/gym's flags; the defaults are below).
+// Rewards: xp gained (what eating gives), a bonus for each tier it evolves up, a little for each step it spends out
+// of reach of a predator that is near (hidden, up a crag, in lava or under water: see refuged), a sting for health
+// lost, and a penalty for dying, each as GymConfig says (cmd/gym's flags; the defaults are below).
 
 const (
 	xpReward     = 0.25 // a step's reward for each xp gained (bots gain xp at botXP of the rate)
 	hurtPenalty  = 2.0  // for losing all its health
 	deathPenalty = 25.0 // for dying: about half what a life of eating earns
 	tierReward   = 15.0 // for each tier it evolves up
+	hideReward   = 0.05 // for each step out of reach of every predator near it
+	threatRange  = 400.0
 )
+
+// refuged says whether a predator is near c (bigger, within threatRange, and on the same side of the water's surface
+// or able to see it there), and if so whether c is out of its reach: hidden under cover, on a crag it can climb and
+// the predator cannot (fliers reach anything), in lava it is fireproof against and the predator is not, or under water
+// with the predator above. With several near, it must be out of reach of all of them.
+func (a *arena) refuged(c *creature) (threatened, safe bool) {
+	safe = true
+	for _, o := range a.creatures {
+		if o == c || o.dead != nil || o.tier() <= c.tier() || math.Abs(o.x-c.x) > threatRange || math.Abs(o.y-c.y) > threatRange ||
+			math.Hypot(o.x-c.x, o.y-c.y) > threatRange {
+			continue
+		}
+		threatened = true
+		air := o.kind().Habitat == air
+		switch {
+		case c.hidden:
+		case c.diving && !o.diving:
+		case !air && climbs(c) && !climbs(o) && (inside(a.rocks, c.x, c.y) != nil || inside(a.reefs, c.x, c.y) != nil):
+		case !air && c.kind().Fireproof && !o.kind().Fireproof && inside(a.lava, c.x, c.y) != nil:
+		default:
+			safe = false
+		}
+	}
+	return threatened, threatened && safe
+}
 
 // GymConfig says how to run a gym.
 type GymConfig struct {
@@ -44,6 +72,7 @@ type GymConfig struct {
 	Hurt     float64 // the penalty for losing all its health
 	Death    float64 // the penalty for dying
 	Tier     float64 // the reward for each tier it evolves up
+	Hide     float64 // the reward for each step out of reach of every predator near it
 }
 
 type agent struct {
@@ -55,7 +84,7 @@ type agent struct {
 
 // DefaultGym is the gym as cmd/gym runs it unless told otherwise.
 func DefaultGym() GymConfig {
-	return GymConfig{Agents: 64, Seed: 1, Repeat: 2, MaxSteps: 3000, Hurt: hurtPenalty, Death: deathPenalty, Tier: tierReward}
+	return GymConfig{Agents: 64, Seed: 1, Repeat: 2, MaxSteps: 3000, Hurt: hurtPenalty, Death: deathPenalty, Tier: tierReward, Hide: hideReward}
 }
 
 // spawnAgent brings in an agent bot of a random tier, in its home biome.
@@ -133,6 +162,9 @@ func RunGym(cfg GymConfig, in io.Reader, out io.Writer) error {
 			if t := c.tier(); t > g.lastTier {
 				rw += cfg.Tier * float64(t-g.lastTier)
 			}
+			if _, safe := a.refuged(c); safe && c.dead == nil {
+				rw += cfg.Hide
+			}
 			g.lastXP, g.hp, g.lastTier = c.xp, max(0, c.hp), c.tier()
 			dones[i], xps[i], tiers[i] = 0, float32(c.xp-g.startXP), uint8(c.tier()-g.startTier)
 			if c.dead != nil || g.steps >= cfg.MaxSteps {
@@ -167,12 +199,13 @@ func LoadPolicy(data []byte) error {
 
 // EvalResult is how one kind of bot fared in an evaluation.
 type EvalResult struct {
-	Bots       int     `json:"bots"`        // lives counted
-	XPPerMin   float64 `json:"xpPerMin"`    // xp gained a minute of life
-	Lifetime   float64 `json:"lifetime"`    // seconds a life lasted, on average (lives cut short by the end count as they were)
-	EatenShare float64 `json:"eatenShare"`  // the share of lives that ended in being eaten
-	Kills      float64 `json:"killsPerMin"` // creatures eaten a minute of life
-	Tiers      float64 `json:"tiersGained"` // tiers it evolved up in a life, on average
+	Bots       int     `json:"bots"`           // lives counted
+	XPPerMin   float64 `json:"xpPerMin"`       // xp gained a minute of life
+	Lifetime   float64 `json:"lifetime"`       // seconds a life lasted, on average (lives cut short by the end count as they were)
+	EatenShare float64 `json:"eatenShare"`     // the share of lives that ended in being eaten
+	Kills      float64 `json:"killsPerMin"`    // creatures eaten a minute of life
+	Tiers      float64 `json:"tiersGained"`    // tiers it evolved up in a life, on average
+	Refuged    float64 `json:"safeWhenThreat"` // the share of the time a predator was near that it spent out of its reach
 }
 
 // Evaluate runs an arena for secs seconds with share of its bots learned, and reports how learned and rule-driven bots
@@ -192,6 +225,7 @@ func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 	lives := map[*creature]life{}
 	var sums [2]struct {
 		n, secs, xp, eaten, kills, tiers float64
+		threatened, safe                 float64 // ticks
 	}
 	end := func(c *creature, l life) {
 		k := 1
@@ -219,6 +253,17 @@ func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 			if c.dead != nil {
 				end(c, l)
 				delete(lives, c)
+				continue
+			}
+			if threatened, safe := a.refuged(c); threatened {
+				k := 1
+				if c.bot.learned {
+					k = 0
+				}
+				sums[k].threatened++
+				if safe {
+					sums[k].safe++
+				}
 			}
 		}
 	}
@@ -237,7 +282,7 @@ func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 		if s.n == 0 || s.secs == 0 {
 			return EvalResult{}
 		}
-		return EvalResult{Bots: int(s.n), XPPerMin: s.xp / s.secs * 60, Lifetime: s.secs / s.n, EatenShare: s.eaten / s.n, Kills: s.kills / s.secs * 60, Tiers: s.tiers / s.n}
+		return EvalResult{Bots: int(s.n), XPPerMin: s.xp / s.secs * 60, Lifetime: s.secs / s.n, EatenShare: s.eaten / s.n, Kills: s.kills / s.secs * 60, Tiers: s.tiers / s.n, Refuged: s.safe / max(1, s.threatened)}
 	}
 	return result(0), result(1)
 }
