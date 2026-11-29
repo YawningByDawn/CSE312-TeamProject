@@ -25,7 +25,25 @@ This page holds the measured state of Gobble Grove's frame and the arena's tick.
 | heap MB (profiled) | 8.1 | 9.7 |
 | server tick p50 ms (p95, max) | 2.35 (3.75, 4.59) | 2.48 (3.59, 4.81) |
 
-The tick by phase, run 2, p50 ms: think 1.36, move 0.42, rules 0.42, upkeep 0.31, views 0.07, input 0.00. The bots' thinking is over half the tick.
+The tick by phase, run 2, p50 ms: think 1.36, move 0.42, rules 0.42, upkeep 0.31, views 0.07, input 0.00. Those runs' tick rows are the server at e782b4d; the game VM has not run this page's server, whose tick alone is below.
+
+## The tick alone (`BenchmarkTick`, AMD Ryzen 7 5800X3D, Go 1.27.4, median of N=10)
+
+The arena as the hub starts it, seeded: 240 bots, `learnedShare` (30%) of them on the trained policy, no players.
+
+| measure | value (range) |
+|---|---|
+| ns/op | 731,000 (716,000-757,000) |
+| tick p50 ms (p95) | 0.76 (1.05) |
+| think p50 ms | 0.44 |
+| allocs/op (B/op) | 175 (33,900) |
+| one player's view, `BenchmarkView` | 22 µs, 12 allocs, 9.9 KB |
+
+By phase, p50 ms over the last 256 of 2,000 ticks: think 0.41, upkeep 0.14, rules 0.14, move 0.04, input and views 0.00 (no players).
+
+Where it goes (pprof, share of the tick, inclusive): the policy's forward pass (`logits`) 15%; `restockFood` counting all 8,300 food by biome 14%; `foodGrid.build` 12%; `observe` 11%; `riverDist` (every terrain and biome lookup) 10%; `decide` 9%; `contact`, the pass over every pair of creatures, 7%. A view walks every creature and food for what is near its player: 22 µs a connected player a tick.
+
+`TestSeededArenaStepsAsItDid` digests a seeded arena's world message and 60 s of its steps with two players (every creature, food, shot and both views each tick); a server speedup leaves it as it is.
 
 The frame by function, run 2, profiled, self ms a frame: `touches` (scene.ts) 0.41 at 1,900 calls a frame, `drawCover` 0.41, `drawTerrain` 0.20, `drawFood` and `paint` (shapes.ts) next; `drawFood` and `drawCover` issue about 500 of the frame's draw calls.
 
@@ -40,7 +58,7 @@ Every browser script runs on the game VM as `python tools/browser_job.py --build
 | Measurement | The one tool |
 |---|---|
 | Where the frame goes, by function | the profiled page, `?prof=1` (F3 on the game's page reloads into it, F3 leaves). `tools/probes.ts` builds a `?prof` copy of every src module with a probe around each named function's body; the game's own modules carry none. `src/prof` times each rAF callback as a frame segment and credits the time between probe edges to the function on top: self ms, calls, KB and canvas draw calls per function per frame, the server's messages (`Net.receive`), the work between frames, the call tree. `__gg.prof()` is the report as numbers, `__gg.profText()` the Copy report text |
-| The tick, by phase | `GET /api/tick` on the app (`app/websocket/prof.go`): p50, p95 and max of the tick and of each phase over the last 256 ticks; `BenchmarkTick` in `app/websocket` for the tick alone |
+| The tick, by phase | `GET /api/tick` on the app (`app/websocket/prof.go`): p50, p95 and max of the tick and of each phase over the last 256 ticks; `BenchmarkTick` in `app/websocket` for the tick alone, `BenchmarkView` for one player's view |
 | The frame and the tick while playing | `e2e/perf.cjs` (`OUT=<dir>`): the game's own callback, interval, allocation and GCs (`game`), `/api/tick` under the live client (`server`), the profiler's report and the VM's 1-minute load before the run in `perf.json`, the report's text in `perf.txt`; exits 1 on a console error |
 | A change priced before and after | `python tools/perf_pairs.py --pairs N --before <app/arena of the before worktree>`: alternated pairs of `e2e/perf.cjs` (this folder the after arm), each run's VM load beside it, the mean, range and N per metric and arm in `screenshots/pairs/<stamp>/summary.json` |
 | What a drawn thing looks like | `python tools/shot.py [--play] <query>`: the site on the game VM, a guest joined with `--play`. It proves a picture did or did not change, never a count |
