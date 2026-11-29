@@ -57,30 +57,35 @@ go build -o training/gym ./cmd/gym
 .venv/bin/python training/plot.py
 ./training/gym -eval -policy training/runs/policy.json -secs 600
 cp training/runs/policy.json training/runs/policy_check.json websocket/
+# a small creatures' policy: train with --maxtier 3 into another --out, then copy its policy.json and policy_check.json to websocket/policy_small.json and policy_small_check.json
 ```
 
-`-eval` runs the arena with half its bots learned and prints, for learned and rule bots alike, xp a minute, how long a life lasts, the share eaten, kills a minute, tiers gained a life, how much of a life a predator is near, and how much of that time it is out of reach. PyTorch for the CPU only is enough: `pip install torch --index-url https://download.pytorch.org/whl/cpu`.
+`-eval` runs the arena with half its bots learned (with `-policy` and `-small` to try policies not yet built in) and prints, for learned and rule bots alike, xp a minute, how long a life lasts, the share eaten, kills a minute, tiers gained a life, how much of a life a predator is near, and how much of that time it is out of reach. PyTorch for the CPU only is enough: `pip install torch --index-url https://download.pytorch.org/whl/cpu`.
 
-The built-in policy came from four runs on 4 CPU cores, about 19,000 decisions a second, each going on from the last:
+The built-in policies came from five rounds of training on 4 CPU cores, about 19,000 decisions a second, each going on from the last:
 
 1. 35 minutes (39.5 million decisions) with a light death penalty (3) and no tier bonus: the reward a life rose from about -4 to 45 and the xp a life from 1 to 194, most of it in the first 5 million decisions. The bots fed as fast as the rule-driven ones but died far more: the reward paid much more for eating than it cost to die.
-2. 30 minutes (32.8 million) with the rewards now in `gym.go`: dying costs 25, losing all its health 2, and each tier evolved up earns 15, with lives up to 300 s. Longer lives and fewer deaths for a little xp, but no more tiers, and it levelled off within a few million decisions.
+2. 30 minutes (32.8 million) with the rewards now in `gym.go`: dying costs 25, losing all its health 2, and each tier evolved up earns 15, with lives up to 300 s. Longer lives and fewer deaths for a little xp, but no more tiers.
 3. 30 minutes (33.7 million) with the refuge and diving numbers and the dive choice added.
-4. 30 minutes (36.8 million) with a reward of 0.05 for each step out of reach of every predator within 400 px (hidden, up a crag, in lava, under water: `refuged` in `gym.go`). In the gym, lives rose to about 1,660 decisions (166 s), 337 xp and 0.85 tiers gained:
+4. 30 minutes (36.8 million) with a reward of 0.05 for each step out of reach of every predator within 400 px (hidden, up a crag, in lava, under water: `refuged` in `gym.go`).
+5. 40 minutes for each of two networks, trained side by side from run 4 with the hiding reward raised to 0.2: the main one (39.5 million decisions, all tiers: `policy.json`) and the small creatures' own (39.1 million, agents born at tiers 1 to 4 whose lives end when they evolve past it: `--maxtier 3`, `policy_small.json`), which steers learned bots while they are small enough to hide and climb. In the gym the main network's lives reached about 1,750 decisions (175 s), 367 xp and 1.08 tiers gained; the small one's 1,170 decisions (they end on outgrowing tier 4), 245 xp and 1.4 tiers.
 
-![learning curve](app/training/learning_curve.png)
+![learning curve, main network](app/training/learning_curve.png)
+
+![learning curve, small creatures' network](app/training/learning_curve_small.png)
 
 Against the rule-driven bots, in two 10-minute games with half the bots learned (`-eval`, seeds 7 and 8; every bot also has its usual 90-270 s lifespan):
 
-| | xp a minute | life (s) | lives that end eaten | tiers gained a life | out of reach while a predator is near |
-|---|---|---|---|---|---|
-| learned, run 1 | 351, 355 | 78, 87 | 57%, 50% | 0.65, 0.65 | |
-| learned, run 2 | 331, 333 | 88, 92 | 49%, 43% | 0.64, 0.68 | |
-| learned, run 3 | 329, 330 | 103, 97 | 40%, 39% | 0.82, 0.77 | 6%, 6% |
-| learned, run 4 (built in) | 339, 332 | 107, 115 | 31%, 25% | 0.92, 0.95 | 6%, 6% |
-| rule-driven | 346, 342 | 132, 136 | 19%, 15% | 1.24, 1.29 | 30%, 31% |
+| | xp a minute | life (s) | lives that end eaten | tiers gained a life | a predator near | out of reach then (small creatures) |
+|---|---|---|---|---|---|---|
+| learned, run 1 | 351, 355 | 78, 87 | 57%, 50% | 0.65, 0.65 | | |
+| learned, run 2 | 331, 333 | 88, 92 | 49%, 43% | 0.64, 0.68 | | |
+| learned, run 3 | 329, 330 | 103, 97 | 40%, 39% | 0.82, 0.77 | | 6%, 6% (all) |
+| learned, run 4 | 339, 332 | 107, 115 | 31%, 25% | 0.92, 0.95 | 6%, 6% | 6%, 7% |
+| learned, run 5 (built in) | 346, 354 | 113, 112 | 25%, 23% | 0.99, 0.95 | 6%, 6% | 7%, 8% |
+| rule-driven | 351, 347 | 133, 141 | 17%, 18% | 1.26, 1.33 | 11%, 11% | 34%, 34% |
 
-Each run has made them live longer and die less; run 4 brought the share of lives that end eaten from about 40% to 25-31%, against the rule-driven bots' 15-19%, and they now gain nearly as much xp a minute. But the hiding reward did not teach them to hide: they spend no more of their threatened time out of reach than before. They have found another way: a predator is near them only about 6% of their lives, against 12% for the rule-driven bots, so they keep away from predators rather than hiding from them. Hiding may be hard to learn here because only the small (up to tier 4) fit under cover or climb crags, and agents are born at every tier up to 7.
+Each round has made them live longer and die less, and they now gain as much xp a minute as the rule-driven bots. But no reward so far has taught them to hide: even trained on small lives alone, with four times the hiding reward, small learned bots are out of reach for about 8% of the time a predator is near, against the rule-driven bots' 34%. What they learned instead is to keep away: a predator is near them about 6% of their lives, half as often as the rule-driven bots. Hiding needs a run of right choices (go to the nearest fern, get well under it, stop) before the reward comes, and with predators rarely near, trial and error seldom stumbles on it. The likely next step is to show them first: record the rule-driven bots' observations and choices, train the network to copy them (behaviour cloning), then carry on with PPO.
 
 The hub steps the arena `TICK_RATE` times a second (20 by default); the client draws a little in the past, between two states, so movement stays smooth.
 
