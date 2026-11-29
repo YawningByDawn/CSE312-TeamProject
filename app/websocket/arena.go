@@ -181,6 +181,7 @@ type eaten struct {
 type arena struct {
 	rng                 *rand.Rand
 	rate                int
+	prof                tickProf
 	clock               float64
 	nextID              int
 	creatures           []*creature
@@ -473,14 +474,17 @@ func (a *arena) step(dt float64) {
 			a.think(c, dt)
 		}
 	}
+	a.prof.lap(phThink)
 	for _, c := range a.creatures {
 		a.move(c, dt)
 	}
+	a.prof.lap(phMove)
 	a.abilities(dt)
 	a.graze()
 	a.contact()
 	a.statuses(dt)
 	a.metabolise(dt)
+	a.prof.lap(phRules)
 	a.creatures = slices.DeleteFunc(a.creatures, func(c *creature) bool { return c.dead != nil })
 	for _, c := range a.creatures { // pushes and growing can reach past the border, or onto a crag
 		a.keepOffCrags(c)
@@ -492,6 +496,7 @@ func (a *arena) step(dt float64) {
 	a.restockBots(dt)
 	a.crown(dt)
 	a.board = encodeBoard(a.creatures)
+	a.prof.lap(phUpkeep)
 }
 
 func (a *arena) move(c *creature, dt float64) {
