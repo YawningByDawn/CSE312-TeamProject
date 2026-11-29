@@ -1,4 +1,4 @@
-# The game on this branch is Gobble Grove (arena/); the old game (game/) is not built.
+# The game is Gobble Grove (arena/).
 FROM node:24.11.1 AS game
 
 WORKDIR /arena
