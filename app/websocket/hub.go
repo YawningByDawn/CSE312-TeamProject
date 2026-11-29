@@ -42,12 +42,7 @@ func RunHub() {
 	lb := newLobbies(func(to string, data []byte) { deliver(players, to, data) })
 	rate := tickRate()
 	ar := newArena(rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x67726f7665)), rate)
-	ar.learnedShare = learnedBots()
-	for _, c := range ar.creatures { // the bots it began with, too
-		if c.bot != nil && !c.bot.apex && botPolicy != nil {
-			c.bot.learned = ar.rng.Float64() < ar.learnedShare
-		}
-	}
+	ar.learn(learnedBots())
 	hubArena.Store(ar)
 	ticker := time.NewTicker(time.Second / time.Duration(rate))
 	for {

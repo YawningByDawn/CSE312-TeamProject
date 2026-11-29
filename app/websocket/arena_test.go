@@ -15,8 +15,8 @@ import (
 // The river and the Rift's lake stay.
 func newTestArena() *arena {
 	a := newArena(rand.New(rand.NewPCG(1, 2)), 20)
-	a.creatures, a.food, a.bushes, a.kelp, a.ponds = nil, nil, nil, nil, nil
-	a.islands, a.tar, a.rocks, a.reefs, a.sources, a.lava, a.ice = nil, nil, nil, nil, nil, nil, nil
+	a.creatures, a.food, a.sources = nil, nil, nil
+	a.bushes, a.kelp, a.ponds, a.islands, a.tar, a.rocks, a.reefs, a.lava, a.ice = circles{}, circles{}, circles{}, circles{}, circles{}, circles{}, circles{}, circles{}, circles{}
 	a.foodTarget, a.minBots, a.totalCreatures = map[string]int{}, 0, 0
 	a.apex, a.apexBot, a.apexTimer, a.theme = nil, nil, math.Inf(1), calm // no apex bot, and none comes
 	return a
@@ -212,9 +212,9 @@ func TestABiteThatEmptiesHPEatsTheVictim(t *testing.T) {
 
 func TestCoverHidesSmallCreaturesOnLandAndAtSea(t *testing.T) {
 	a := newTestArena()
-	a.bushes = []circle{{X: 1000, Y: 1000, R: 80}}
+	a.bushes = newCircles([]circle{{X: 1000, Y: 1000, R: 80}})
 	sea := a.coastX(3000) + 800
-	a.kelp = []circle{{X: sea, Y: 3000, R: 90}}
+	a.kelp = newCircles([]circle{{X: sea, Y: 3000, R: 90}})
 	put(t, a, "ann", "T-Rex", 1010, 1000)
 	raptor := put(t, a, "bea", "Raptor", 1000, 1000)
 	put(t, a, "cy", "Mosasaur", sea+10, 3000)
@@ -232,7 +232,7 @@ func TestCoverHidesSmallCreaturesOnLandAndAtSea(t *testing.T) {
 
 func TestDevilFrogsHideUnderWater(t *testing.T) {
 	a := newTestArena()
-	a.ponds = []circle{{X: 1000, Y: 1000, R: 200}}
+	a.ponds = newCircles([]circle{{X: 1000, Y: 1000, R: 200}})
 	frog := put(t, a, "ann", "Devil Frog", 1000, 1000)
 	put(t, a, "bea", "Raptor", 1010, 1000)
 	a.step(0.05)
@@ -598,7 +598,7 @@ func TestTheWorldMessageIsJSON(t *testing.T) {
 
 func TestCragsKeepBigCreaturesOffAndLetSmallOnesAndFliersOn(t *testing.T) {
 	a := newTestArena()
-	a.rocks = []circle{{X: 1000, Y: 1000, R: 100}, {X: 1000, Y: 1500, R: 100}, {X: 1000, Y: 2000, R: 100}}
+	a.rocks = newCircles([]circle{{X: 1000, Y: 1000, R: 100}, {X: 1000, Y: 1500, R: 100}, {X: 1000, Y: 2000, R: 100}})
 	big := put(t, a, "ann", "Sabertooth", 850, 1000)
 	small := put(t, a, "bea", "Raptor", 850, 1500)
 	flier := put(t, a, "cy", "Griffin", 850, 2000)
@@ -627,7 +627,7 @@ func TestCragsKeepBigCreaturesOffAndLetSmallOnesAndFliersOn(t *testing.T) {
 
 func TestTarBogsDownBigCreaturesMoreThanSmallOnes(t *testing.T) {
 	a := newTestArena()
-	a.tar = []circle{{X: 1500, Y: 1500, R: 400}}
+	a.tar = newCircles([]circle{{X: 1500, Y: 1500, R: 400}})
 	run := func(species string) float64 {
 		c := put(t, a, "ann", species, 1300, 1500)
 		c.dx = 1
@@ -649,7 +649,7 @@ func TestIslandsAreLandOutAtSea(t *testing.T) {
 	if a.terrain(x, 3000) != ocean {
 		t.Fatal("not at sea")
 	}
-	a.islands = []circle{{X: x, Y: 3000, R: 300}}
+	a.islands = newCircles([]circle{{X: x, Y: 3000, R: 300}})
 	if a.terrain(x, 3000) != ground || a.fits(sea, x, 3000) || !a.fits(land, x, 3000) {
 		t.Fatal("the island is not land")
 	}
@@ -754,7 +754,7 @@ func TestASmallerCreatureBitesATailAndCannotBeBittenThere(t *testing.T) {
 
 func TestLavaBurnsAllButTheFireproofAndFliers(t *testing.T) {
 	a := newTestArena()
-	a.lava = []circle{{X: 3000, Y: 1000, R: 400}}
+	a.lava = newCircles([]circle{{X: 3000, Y: 1000, R: 400}})
 	rex := put(t, a, "ann", "T-Rex", 3000, 1000)
 	sal := put(t, a, "bea", "Salamander", 3100, 1100)
 	bird := put(t, a, "cy", "Argentavis", 2900, 900)
@@ -771,7 +771,7 @@ func TestLavaBurnsAllButTheFireproofAndFliers(t *testing.T) {
 
 func TestIceSlidesAllButTundraCreatures(t *testing.T) {
 	a := newTestArena()
-	a.ice = []circle{{X: 3000, Y: 7000, R: 600}}
+	a.ice = newCircles([]circle{{X: 3000, Y: 7000, R: 600}})
 	raptor := put(t, a, "ann", "Raptor", 3000, 7000)
 	rhino := put(t, a, "bea", "Woolly Rhino", 3000, 7300)
 	for _, c := range []*creature{raptor, rhino} {
@@ -1267,7 +1267,7 @@ func TestTheRiverRunsFromTheRiftsLakeToTheSea(t *testing.T) {
 		if b := a.biomeAt(p[0], p[1]); b != oceanBiome && b != rift {
 			t.Fatalf("the river at %v is %s", p, b)
 		}
-		for _, set := range [][]circle{a.bushes, a.rocks, a.ponds, a.tar, a.lava, a.ice} {
+		for _, set := range [][]circle{a.bushes.list, a.rocks.list, a.ponds.list, a.tar.list, a.lava.list, a.ice.list} {
 			for _, k := range set {
 				if math.Hypot(k.X-p[0], k.Y-p[1]) < k.R+riverHalf && math.Hypot(k.X-a.rift.X, k.Y-a.rift.Y) > a.rift.R {
 					t.Fatalf("%v sits in the river at %v", k, p)

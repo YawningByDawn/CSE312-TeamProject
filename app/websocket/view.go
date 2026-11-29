@@ -144,7 +144,7 @@ func (a *arena) view(v viewer) []byte {
 // 4194304 diving.
 func (a *arena) flags(c *creature) int {
 	f := 0
-	lava := c.kind().Habitat != air && !c.kind().Fireproof && inside(a.lava, c.x, c.y) != nil || a.scorched(c)
+	lava := c.kind().Habitat != air && !c.kind().Fireproof && a.lava.at(c.x, c.y) != nil || a.scorched(c)
 	stun := c.st[stunned]
 	for i, on := range []bool{c.hidden, c.dash > 0, c.bot != nil, c.guard > 0, c.wet, c.fx > 0, c.charging > 0, a.clock-c.hurtAt < 0.2,
 		c.tailBit > 0, lava || c.has(burning), c.has(dazed), a.onIce(c), c.has(poisoned), c.has(bleeding), c.has(blinded),

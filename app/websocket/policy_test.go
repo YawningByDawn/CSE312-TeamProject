@@ -8,8 +8,33 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"testing"
 )
+
+func TestRankKeepsTheNearestFewInOrder(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 1))
+	for range 1000 {
+		ds := make([]float64, rng.IntN(20))
+		for i := range ds {
+			ds[i] = rng.Float64()
+		}
+		var buf [4]ranked[int]
+		top := buf[:0]
+		for i, d := range ds {
+			top = rank(top, i, d)
+		}
+		sorted := slices.Sorted(slices.Values(ds))
+		if len(top) != min(4, len(ds)) {
+			t.Fatalf("%d kept of %d", len(top), len(ds))
+		}
+		for i, r := range top {
+			if r.d != sorted[i] || ds[r.v] != r.d {
+				t.Fatalf("%v from %v", top, ds)
+			}
+		}
+	}
+}
 
 func TestTheBuiltInPolicyComputesWhatTheTrainerDid(t *testing.T) {
 	if botPolicy == nil {

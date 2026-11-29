@@ -61,53 +61,45 @@ func (a *arena) observe(c *creature) []float32 {
 	put(float64(c.tier())/10, max(0, c.hp)/c.maxHP(), c.hunger/maxHunger, flag(c.abilityCd == 0), flag(c.cooldown == 0),
 		flag(sp.Habitat == land), flag(sp.Habitat == sea), flag(sp.Habitat == amph), flag(sp.Habitat == air), flag(c.wet), away, flag(c.hidden))
 	// the nearest creatures it can see: 6 x 8
-	type seen struct {
-		c *creature
-		d float64
-	}
-	var near []seen
+	var nearBuf [nearCount]ranked[*creature]
+	near := nearBuf[:0]
 	for _, x := range a.creatures {
-		if x == c || x.dead != nil || x.hidden || x.diving && !c.diving {
+		if x == c || x.dead != nil || x.hidden || x.diving && !c.diving || math.Abs(x.x-c.x) >= senseRange {
 			continue
 		}
 		if d := math.Hypot(x.x-c.x, x.y-c.y); d < senseRange {
-			near = append(near, seen{x, d})
+			near = rank(near, x, d)
 		}
 	}
-	slices.SortFunc(near, func(p, q seen) int { return int(math.Copysign(1, p.d-q.d)) })
 	for i := range nearCount {
 		if i >= len(near) {
 			put(0, 0, 0, 0, 0, 0, 0, 0)
 			continue
 		}
-		x, d := near[i].c, near[i].d
+		x, d := near[i].v, near[i].d
 		gap := float64(x.tier() - c.tier())
 		put((x.x-c.x)/senseRange, (x.y-c.y)/senseRange, d/senseRange, max(-1, min(1, gap/4)),
 			flag(gap > 0), flag(gap < 0 && x.guard == 0), facing(x, c), max(0, x.hp)/x.maxHP())
 	}
 	// the nearest food it can eat: 4 x 3
-	type morsel struct {
-		f *foodItem
-		d float64
-	}
-	var food []morsel
+	var foodBuf [foodCount]ranked[*foodItem]
+	food := foodBuf[:0]
 	a.grid.near(c.x, c.y, foodRange, func(f *foodItem) {
 		k := foodKinds[f.kind]
 		if f.gone || k.Mythic && c.tier() < mythicTier {
 			return
 		}
 		if d := math.Hypot(f.x-c.x, f.y-c.y); d < foodRange {
-			food = append(food, morsel{f, d})
+			food = rank(food, f, d)
 		}
 	})
-	slices.SortFunc(food, func(p, q morsel) int { return int(math.Copysign(1, p.d-q.d)) })
 	plant := max(0.3, 1-0.08*float64(c.tier()))
 	for i := range foodCount {
 		if i >= len(food) {
 			put(0, 0, 0)
 			continue
 		}
-		f := food[i].f
+		f := food[i].v
 		k := foodKinds[f.kind]
 		share := plant
 		if k.Full {
@@ -124,7 +116,7 @@ func (a *arena) observe(c *creature) []float32 {
 		switch {
 		case px < 0 || py < 0 || px > worldW || py > worldH || !a.fits(sp.Habitat, px, py):
 			bad = 1
-		case !sp.Fireproof && sp.Habitat != air && inside(a.lava, px, py) != nil:
+		case !sp.Fireproof && sp.Habitat != air && a.lava.at(px, py) != nil:
 			bad = 1
 		case a.biomeAt(px, py) != sp.Home && !(a.biomeAt(px, py) == rift && c.tier() >= mythicTier):
 			bad = 0.5
@@ -132,6 +124,40 @@ func (a *arena) observe(c *creature) []float32 {
 		put(bad)
 	}
 	return o
+}
+
+// ranked is something at a distance, among the nearest few.
+type ranked[T any] struct {
+	v T
+	d float64
+}
+
+// rank puts v, at distance d, among top: the nearest cap(top) so far, nearest first; of two as near, the earlier.
+func rank[T any](top []ranked[T], v T, d float64) []ranked[T] {
+	i := len(top)
+	if i == cap(top) {
+		if d >= top[i-1].d {
+			return top
+		}
+		i--
+	} else {
+		top = top[:i+1]
+	}
+	for ; i > 0 && top[i-1].d > d; i-- {
+		top[i] = top[i-1]
+	}
+	top[i] = ranked[T]{v, d}
+	return top
+}
+
+// learn has the trained policy steer share of the bots, those there now (but the apex bot) and those to come.
+func (a *arena) learn(share float64) {
+	a.learnedShare = share
+	for _, c := range a.creatures {
+		if c.bot != nil && !c.bot.apex {
+			c.bot.learned = a.rng.Float64() < share
+		}
+	}
 }
 
 // act carries out a learned bot's choice.
@@ -185,16 +211,30 @@ func (p *policy) logits(obs []float32) []float32 {
 	x := obs
 	for li, l := range p.Layers {
 		y := make([]float32, l.Out)
-		for i := range l.Out {
-			s := l.B[i]
-			row := l.W[i*l.In : (i+1)*l.In]
+		row := func(i int) []float32 { return l.W[i*l.In:][:len(x)] } // as long as x: no bounds checks in the loops
+		i := 0
+		for ; i+4 <= l.Out; i += 4 { // four rows at a time, each summed in its own order, so no one chain waits on another
+			r0, r1, r2, r3 := row(i), row(i+1), row(i+2), row(i+3)
+			s0, s1, s2, s3 := l.B[i], l.B[i+1], l.B[i+2], l.B[i+3]
 			for j, v := range x {
-				s += row[j] * v
+				s0 += r0[j] * v
+				s1 += r1[j] * v
+				s2 += r2[j] * v
+				s3 += r3[j] * v
 			}
-			if li < len(p.Layers)-1 {
-				s = float32(math.Tanh(float64(s)))
+			y[i], y[i+1], y[i+2], y[i+3] = s0, s1, s2, s3
+		}
+		for ; i < l.Out; i++ {
+			s, r := l.B[i], row(i)
+			for j, v := range x {
+				s += r[j] * v
 			}
 			y[i] = s
+		}
+		if li < len(p.Layers)-1 {
+			for i, s := range y {
+				y[i] = float32(math.Tanh(float64(s)))
+			}
 		}
 		x = y
 	}

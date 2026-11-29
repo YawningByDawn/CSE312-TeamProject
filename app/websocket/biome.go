@@ -121,7 +121,7 @@ func (a *arena) biomeAt(x, y float64) string {
 		return rift
 	case a.inRiver(x, y):
 		return oceanBiome // the river is the sea's
-	case x > a.coastX(y) && inside(a.islands, x, y) == nil:
+	case x > a.coastX(y) && a.islands.at(x, y) == nil:
 		return oceanBiome
 	case y < along(a.edges.Volcano, x):
 		return volcano
@@ -143,7 +143,7 @@ func (a *arena) pointIn(biome string, margin float64) (float64, float64, bool) {
 		if t := a.terrain(x, y); biome != rift && ((t == ocean) != (biome == oceanBiome) || t == pond) {
 			continue // the Rift's lake grows ambrosia too
 		}
-		if inside(a.lava, x, y) != nil || inside(a.tar, x, y) != nil {
+		if a.lava.at(x, y) != nil || a.tar.at(x, y) != nil {
 			continue
 		}
 		return x, y, true
@@ -177,29 +177,32 @@ func (a *arena) makeMap() {
 	a.rift = circle{X: (mean(a.edges.Swamp) + mean(a.coast)) / 2, Y: (mean(a.edges.Volcano) + mean(a.edges.Tundra)) / 2, R: riftR}
 	a.makeRiver()
 	m, sw, vo, tu, oc, ri := a.in(meadow), a.in(swamp), a.in(volcano), a.in(tundra), a.in(oceanBiome), a.in(rift)
-	taken := func() []circle { return slices.Concat(a.ponds, a.tar, a.lava, a.ice, a.bushes, a.rocks) }
+	var ponds, lava, ice, tar, bushes, rocks []circle
+	taken := func() []circle { return slices.Concat(ponds, tar, lava, ice, bushes, rocks) }
 	// n of something for each of the first map's, now there is mapScale² as much room
 	n := func(k int) int { return int(float64(k) * mapScale * mapScale) }
-	a.ponds = slices.Concat(a.scatter(n(6), 140, 280, nil, m), a.scatter(n(10), 130, 260, nil, sw))
-	a.lava = a.scatter(n(12), 110, 230, nil, vo)
-	a.ice = a.scatter(n(12), 160, 320, nil, tu)
-	a.tar = slices.Concat(a.scatter(n(2), 110, 180, taken(), m), a.scatter(n(7), 110, 200, taken(), sw), a.scatter(n(3), 100, 160, taken(), vo))
-	a.bushes = slices.Concat(a.scatter(n(70), 55, 95, taken(), m), a.scatter(n(60), 60, 105, taken(), sw), a.scatter(n(20), 50, 80, taken(), vo), a.scatter(n(35), 55, 95, taken(), tu))
-	a.rocks = slices.Concat(a.scatter(n(18), 60, 110, taken(), m), a.scatter(n(18), 60, 110, taken(), vo), a.scatter(n(16), 60, 110, taken(), tu), a.scatter(n(6), 60, 100, taken(), sw),
+	ponds = slices.Concat(a.scatter(n(6), 140, 280, nil, m), a.scatter(n(10), 130, 260, nil, sw))
+	lava = a.scatter(n(12), 110, 230, nil, vo)
+	ice = a.scatter(n(12), 160, 320, nil, tu)
+	tar = slices.Concat(a.scatter(n(2), 110, 180, taken(), m), a.scatter(n(7), 110, 200, taken(), sw), a.scatter(n(3), 100, 160, taken(), vo))
+	bushes = slices.Concat(a.scatter(n(70), 55, 95, taken(), m), a.scatter(n(60), 60, 105, taken(), sw), a.scatter(n(20), 50, 80, taken(), vo), a.scatter(n(35), 55, 95, taken(), tu))
+	rocks = slices.Concat(a.scatter(n(18), 60, 110, taken(), m), a.scatter(n(18), 60, 110, taken(), vo), a.scatter(n(16), 60, 110, taken(), tu), a.scatter(n(6), 60, 100, taken(), sw),
 		a.scatter(10, 70, 120, taken(), ri)) // the Rift's spires
-	a.islands = a.scatter(n(5), 220, 380, nil, func(x, y, r float64) bool { return x-r-350 > a.coastX(y) })
-	for _, isl := range a.islands { // each island has a fern, a rock and (in placeSources) a ginkgo tree
+	islands := a.scatter(n(5), 220, 380, nil, func(x, y, r float64) bool { return x-r-350 > a.coastX(y) })
+	for _, isl := range islands { // each island has a fern, a rock and (in placeSources) a ginkgo tree
 		at := a.rng.Float64() * 2 * math.Pi
 		spot := func(k float64) (float64, float64) {
 			return isl.X + math.Cos(at+k*2.1)*isl.R*0.45, isl.Y + math.Sin(at+k*2.1)*isl.R*0.45
 		}
 		x, y := spot(0)
-		a.bushes = append(a.bushes, circle{X: x, Y: y, R: 55 + a.rng.Float64()*15})
+		bushes = append(bushes, circle{X: x, Y: y, R: 55 + a.rng.Float64()*15})
 		x, y = spot(1)
-		a.rocks = append(a.rocks, circle{X: x, Y: y, R: 55 + a.rng.Float64()*20})
+		rocks = append(rocks, circle{X: x, Y: y, R: 55 + a.rng.Float64()*20})
 	}
-	a.kelp = a.scatter(n(50), 60, 110, a.islands, oc)
-	a.reefs = a.scatter(n(24), 60, 100, slices.Concat(a.islands, a.kelp), oc)
+	a.ponds, a.lava, a.ice, a.tar, a.bushes, a.rocks, a.islands = newCircles(ponds), newCircles(lava), newCircles(ice), newCircles(tar), newCircles(bushes), newCircles(rocks), newCircles(islands)
+	kelp := a.scatter(n(50), 60, 110, islands, oc)
+	a.kelp = newCircles(kelp)
+	a.reefs = newCircles(a.scatter(n(24), 60, 100, slices.Concat(islands, kelp), oc))
 	a.placeSources(map[string]func(x, y, r float64) bool{meadow: m, swamp: sw, volcano: vo, tundra: tu, oceanBiome: oc, rift: ri})
 }
 
@@ -213,7 +216,7 @@ func mean(v []float64) float64 {
 
 // lavaBurns hurts a creature standing in lava, unless it flies or is fireproof; it reports whether it did.
 func (a *arena) lavaBurns(c *creature, dt float64) bool {
-	if c.kind().Habitat == air || c.kind().Fireproof || inside(a.lava, c.x, c.y) == nil {
+	if c.kind().Habitat == air || c.kind().Fireproof || a.lava.at(c.x, c.y) == nil {
 		return false
 	}
 	c.hp -= lavaBurn * c.maxHP() * dt
@@ -223,5 +226,5 @@ func (a *arena) lavaBurns(c *creature, dt float64) bool {
 
 // onIce says whether a creature slides: on ice, unless it flies or the tundra is its home.
 func (a *arena) onIce(c *creature) bool {
-	return c.kind().Habitat != air && c.kind().Home != tundra && (inside(a.ice, c.x, c.y) != nil || a.theme == blizzard && a.inRift(c))
+	return c.kind().Habitat != air && c.kind().Home != tundra && (a.ice.at(c.x, c.y) != nil || a.theme == blizzard && a.inRift(c))
 }
