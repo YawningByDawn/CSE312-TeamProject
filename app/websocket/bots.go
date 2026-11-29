@@ -104,7 +104,7 @@ func (a *arena) think(c *creature, dt float64) {
 			if b.goalX != 0 || b.goalY != 0 { // cover to hide in
 				tx, ty = b.goalX-c.x, b.goalY-c.y
 			}
-			perched := climbs(c) && !climbs(t) && (inside(a.rocks, c.x, c.y) != nil || inside(a.reefs, c.x, c.y) != nil)
+			perched := climbs(c) && !climbs(t) && (a.rocks.at(c.x, c.y) != nil || a.reefs.at(c.x, c.y) != nil)
 			if c.hidden || perched {
 				tx, ty = 0, 0
 			} else if d < 140 && c.abilityCd == 0 && a.rng.Float64() < b.bold*dt*4 {
@@ -174,13 +174,13 @@ func (a *arena) avoidLava(c *creature) {
 		return
 	}
 	ahead := sp.R + 70
-	if inside(a.lava, c.x+c.dx*ahead, c.y+c.dy*ahead) == nil {
+	if a.lava.at(c.x+c.dx*ahead, c.y+c.dy*ahead) == nil {
 		return
 	}
 	for _, turn := range []float64{math.Pi / 2, -math.Pi / 2, math.Pi} {
 		cos, sin := math.Cos(turn), math.Sin(turn)
 		dx, dy := c.dx*cos-c.dy*sin, c.dx*sin+c.dy*cos
-		if inside(a.lava, c.x+dx*ahead, c.y+dy*ahead) == nil {
+		if a.lava.at(c.x+dx*ahead, c.y+dy*ahead) == nil {
 			c.dx, c.dy = dx, dy
 			return
 		}
@@ -265,12 +265,12 @@ func (a *arena) decide(c *creature) {
 			best := 300.0
 			tx, ty := threat.x-c.x, threat.y-c.y
 			tl := max(1, math.Hypot(tx, ty))
-			refuges := [][]circle{a.rocks, a.reefs} // somewhere the threat cannot follow
+			refuges := [][]circle{a.rocks.list, a.reefs.list} // somewhere the threat cannot follow
 			if sp.Hides {
-				refuges = append(refuges, a.bushes, a.kelp)
+				refuges = append(refuges, a.bushes.list, a.kelp.list)
 			}
 			if sp.Fireproof && !threat.kind().Fireproof && threat.kind().Habitat != air {
-				refuges = append(refuges, a.lava)
+				refuges = append(refuges, a.lava.list)
 			}
 			for _, set := range refuges {
 				for _, bu := range set {

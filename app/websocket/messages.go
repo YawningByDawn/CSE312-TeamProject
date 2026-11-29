@@ -188,9 +188,9 @@ func encodeLobbies(list []*lobby, refused string) []byte {
 func encodeWorld(a *arena) []byte {
 	data, _ := json.Marshal(worldMessage{
 		Type: "world", W: worldW, H: worldH, Tick: a.rate, Boost: boostCooldown, Coast: a.coast, CoastStep: coastStep,
-		AwayGrace: awayGrace, Rift: a.rift, Mythic: mythicTier, DiveCd: diveCooldown, Lake: a.lake, River: a.river, Bonus: statBonus, Needs: tierNeed, MaxLevel: maxLevel, Species: speciesList, Foods: foodKinds, Ponds: a.ponds, Bushes: a.bushes, Kelp: a.kelp,
-		Islands: a.islands, Tar: a.tar, Rocks: a.rocks, Reefs: a.reefs, Sources: a.sources, ClimbTier: climbTier,
-		Lava: a.lava, Ice: a.ice, Edges: a.edges,
+		AwayGrace: awayGrace, Rift: a.rift, Mythic: mythicTier, DiveCd: diveCooldown, Lake: a.lake, River: a.river, Bonus: statBonus, Needs: tierNeed, MaxLevel: maxLevel, Species: speciesList, Foods: foodKinds, Ponds: a.ponds.list, Bushes: a.bushes.list, Kelp: a.kelp.list,
+		Islands: a.islands.list, Tar: a.tar.list, Rocks: a.rocks.list, Reefs: a.reefs.list, Sources: a.sources, ClimbTier: climbTier,
+		Lava: a.lava.list, Ice: a.ice.list, Edges: a.edges,
 	})
 	return data
 }

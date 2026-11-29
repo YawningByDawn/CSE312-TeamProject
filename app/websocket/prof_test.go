@@ -41,13 +41,14 @@ func liveArena() *arena {
 	return a
 }
 
-// TestSeededArenaStepsAsItDid steps the live arena with two players for 60 s and digests every creature, food, shot
-// and both players' views each tick. A speedup leaves the digest as it is; a change to the rules changes it, and
+// TestSeededArenaStepsAsItDid digests the live arena's world message, then steps it with two players for 60 s and
+// digests every creature, food, shot and both players' views each tick. A speedup leaves the digest as it is; a change to the rules changes it, and
 // then the new digest is written here with the change.
 func TestSeededArenaStepsAsItDid(t *testing.T) {
-	const want = uint64(0x49bd35c859748299)
+	const want = uint64(0x23e3581fde56362f)
 	a := liveArena()
 	h := fnv.New64a()
+	h.Write(a.world)
 	var buf []byte
 	num := func(vs ...float64) {
 		for _, v := range vs {

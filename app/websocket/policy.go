@@ -124,7 +124,7 @@ func (a *arena) observe(c *creature) []float32 {
 		switch {
 		case px < 0 || py < 0 || px > worldW || py > worldH || !a.fits(sp.Habitat, px, py):
 			bad = 1
-		case !sp.Fireproof && sp.Habitat != air && inside(a.lava, px, py) != nil:
+		case !sp.Fireproof && sp.Habitat != air && a.lava.at(px, py) != nil:
 			bad = 1
 		case a.biomeAt(px, py) != sp.Home && !(a.biomeAt(px, py) == rift && c.tier() >= mythicTier):
 			bad = 0.5

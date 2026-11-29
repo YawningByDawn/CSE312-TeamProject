@@ -189,9 +189,9 @@ type arena struct {
 	grid                foodGrid // the food by where it lies, rebuilt each step (grid.go)
 	shots               []*shot
 	coast               []float64 // the coastline: the sea starts at coast[i] px from the west, at y = i*coastStep
-	ponds, bushes, kelp []circle
-	islands, tar        []circle
-	lava, ice           []circle
+	ponds, bushes, kelp circles
+	islands, tar        circles
+	lava, ice           circles
 	edges               edges
 	rift                circle // the Titan's Rift
 	lake                circle // the lake in the middle of the Rift (river.go)
@@ -201,7 +201,7 @@ type arena struct {
 	apexTimer           float64   // seconds until another apex bot comes
 	theme               string    // the Rift's, after its apex
 	apexJSON            []byte    // the apex and theme, for the state messages
-	rocks, reefs        []circle  // crags: land and sea
+	rocks, reefs        circles   // crags: land and sea
 	sources             []*source
 	starTimer           float64
 	eaten               []eaten
@@ -265,36 +265,25 @@ func (a *arena) coastX(y float64) float64 {
 }
 
 func (a *arena) terrain(x, y float64) int {
-	if x > a.coastX(y) && inside(a.islands, x, y) == nil || a.inLake(x, y) || a.inRiver(x, y) {
+	if x > a.coastX(y) && a.islands.at(x, y) == nil || a.inLake(x, y) || a.inRiver(x, y) {
 		return ocean
 	}
 	if a.theme == flood && math.Hypot(x-a.rift.X, y-a.rift.Y) < a.rift.R {
 		return ocean // a sea apex floods the Rift
 	}
-	for _, p := range a.ponds {
-		if math.Abs(x-p.X) < p.R && math.Hypot(x-p.X, y-p.Y) < p.R {
-			return pond
-		}
+	if a.ponds.at(x, y) != nil {
+		return pond
 	}
 	return ground
 }
 
 // covered says whether a creature of radius r at x, y is hidden by a bush or kelp: its middle well inside one.
 func (a *arena) covered(x, y, r float64) bool {
-	for _, set := range [][]circle{a.bushes, a.kelp} {
-		for _, b := range set {
-			if math.Abs(x-b.X) < b.R && math.Hypot(x-b.X, y-b.Y)+r*0.6 < b.R {
+	for _, set := range []*circles{&a.bushes, &a.kelp} {
+		for _, i := range set.cell(x, y) {
+			if b := set.list[i]; math.Abs(x-b.X) < b.R && math.Hypot(x-b.X, y-b.Y)+r*0.6 < b.R {
 				return true
 			}
-		}
-	}
-	return false
-}
-
-func inBush(bushes []circle, x, y float64) bool {
-	for _, b := range bushes {
-		if math.Abs(x-b.X) < b.R && math.Hypot(x-b.X, y-b.Y) < b.R {
-			return true
 		}
 	}
 	return false
@@ -526,7 +515,7 @@ func (a *arena) move(c *creature, dt float64) {
 		speed *= adrenalineMul
 	}
 	speed *= c.slowedBy()
-	if t == ground && sp.Habitat == land && !sp.Hides && inBush(a.bushes, c.x, c.y) {
+	if t == ground && sp.Habitat == land && !sp.Hides && a.bushes.at(c.x, c.y) != nil {
 		speed *= 0.75 // the big ones push through
 	}
 	tx, ty := dx*speed, dy*speed

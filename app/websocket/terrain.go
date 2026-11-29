@@ -64,26 +64,16 @@ func climbs(c *creature) bool {
 	return c.tier() <= climbTier || c.kind().Habitat == air
 }
 
-func inside(set []circle, x, y float64) *circle {
-	for i := range set {
-		if c := &set[i]; math.Abs(x-c.X) < c.R && math.Hypot(x-c.X, y-c.Y) < c.R {
-			return c
-		}
-	}
-	return nil
-}
-
-// keepOffCrags pushes a creature that cannot climb back to the edge of any crag it got onto.
+// keepOffCrags pushes a creature that cannot climb back to the edge of any crag it got onto, crag by crag in each
+// set's order: after a push, the next is the first later crag that holds where it now is.
 func (a *arena) keepOffCrags(c *creature) {
 	if climbs(c) {
 		return
 	}
-	for _, set := range [][]circle{a.rocks, a.reefs} {
-		for _, k := range set {
+	for _, set := range []*circles{&a.rocks, &a.reefs} {
+		for i := set.next(c.x, c.y, -1); i >= 0; i = set.next(c.x, c.y, i) {
+			k := set.list[i]
 			d := math.Hypot(c.x-k.X, c.y-k.Y)
-			if d >= k.R {
-				continue
-			}
 			nx, ny := 1.0, 0.0
 			if d > 0.001 {
 				nx, ny = (c.x-k.X)/d, (c.y-k.Y)/d
@@ -101,7 +91,7 @@ func (a *arena) tarPaceOf(c *creature) float64 {
 	if c.kind().Habitat == air {
 		return 1
 	}
-	if inside(a.tar, c.x, c.y) == nil {
+	if a.tar.at(c.x, c.y) == nil {
 		if a.theme == bog && c.kind().Home != swamp && a.inRift(c) {
 			return bogPace // a Mirewood apex makes the Rift a bog
 		}
@@ -119,10 +109,10 @@ func (a *arena) tarPaceOf(c *creature) float64 {
 func (a *arena) placeSources(in map[string]func(x, y, r float64) bool) {
 	clearOf := func(ok func(x, y, r float64) bool) func(x, y, r float64) bool {
 		return func(x, y, r float64) bool {
-			return ok(x, y, r) && inside(a.ponds, x, y) == nil && inside(a.tar, x, y) == nil && inside(a.lava, x, y) == nil && inside(a.ice, x, y) == nil
+			return ok(x, y, r) && a.ponds.at(x, y) == nil && a.tar.at(x, y) == nil && a.lava.at(x, y) == nil && a.ice.at(x, y) == nil
 		}
 	}
-	taken := slices.Concat(a.ponds, a.tar, a.lava, a.bushes, a.rocks)
+	taken := slices.Concat(a.ponds.list, a.tar.list, a.lava.list, a.bushes.list, a.rocks.list)
 	for _, spec := range []struct {
 		kind, biome string
 		n           int
@@ -137,16 +127,16 @@ func (a *arena) placeSources(in map[string]func(x, y, r float64) bool) {
 	} {
 		ok := clearOf(in[spec.biome])
 		if spec.kind == "hole" { // fishing holes are cut in the ice
-			ok = func(x, y, r float64) bool { return in[tundra](x, y, r) && inside(a.ice, x, y) != nil }
+			ok = func(x, y, r float64) bool { return in[tundra](x, y, r) && a.ice.at(x, y) != nil }
 		}
 		for _, c := range a.scatter(spec.n, spec.minR, spec.maxR, taken, ok) {
 			a.sources = append(a.sources, &source{Kind: spec.kind, X: c.X, Y: c.Y, R: c.R})
 			taken = append(taken, c)
 		}
 	}
-	for _, isl := range a.islands { // opposite the island's fern and rock
+	for _, isl := range a.islands.list { // opposite the island's fern and rock
 		var fern circle
-		for _, b := range a.bushes {
+		for _, b := range a.bushes.list {
 			if math.Hypot(b.X-isl.X, b.Y-isl.Y) < isl.R {
 				fern = b
 			}
@@ -154,7 +144,7 @@ func (a *arena) placeSources(in map[string]func(x, y, r float64) bool) {
 		at := math.Atan2(fern.Y-isl.Y, fern.X-isl.X) + 2*2.1
 		a.sources = append(a.sources, &source{Kind: "tree", X: isl.X + math.Cos(at)*isl.R*0.45, Y: isl.Y + math.Sin(at)*isl.R*0.45, R: 50})
 	}
-	for _, p := range a.ponds {
+	for _, p := range a.ponds.list {
 		a.sources = append(a.sources, &source{Kind: "lilies", X: p.X, Y: p.Y, R: p.R})
 	}
 }
@@ -193,7 +183,7 @@ func (a *arena) growSources(dt float64) {
 		}
 		for tries := 0; ripe < starfruits && tries < 20; tries++ {
 			x, y := 100+a.rng.Float64()*(worldW-200), 100+a.rng.Float64()*(worldH-200)
-			if a.terrain(x, y) == ground && inside(a.tar, x, y) == nil && inside(a.lava, x, y) == nil {
+			if a.terrain(x, y) == ground && a.tar.at(x, y) == nil && a.lava.at(x, y) == nil {
 				a.food = append(a.food, &foodItem{id: a.id(), kind: star, x: x, y: y})
 				break
 			}
