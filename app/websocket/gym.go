@@ -206,6 +206,7 @@ type EvalResult struct {
 	Kills      float64 `json:"killsPerMin"`    // creatures eaten a minute of life
 	Tiers      float64 `json:"tiersGained"`    // tiers it evolved up in a life, on average
 	Refuged    float64 `json:"safeWhenThreat"` // the share of the time a predator was near that it spent out of its reach
+	Threatened float64 `json:"threatShare"`    // the share of its life a predator was near
 }
 
 // Evaluate runs an arena for secs seconds with share of its bots learned, and reports how learned and rule-driven bots
@@ -282,7 +283,8 @@ func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 		if s.n == 0 || s.secs == 0 {
 			return EvalResult{}
 		}
-		return EvalResult{Bots: int(s.n), XPPerMin: s.xp / s.secs * 60, Lifetime: s.secs / s.n, EatenShare: s.eaten / s.n, Kills: s.kills / s.secs * 60, Tiers: s.tiers / s.n, Refuged: s.safe / max(1, s.threatened)}
+		return EvalResult{Bots: int(s.n), XPPerMin: s.xp / s.secs * 60, Lifetime: s.secs / s.n, EatenShare: s.eaten / s.n, Kills: s.kills / s.secs * 60, Tiers: s.tiers / s.n, Refuged: s.safe / max(1, s.threatened),
+			Threatened: s.threatened * 0.05 / s.secs}
 	}
 	return result(0), result(1)
 }
