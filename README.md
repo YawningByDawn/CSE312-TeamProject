@@ -1,6 +1,6 @@
 # CSE312-TeamProject
 
-Deployed at: https://your-domain.com
+Deployed at: https://hungrygod.com
 
 ## Run locally
 
