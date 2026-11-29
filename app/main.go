@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"os"
 
 	"github.com/YawningByDawn/CSE312-TeamProject/app/router"
 	"github.com/YawningByDawn/CSE312-TeamProject/app/token"
@@ -19,5 +20,5 @@ func main() {
 	router.Setup(app)
 	websocket.Setup(app)
 	router.Game(app)
-	log.Fatal(app.Listen(":8080"))
+	log.Fatal(app.Listen(":" + os.Getenv("PORT")))
 }
