@@ -27,20 +27,6 @@ Open http://localhost:8080. No `.env` is needed; `compose.yaml` has defaults (`.
 
 The socket at `/ws` accepts only a valid login. Its JSON messages are defined in `app/websocket/messages.go`.
 
-## Develop
-
-Client with hot reload, with the stack running for login and the socket:
-
-```
-cd app/arena && npm ci && npm run dev
-```
-
-Open http://127.0.0.1:5173; `/ws`, `/api` and the auth routes forward to http://localhost:8080.
-
-Server tests: `cd app && go mod tidy && go test ./...` (`go.sum` is not committed).
-
-Profiling (`?prof=1` or F3, `GET /api/tick`) and the perf run: `app/arena/docs/perf.md`.
-
 ## Learned bots
 
 `BOT_LEARNED` (0 to 1, default 0.3) is the share of bots steered by a small network trained with PPO in a headless
