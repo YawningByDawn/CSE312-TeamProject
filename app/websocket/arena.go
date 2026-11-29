@@ -68,9 +68,13 @@ const (
 	boostCost      = 4.0  // hunger
 	boostSpeed     = 2.1  // times the species' speed
 	maxLevel       = 5    // the most a stat can be raised
-	levelBonus     = 0.2  // damage a level adds, as a share
-	hpBonus        = 0.15 // health a level adds, as a share
+	biteBonus      = 0.15 // bite damage a level adds, as a share
+	abilityBonus   = 0.12 // skill damage a level adds, as a share
+	hpBonus        = 0.2  // max health a level adds, as a share
+	regenBonus     = 0.3  // how fast health grows back: what a level adds, as a share
+	regenSooner    = 0.3  // and how much sooner after a hurt it starts, seconds a level
 	speedBonus     = 0.05 // speed a level adds, as a share
+	regenRate      = 0.04 // the share of its max health a creature heals a second, before levels
 	preyBiteCd     = 0.75 // seconds between a creature's bites on smaller ones it touches
 	maxHitShare    = 0.5  // the most of a creature's health one hit can take
 	sameTierBite   = 1.2  // a boosting bite on a creature of one's own tier, times the bite
@@ -105,42 +109,42 @@ type circle struct {
 }
 
 type creature struct {
-	id                    int
-	name                  string
-	nameJSON              []byte // name as a JSON string, html-escaped like every name the app sends
-	bot                   *brain // nil for a player's creature
-	sp                    int    // its species: an index in speciesList
-	x, y, vx, vy, angle   float64
-	dx, dy                float64 // where it is steering; |d| <= 1 is the share of full speed
-	xp                    float64 // all it has gained: its score
-	progress              float64 // xp gained toward its next evolution
-	hp, hunger            float64
-	cooldown, dash, guard float64         // seconds
-	abilityCd             float64         // seconds until its ability is ready
-	biteCd                float64         // seconds until it bites a smaller creature again
-	flee                  float64         // seconds of speed left from being bitten
-	tailBit               float64         // seconds its tail shows as bitten
-	hurtAt                float64         // arena clock when it was last hurt
-	charging              float64         // seconds left of an ability charge
-	fx                    float64         // seconds its ability shows
-	bit                   bool            // this boost already bit someone
-	chargeHits            []int           // the creatures this charge has hit
-	st                    [nStatus]status // its status effects (status.go)
-	stopSafe              float64         // seconds it cannot be frozen or stunned again
-	away                  float64         // seconds it has been out of its home biome
-	grace                 float64         // seconds it may be away before it wastes away: longer just after evolving
-	diving                bool            // under the water (dive.go)
-	oxygen                float64         // its breath, for diving
-	diveCd                float64         // seconds before it can dive again
-	offer                 bool            // it may evolve, and has not chosen
-	stayed                bool            // it has stayed for a stat point at this tier: once is all a tier gives
-	points                int             // stat points to spend
-	biteLv, abilityLv     int
-	hpLv, speedLv         int
-	hidden, wet           bool
-	kills                 int
-	born                  float64 // arena clock
-	dead                  *death  // set the tick it dies
+	id                     int
+	name                   string
+	nameJSON               []byte // name as a JSON string, html-escaped like every name the app sends
+	bot                    *brain // nil for a player's creature
+	sp                     int    // its species: an index in speciesList
+	x, y, vx, vy, angle    float64
+	dx, dy                 float64 // where it is steering; |d| <= 1 is the share of full speed
+	xp                     float64 // all it has gained: its score
+	progress               float64 // xp gained toward its next evolution
+	hp, hunger             float64
+	cooldown, dash, guard  float64         // seconds
+	abilityCd              float64         // seconds until its ability is ready
+	biteCd                 float64         // seconds until it bites a smaller creature again
+	flee                   float64         // seconds of speed left from being bitten
+	tailBit                float64         // seconds its tail shows as bitten
+	hurtAt                 float64         // arena clock when it was last hurt
+	charging               float64         // seconds left of an ability charge
+	fx                     float64         // seconds its ability shows
+	bit                    bool            // this boost already bit someone
+	chargeHits             []int           // the creatures this charge has hit
+	st                     [nStatus]status // its status effects (status.go)
+	stopSafe               float64         // seconds it cannot be frozen or stunned again
+	away                   float64         // seconds it has been out of its home biome
+	grace                  float64         // seconds it may be away before it wastes away: longer just after evolving
+	diving                 bool            // under the water (dive.go)
+	oxygen                 float64         // its breath, for diving
+	diveCd                 float64         // seconds before it can dive again
+	offer                  bool            // it may evolve, and has not chosen
+	stayed                 bool            // it has stayed for a stat point at this tier: once is all a tier gives
+	points                 int             // stat points to spend
+	biteLv, abilityLv      int
+	hpLv, speedLv, regenLv int
+	hidden, wet            bool
+	kills                  int
+	born                   float64 // arena clock
+	dead                   *death  // set the tick it dies
 }
 
 func (c *creature) kind() *species { return &speciesList[c.sp] }
@@ -438,14 +442,18 @@ func (a *arena) evolve(c *creature, to int) {
 }
 
 // stats are what a stat point can raise.
-var stats = []string{"bite", "ability", "health", "speed"}
+var stats = []string{"bite", "ability", "health", "regen", "speed"}
 
-// upgrade spends a stat point on "bite", "ability", "health" or "speed". Raising health heals by what it adds.
+// statBonus is what a level of each stat adds, for the views.
+var statBonus = map[string]float64{"bite": biteBonus, "ability": abilityBonus, "health": hpBonus, "regen": regenBonus, "speed": speedBonus}
+
+// upgrade spends a stat point on "bite", "ability", "health" (max health), "regen" (health growing back faster and
+// sooner) or "speed". Raising health heals by what it adds.
 func (a *arena) upgrade(c *creature, stat string) {
 	if c.dead != nil || c.points == 0 {
 		return
 	}
-	lv := map[string]*int{"bite": &c.biteLv, "ability": &c.abilityLv, "health": &c.hpLv, "speed": &c.speedLv}[stat]
+	lv := map[string]*int{"bite": &c.biteLv, "ability": &c.abilityLv, "health": &c.hpLv, "regen": &c.regenLv, "speed": &c.speedLv}[stat]
 	if lv == nil || *lv >= maxLevel {
 		return
 	}
@@ -578,7 +586,7 @@ func (a *arena) gain(c *creature, xp float64) {
 }
 
 func biteDamage(c *creature) float64 {
-	d := c.kind().ATK * (1 + levelBonus*float64(c.biteLv))
+	d := c.kind().ATK * (1 + biteBonus*float64(c.biteLv))
 	if c.has(feared) {
 		d *= fearBite
 	}
@@ -764,8 +772,8 @@ func (a *arena) metabolise(dt float64) {
 		case c.hunger <= 0:
 			c.hunger = 0
 			c.hp -= 0.06 * top * dt
-		case c.hunger > 30 && a.clock-c.hurtAt > healDelay && !c.hurting() && c.away == 0:
-			c.hp = min(top, c.hp+0.04*top*dt)
+		case c.hunger > 30 && a.clock-c.hurtAt > healDelay-regenSooner*float64(c.regenLv) && !c.hurting() && c.away == 0:
+			c.hp = min(top, c.hp+regenRate*(1+regenBonus*float64(c.regenLv))*top*dt)
 		}
 		if c.hp <= 0 || c.bot != nil && a.clock-c.born > c.bot.lifespan {
 			cause := "starved"

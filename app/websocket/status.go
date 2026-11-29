@@ -46,9 +46,9 @@ const (
 var statusNames = [nStatus]string{"burn", "poison", "bleed", "blind", "chill", "freeze", "stun", "fear", "daze"}
 
 const (
-	burnFor, burnRate     = 3.0, 0.22 // seconds, and the share of the hit it hurts a second
-	poisonFor, poisonRate = 5.0, 0.1
-	bleedFor, bleedRate   = 3.0, 0.18
+	burnFor, burnRate     = 3.0, 0.15 // seconds, and the share of the hit it hurts a second
+	poisonFor, poisonRate = 5.0, 0.08
+	bleedFor, bleedRate   = 3.0, 0.14
 	chillSlow             = 0.6 // a chilled creature's share of its speed
 	dazeSlow              = 0.5
 	dazeTime              = 1.0 // seconds a stomp from level 3 dazes what it hits

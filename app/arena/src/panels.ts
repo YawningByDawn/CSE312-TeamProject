@@ -4,7 +4,7 @@ import { HABITAT_COLOR, HABITAT_LABEL } from './hud';
 import type { Ability, Effect, MeAlive, Species, World } from './types';
 
 // The game's clickable panels: the evolution choice (each species the player's own leads to, or, once a tier, staying
-// as it is for a stat point) and the stat buttons that spend points on bite, skill, health or speed.
+// as it is for a stat point) and the stat buttons that spend points on bite, skill, max health, regeneration or speed.
 // Keys work too: 1, 2, 3... pick an evolution, the last number stays; Z, X, C and V raise bite, skill, health, speed.
 
 const KIND_TEXT: Record<string, string> = {
@@ -60,14 +60,15 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return e;
 }
 
-export type Stat = 'bite' | 'ability' | 'health' | 'speed';
+export type Stat = 'bite' | 'ability' | 'health' | 'regen' | 'speed';
 
-/** Each stat: its name, key, what a level adds, and its colour on the bars. */
-const STATS: [Stat, string, string, string, string][] = [
-  ['bite', 'Bite', 'KeyZ', '+20% bite damage', '#ff7a5c'],
-  ['ability', 'Skill', 'KeyX', '+20% skill damage', '#ffb84a'],
-  ['health', 'Health', 'KeyC', '+15% max health', '#6cd46a'],
-  ['speed', 'Speed', 'KeyV', '+5% speed', '#5ab8ff'],
+/** Each stat: its name, key, what a level adds (given the share the world says), and its colour on the bars. */
+const STATS: [Stat, string, string, (k: number) => string, string][] = [
+  ['bite', 'Bite', 'KeyZ', (k) => `+${Math.round(k * 100)}% bite damage`, '#ff7a5c'],
+  ['ability', 'Skill', 'KeyX', (k) => `+${Math.round(k * 100)}% skill damage`, '#ffb84a'],
+  ['health', 'Max HP', 'KeyC', (k) => `+${Math.round(k * 100)}% max health`, '#6cd46a'],
+  ['regen', 'Regen', 'KeyB', (k) => `+${Math.round(k * 100)}% healing, and it starts sooner after a hurt`, '#e06ad8'],
+  ['speed', 'Speed', 'KeyV', (k) => `+${Math.round(k * 100)}% speed`, '#5ab8ff'],
 ];
 
 export interface Actions {
@@ -103,7 +104,7 @@ export class Panels {
       if (offerKey) this.renderOffer(me!, world!);
     }
     // the stat bars show the whole time the player plays; they light up while there are points to spend
-    const statsKey = me && world ? `${me.sp}:${me.stay}:${me.points}:${me.bite}:${me.ability}:${me.health}:${me.speed}:${world.maxLevel}` : '';
+    const statsKey = me && world ? `${me.sp}:${me.stay}:${me.points}:${me.bite}:${me.ability}:${me.health}:${me.regen}:${me.speed}:${world.maxLevel}` : '';
     if (statsKey !== this.shownStats) {
       this.shownStats = statsKey;
       this.statsPanel.hidden = !statsKey;
@@ -124,7 +125,7 @@ export class Panels {
       b.type = 'button';
       if (to < 0) {
         b.classList.add('stay');
-        b.append(icon(here, 52), el('b', '', `Stay ${here.name}`), el('small', '', '+1 stat point: bite, skill, health or speed'), el('small', 'once', 'Once a tier'));
+        b.append(icon(here, 52), el('b', '', `Stay ${here.name}`), el('small', '', '+1 stat point: bite, skill, max HP, regen or speed'), el('small', 'once', 'Once a tier'));
       } else {
         const sp = world.species[to]!;
         const habitat = el('small', 'habitat', `${HABITAT_LABEL[sp.habitat] ?? ''}${sp.fireproof ? ' · fireproof' : ''} · ${BIOME_NAME[sp.home]}${sp.tier >= world.mythicTier ? ` & ${BIOME_NAME.rift}` : ''}`);
@@ -154,7 +155,7 @@ export class Panels {
       const maxed = lv >= world.maxLevel;
       const row = el('button', 'stat-row');
       row.type = 'button';
-      row.title = `${label}: ${what} a level`;
+      row.title = `${label}: ${what(world.bonus?.[stat] ?? 0)} a level`;
       row.style.setProperty('--c', color);
       row.disabled = maxed || me.points === 0;
       const bar = el('span', 'stat-bar');

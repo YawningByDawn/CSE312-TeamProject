@@ -366,12 +366,12 @@ func TestABotAtItsCapStaysOnce(t *testing.T) {
 	c.bot = &brain{lifespan: 1e9}
 	c.progress, c.offer = tierNeed[c.tier()], true
 	a.botEvolve(c)
-	if c.stayed != true || c.points != 0 || c.biteLv+c.abilityLv+c.hpLv+c.speedLv != 1 {
+	if c.stayed != true || c.points != 0 || c.biteLv+c.abilityLv+c.hpLv+c.regenLv+c.speedLv != 1 {
 		t.Fatalf("stayed %v, points %d", c.stayed, c.points)
 	}
 	c.progress, c.offer = tierNeed[c.tier()], true
 	a.botEvolve(c)
-	if c.biteLv+c.abilityLv+c.hpLv+c.speedLv != 1 || c.sp != spOf(t, "T-Rex") {
+	if c.biteLv+c.abilityLv+c.hpLv+c.regenLv+c.speedLv != 1 || c.sp != spOf(t, "T-Rex") {
 		t.Fatal("a bot stayed twice at its cap")
 	}
 }
@@ -1394,5 +1394,97 @@ func TestTheApexBotKeepsToTheRift(t *testing.T) {
 	a.decide(bot)
 	if bot.bot.mode != homing || math.Hypot(bot.bot.goalX-a.rift.X, bot.bot.goalY-a.rift.Y) > a.rift.R {
 		t.Fatalf("mode %d, goal %v, %v", bot.bot.mode, bot.bot.goalX, bot.bot.goalY)
+	}
+}
+
+// volleys has a Phoenix with its skill at level 5 spit fireballs at a Phoenix at close range until it is eaten, and
+// says how many volleys that took.
+func volleys(t *testing.T, target func(a *arena) *creature) int {
+	a := newTestArena()
+	shooter := put(t, a, "ann", "Phoenix", 3000, 3000)
+	shooter.abilityLv, shooter.angle = 5, 0
+	foe := target(a)
+	for n := 1; n <= 40; n++ {
+		shooter.abilityCd = 0
+		a.useAbility(shooter)
+		for range int(shooter.kind().Ability.Cooldown / 0.05) { // until it can spit again
+			foe.x, foe.y, foe.vx, foe.vy = 3250, 3000, 0, 0
+			shooter.x, shooter.y, shooter.vx, shooter.vy, shooter.angle = 3000, 3000, 0, 0, 0
+			a.step(0.05)
+			if foe.dead != nil {
+				return n
+			}
+		}
+	}
+	return 99
+}
+
+func TestAMaxedPhoenixNeedsSeveralVolleysForAnother(t *testing.T) {
+	plain := volleys(t, func(a *arena) *creature { return put(t, a, "bea", "Phoenix", 3250, 3000) })
+	boss := volleys(t, func(a *arena) *creature {
+		c := put(t, a, "bea", "Phoenix", 3250, 3000)
+		c.biteLv, c.abilityLv, c.hpLv, c.regenLv, c.speedLv = 3, 3, 4, 3, 1 // as the apex bot
+		c.hp = c.maxHP()
+		return c
+	})
+	if plain < 4 || boss < plain+2 {
+		t.Fatalf("a level 5 Phoenix eats a plain Phoenix in %d volleys and the apex in %d", plain, boss)
+	}
+}
+
+func TestAVolleyHitsEachCreatureOnce(t *testing.T) {
+	a := newTestArena()
+	shooter := put(t, a, "ann", "Phoenix", 3000, 3000)
+	shooter.abilityLv, shooter.angle = 5, 0
+	foe := put(t, a, "bea", "Phoenix", 3220, 3000)
+	hp := foe.hp
+	a.useAbility(shooter)
+	if len(a.shots) != 5 {
+		t.Fatalf("%d shots", len(a.shots))
+	}
+	for range 10 {
+		foe.x, foe.y = 3220, 3000
+		a.step(0.05)
+	}
+	taken := hp - foe.hp
+	one := min(abilityDamage(shooter), skillHitShare*foe.maxHP())
+	if taken > one*1.2 || taken < one*0.5 {
+		t.Fatalf("a volley took %v, one shot is %v", taken, one)
+	}
+}
+
+func TestRegenHealsFasterAndSooner(t *testing.T) {
+	a := newTestArena()
+	slow := atHome(t, a, "ann", "Raptor")
+	fast := atHome(t, a, "bea", "Raptor")
+	fast.regenLv = 5
+	for _, c := range []*creature{slow, fast} {
+		c.hp = c.maxHP() / 2
+		c.hurtAt = a.clock
+	}
+	for range 40 { // two seconds: before the usual wait is over
+		a.step(0.05)
+	}
+	if slow.hp != slow.maxHP()/2 || fast.hp <= fast.maxHP()/2 {
+		t.Fatalf("after 2 s: slow %v, fast %v (of %v)", slow.hp, fast.hp, slow.maxHP())
+	}
+	h0, f0 := slow.hp, fast.hp
+	for range 40 {
+		a.step(0.05)
+	}
+	if fast.hp-f0 <= (slow.hp-h0)*1.5 {
+		t.Fatalf("regen 5 healed %v to the plain %v", fast.hp-f0, slow.hp-h0)
+	}
+}
+
+func TestEveryStatCanBeRaised(t *testing.T) {
+	a := newTestArena()
+	c := put(t, a, "ann", "Raptor", 3000, 3000)
+	c.points = len(stats)
+	for _, s := range stats {
+		a.upgrade(c, s)
+	}
+	if c.points != 0 || c.biteLv+c.abilityLv+c.hpLv+c.regenLv+c.speedLv != len(stats) {
+		t.Fatalf("points left %d", c.points)
 	}
 }

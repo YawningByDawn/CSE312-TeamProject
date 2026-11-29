@@ -103,6 +103,9 @@ func (a *arena) spawnApex() {
 	}
 	b := &brain{heading: a.rng.Float64() * 2 * math.Pi, wary: 1, bold: 0.8, lifespan: math.Inf(1), apex: true}
 	c := a.add(name, sp, cumulativeXP(topTier)+apexXP, b, rift)
+	// a boss: upgraded as a player would be by the top, and hardest to bring down
+	c.biteLv, c.abilityLv, c.hpLv, c.regenLv, c.speedLv = 3, 3, 4, 3, 1
+	c.hp = c.maxHP()
 	if c.kind().Habitat == sea { // in the lake, where it can swim whoever is apex
 		c.x, c.y = a.riftSpot(c)
 	}

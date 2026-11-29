@@ -17,7 +17,7 @@ var startMessage = []byte(`{"type":"start"}`)
 
 // inMessage is the arena's "input" (dx, dy: where to steer), "spawn", "boost", "ability", "dive" (under the water, or
 // back up), "evolve" (to: a species, or
-// -1 to stay for a stat point, once a tier) and "upgrade" (stat: "bite", "ability", "health" or "speed"); "game" (data, relayed as it came to every
+// -1 to stay for a stat point, once a tier) and "upgrade" (stat: "bite", "ability", "health", "regen" or "speed"); "game" (data, relayed as it came to every
 // other player); or a lobby's "host", "search", "join" (host), "leave" and, from a lobby's host, "start".
 type inMessage struct {
 	Type string          `json:"type"`
@@ -31,35 +31,36 @@ type inMessage struct {
 
 // worldMessage is the arena's map and rules, sent once to each connection; the "state" messages that follow refer to it.
 type worldMessage struct {
-	Type      string     `json:"type"`
-	W         float64    `json:"w"`
-	H         float64    `json:"h"`
-	Tick      int        `json:"tick"`  // state messages a second
-	Boost     float64    `json:"boost"` // seconds between boosts
-	Coast     []float64  `json:"coast"` // the sea starts coast[i] px from the west, at y = i*coastStep
-	CoastStep float64    `json:"coastStep"`
-	Needs     []float64  `json:"needs"`    // xp to gain at each tier before evolving
-	MaxLevel  int        `json:"maxLevel"` // the most a stat can be raised
-	Species   []species  `json:"species"`
-	Foods     []foodKind `json:"foods"`
-	Ponds     []circle   `json:"ponds"`
-	Bushes    []circle   `json:"bushes"`
-	Kelp      []circle   `json:"kelp"`
-	Islands   []circle   `json:"islands"`
-	Tar       []circle   `json:"tar"`
-	Rocks     []circle   `json:"rocks"`
-	Reefs     []circle   `json:"reefs"`
-	Sources   []*source  `json:"sources"`
-	Lava      []circle   `json:"lava"`
-	Ice       []circle   `json:"ice"`
-	Edges     edges      `json:"edges"`        // the biome borders
-	ClimbTier int        `json:"climbTier"`    // the biggest tier that gets onto rocks and reefs; fliers do too
-	AwayGrace float64    `json:"awayGrace"`    // seconds out of its home biome before a creature starts to waste away
-	Rift      circle     `json:"rift"`         // the Titan's Rift
-	Mythic    int        `json:"mythicTier"`   // the first mythical tier, whose home the Rift is too
-	DiveCd    float64    `json:"diveCooldown"` // seconds after coming up before a creature can dive again
-	Lake      circle     `json:"lake"`         // in the middle of the Rift
-	River     river      `json:"river"`        // from the lake to the sea
+	Type      string             `json:"type"`
+	W         float64            `json:"w"`
+	H         float64            `json:"h"`
+	Tick      int                `json:"tick"`  // state messages a second
+	Boost     float64            `json:"boost"` // seconds between boosts
+	Coast     []float64          `json:"coast"` // the sea starts coast[i] px from the west, at y = i*coastStep
+	CoastStep float64            `json:"coastStep"`
+	Needs     []float64          `json:"needs"`    // xp to gain at each tier before evolving
+	MaxLevel  int                `json:"maxLevel"` // the most a stat can be raised
+	Species   []species          `json:"species"`
+	Foods     []foodKind         `json:"foods"`
+	Ponds     []circle           `json:"ponds"`
+	Bushes    []circle           `json:"bushes"`
+	Kelp      []circle           `json:"kelp"`
+	Islands   []circle           `json:"islands"`
+	Tar       []circle           `json:"tar"`
+	Rocks     []circle           `json:"rocks"`
+	Reefs     []circle           `json:"reefs"`
+	Sources   []*source          `json:"sources"`
+	Lava      []circle           `json:"lava"`
+	Ice       []circle           `json:"ice"`
+	Edges     edges              `json:"edges"`        // the biome borders
+	ClimbTier int                `json:"climbTier"`    // the biggest tier that gets onto rocks and reefs; fliers do too
+	AwayGrace float64            `json:"awayGrace"`    // seconds out of its home biome before a creature starts to waste away
+	Rift      circle             `json:"rift"`         // the Titan's Rift
+	Mythic    int                `json:"mythicTier"`   // the first mythical tier, whose home the Rift is too
+	DiveCd    float64            `json:"diveCooldown"` // seconds after coming up before a creature can dive again
+	Lake      circle             `json:"lake"`         // in the middle of the Rift
+	Bonus     map[string]float64 `json:"bonus"`        // what a level of each stat adds, as a share
+	River     river              `json:"river"`        // from the lake to the sea
 }
 
 // boardEntry is one row of the leaderboard.
@@ -95,7 +96,8 @@ type meAlive struct {
 	Points    int                `json:"points"`
 	Bite      int                `json:"bite"`    // its bite's level
 	Ability   int                `json:"ability"` // its ability's level
-	Health    int                `json:"health"`  // its health's level
+	Health    int                `json:"health"`  // its max health's level
+	Regen     int                `json:"regen"`   // its regeneration's level
 	Speed     int                `json:"speed"`   // its speed's level
 }
 
@@ -186,7 +188,7 @@ func encodeLobbies(list []*lobby, refused string) []byte {
 func encodeWorld(a *arena) []byte {
 	data, _ := json.Marshal(worldMessage{
 		Type: "world", W: worldW, H: worldH, Tick: a.rate, Boost: boostCooldown, Coast: a.coast, CoastStep: coastStep,
-		AwayGrace: awayGrace, Rift: a.rift, Mythic: mythicTier, DiveCd: diveCooldown, Lake: a.lake, River: a.river, Needs: tierNeed, MaxLevel: maxLevel, Species: speciesList, Foods: foodKinds, Ponds: a.ponds, Bushes: a.bushes, Kelp: a.kelp,
+		AwayGrace: awayGrace, Rift: a.rift, Mythic: mythicTier, DiveCd: diveCooldown, Lake: a.lake, River: a.river, Bonus: statBonus, Needs: tierNeed, MaxLevel: maxLevel, Species: speciesList, Foods: foodKinds, Ponds: a.ponds, Bushes: a.bushes, Kelp: a.kelp,
 		Islands: a.islands, Tar: a.tar, Rocks: a.rocks, Reefs: a.reefs, Sources: a.sources, ClimbTier: climbTier,
 		Lava: a.lava, Ice: a.ice, Edges: a.edges,
 	})
@@ -214,7 +216,7 @@ func encodeMe(b []byte, v viewer) []byte {
 		me := meAlive{
 			Alive: true, ID: c.id, Sp: c.sp, XP: int(c.xp), Progress: int(c.progress), HP: int(math.Ceil(max(0, c.hp))), MaxHP: int(math.Round(c.maxHP())),
 			Hunger: int(math.Ceil(c.hunger)), Cooldown: math.Round(c.cooldown*100) / 100, AbilityCd: math.Round(c.abilityCd*100) / 100,
-			Kills: c.kills, Points: c.points, Bite: c.biteLv, Ability: c.abilityLv, Health: c.hpLv, Speed: c.speedLv,
+			Kills: c.kills, Points: c.points, Bite: c.biteLv, Ability: c.abilityLv, Health: c.hpLv, Regen: c.regenLv, Speed: c.speedLv,
 		}
 		if c.offer {
 			me.Offer = c.kind().Next

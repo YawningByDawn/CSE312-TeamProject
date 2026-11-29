@@ -11,6 +11,9 @@ import (
 // the ones bigger than its user less the bigger they are (fightBack), and a hurt that empties a creature's hp eats it,
 // wherever it is.
 //
+// A skill hit takes no more than skillHitShare of a creature's health, and a spit's shots hit any one creature once a
+// volley: the fan from level 3 spreads them over a crowd, it does not stack them on one target.
+//
 // Skills grow with their level (the "ability" stat): a stomp or pull reaches further and throws harder, and from
 // level 3 a stomp dazes what it hits; a charge runs longer and goes through more creatures; a spit flies bigger,
 // faster and further, and from level 3 it fires three shots in a fan, five at level 5. Besides the hurt, most skills
@@ -29,14 +32,28 @@ type shot struct {
 	sp, lv               int // the species that spat it and its skill level, for how it looks
 	x, y, vx, vy, r, dmg float64
 	life                 float64 // seconds before it falls
+	volley               *volley // the shots spat together
 }
+
+// volley is the shots spat at once, and the creatures they have hit: each is hit once.
+type volley struct{ hit []int }
 
 // abilityShare is an ability's damage, as a share of its user's bite: a charge hits hardest, a pull least, for it also
 // drags its targets in.
-var abilityShare = map[string]float64{charge: 1.1, stomp: 0.85, spit: 0.75, pull: 0.5}
+var abilityShare = map[string]float64{charge: 0.95, stomp: 0.75, spit: 0.6, pull: 0.45}
+
+const skillHitShare = 0.35 // the most of a creature's health one skill hit can take
 
 func abilityDamage(c *creature) float64 {
-	return c.kind().ATK * abilityShare[c.kind().Ability.Kind] * (1 + levelBonus*float64(c.abilityLv))
+	return c.kind().ATK * abilityShare[c.kind().Ability.Kind] * (1 + abilityBonus*float64(c.abilityLv))
+}
+
+// strike is a skill hitting o for dmg (before o's size is reckoned with): it hurts, capped at skillHitShare, and has
+// its effect.
+func (a *arena) strike(by, o *creature, ab ability, lv int, dmg, knock float64) {
+	dmg = min(dmg*against(by, o), skillHitShare*o.maxHP())
+	a.hurt(by, o, dmg, knock)
+	a.inflict(by, o, ab, lv, dmg)
 }
 
 // grow is how much bigger a skill is at its user's level.
@@ -75,8 +92,7 @@ func (a *arena) useAbility(c *creature) {
 		}
 		for _, o := range a.creatures {
 			if hittable(c, o) && math.Hypot(o.x-c.x, o.y-c.y) < reach(c)+o.r() {
-				a.hurt(c, o, dmg*against(c, o), knock)
-				a.inflict(c, o, ab, c.abilityLv, dmg*against(c, o))
+				a.strike(c, o, ab, c.abilityLv, dmg, knock)
 			}
 		}
 	case spit:
@@ -88,6 +104,7 @@ func (a *arena) useAbility(c *creature) {
 			n = 3
 		}
 		speed := shotSpeed * grow(c, 0.05)
+		v := &volley{}
 		for i := range n {
 			side := float64(i - n/2)
 			ang := c.angle + side*0.16
@@ -99,7 +116,7 @@ func (a *arena) useAbility(c *creature) {
 			a.shots = append(a.shots, &shot{
 				id: a.id(), by: c, sp: c.sp, lv: c.abilityLv, dmg: dmg * share, r: (7 + 1.3*t) * grow(c, 0.12),
 				life: (600 + 40*t) * grow(c, 0.1) / speed,
-				x:    c.x + cos*(c.r()+6), y: c.y + sin*(c.r()+6), vx: cos * speed, vy: sin * speed,
+				x:    c.x + cos*(c.r()+6), y: c.y + sin*(c.r()+6), vx: cos * speed, vy: sin * speed, volley: v,
 			})
 		}
 	}
@@ -118,8 +135,7 @@ func (a *arena) abilities(dt float64) {
 		for _, o := range a.creatures {
 			if hittable(c, o) && !slices.Contains(c.chargeHits, o.id) && math.Hypot(o.x-c.x, o.y-c.y) < c.r()+o.r()+4 {
 				c.chargeHits = append(c.chargeHits, o.id)
-				a.hurt(c, o, abilityDamage(c)*against(c, o), 480*grow(c, 0.1))
-				a.inflict(c, o, c.kind().Ability, c.abilityLv, abilityDamage(c)*against(c, o))
+				a.strike(c, o, c.kind().Ability, c.abilityLv, abilityDamage(c), 480*grow(c, 0.1))
 				if len(c.chargeHits) > c.abilityLv/2 {
 					break
 				}
@@ -133,12 +149,15 @@ func (a *arena) abilities(dt float64) {
 		s.life -= dt
 		hit := false
 		for _, o := range a.creatures {
-			if hittable(s.by, o) && math.Hypot(o.x-s.x, o.y-s.y) < o.r()+s.r {
+			// a shot passes by a creature its volley has hit already
+			if hittable(s.by, o) && math.Hypot(o.x-s.x, o.y-s.y) < o.r()+s.r && (s.volley == nil || !slices.Contains(s.volley.hit, o.id)) {
 				hit = true
+				if s.volley != nil {
+					s.volley.hit = append(s.volley.hit, o.id)
+				}
 				o.vx += s.vx / shotSpeed * 160
 				o.vy += s.vy / shotSpeed * 160
-				a.hurt(s.by, o, s.dmg*against(s.by, o), 0)
-				a.inflict(s.by, o, speciesList[s.sp].Ability, s.lv, s.dmg*against(s.by, o))
+				a.strike(s.by, o, speciesList[s.sp].Ability, s.lv, s.dmg, 0)
 				break
 			}
 		}

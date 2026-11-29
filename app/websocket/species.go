@@ -82,7 +82,7 @@ func ab(name, kind, style string, cooldown float64) ability {
 func kind(name string, tier int, habitat, home string, speed, hpMul, atkMul float64, ab ability, next ...string) species {
 	t := float64(tier)
 	return species{
-		Name: name, Tier: tier, HP: math.Round((100 + 20*t) * hpMul), ATK: math.Round((20 + 6*t) * atkMul),
+		Name: name, Tier: tier, HP: math.Round((100 + 25*t) * hpMul), ATK: math.Round((20 + 6*t) * atkMul),
 		R: tierR[tier], Speed: 255 - 4*t + speed, View: 800 + 85*t, Habitat: habitat, Home: home,
 		Hides: tier <= 3 && habitat != air, Ability: ab, Next: []int{}, next: next,
 	}
@@ -150,7 +150,7 @@ var speciesList = []species{
 	// tier 11
 	// tier 11: the top (Tiamat, Quetzalcoatl and Ymir, a tier above, are out for now)
 	kind("Jormungandr", 10, sea, oceanBiome, 5, 1.25, 1.1, ab("Coil Crush", pull, "venom", 5.5)),
-	kind("Phoenix", 10, air, volcano, 12, 1, 1.2, ab("Inferno", spit, "fire", 2.5)),
+	kind("Phoenix", 10, air, volcano, 12, 1, 1.2, ab("Inferno", spit, "fire", 3)),
 	kind("Frost Wyrm", 10, land, tundra, 4, 1.2, 1.15, ab("Frost Breath", spit, "frost", 3)),
 }
 

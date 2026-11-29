@@ -102,6 +102,7 @@ export interface World {
   mythicTier: number; // the first mythical tier
   diveCooldown: number; // seconds after coming up before a creature can dive again
   lake: Circle; // in the middle of the Rift
+  bonus: Record<'bite' | 'ability' | 'health' | 'regen' | 'speed', number>; // what a level of each stat adds, as a share
   river: { pts: [number, number][]; half: number }; // from the lake east to the sea: its middle, and half its width
   lava: Circle[];
   ice: Circle[];
@@ -132,7 +133,8 @@ export interface MeAlive {
   points: number;
   bite: number; // levels
   ability: number;
-  health: number;
+  health: number; // max health
+  regen: number;
   speed: number;
 }
 

@@ -267,7 +267,7 @@ export class Hud {
 
     if (me && playing) {
       const sp = world.species[me.sp]!;
-      this.card(c, world, me.sp, me.bite, me.ability, me.health, me.speed, small);
+      this.card(c, world, me.sp, me.bite, me.ability, me.health, me.regen, me.speed, small);
       const need = world.needs[sp.tier];
       const bw = Math.min(560, w - 32);
       const x = (w - bw) / 2;
@@ -418,7 +418,7 @@ export class Hud {
   }
 
   /** What the player is, top left: its picture, name, home and ability, and the levels bought with stat points. */
-  private card(c: CanvasRenderingContext2D, world: World, spIndex: number, bite: number, ability: number, health: number, speed: number, small: boolean): void {
+  private card(c: CanvasRenderingContext2D, world: World, spIndex: number, bite: number, ability: number, health: number, regen: number, speed: number, small: boolean): void {
     const sp = world.species[spIndex]!;
     const x = 12;
     const y = 12;
@@ -445,9 +445,9 @@ export class Hud {
     c.fillStyle = HABITAT_COLOR[sp.habitat] ?? '#fff';
     c.fillText(`Tier ${sp.tier + 1} · ${HABITAT_LABEL[sp.habitat] ?? ''}${sp.fireproof ? ' · fireproof' : ''}${small ? '' : ` · ${BIOME_NAME[sp.home]}${sp.tier >= world.mythicTier ? ' & Rift' : ''}`}`, tx, y + (small ? 39 : 43));
     c.fillStyle = 'rgba(255,255,255,0.9)';
-    const atk = Math.round(sp.atk * (1 + 0.2 * bite));
-    const hp = Math.round(sp.hp * (1 + 0.15 * health));
-    const levels = [['Bite', bite], ['Skill', ability], ['HP', health], ['Spd', speed]].filter(([, lv]) => lv).map(([n, lv]) => `${n}+${lv}`).join(' ');
+    const atk = Math.round(sp.atk * (1 + world.bonus.bite * bite));
+    const hp = Math.round(sp.hp * (1 + world.bonus.health * health));
+    const levels = [['Bite', bite], ['Skill', ability], ['HP', health], ['Rgn', regen], ['Spd', speed]].filter(([, lv]) => lv).map(([n, lv]) => `${n}+${lv}`).join(' ');
     c.fillText(small ? `HP ${hp} · ATK ${atk}` : `HP ${hp} · ATK ${atk} · ${levels || sp.ability.name}`, tx, y + (small ? 53 : 60));
     if (!small) {
       // what the outlines mean
