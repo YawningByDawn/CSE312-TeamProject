@@ -11,10 +11,14 @@ import (
 
 var publicKey *rsa.PublicKey
 
-// LoadPublicKey waits until the auth server has written its public key.
+// LoadPublicKey waits until the auth server has written its public key at PUBLIC_KEY.
 func LoadPublicKey() {
+	path := os.Getenv("PUBLIC_KEY")
+	if path == "" {
+		log.Fatal("PUBLIC_KEY names no file")
+	}
 	for {
-		data, err := os.ReadFile("/keys/public/public.pem")
+		data, err := os.ReadFile(path)
 		if err == nil {
 			if publicKey, err = jwt.ParseRSAPublicKeyFromPEM(data); err == nil {
 				return

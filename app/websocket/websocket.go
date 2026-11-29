@@ -17,6 +17,7 @@ const (
 
 func Setup(app *fiber.App) {
 	app.Get("/ws", checkUpgrade, fiberws.New(handleConn))
+	app.Get("/api/tick", tickStats)
 }
 
 // checkUpgrade rejects the handshake before upgrading: wrong Origin, neither a valid JWT nor a guest key, or not a

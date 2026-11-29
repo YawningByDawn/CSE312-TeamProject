@@ -28,4 +28,7 @@ COPY --from=game /arena/dist public/game
 RUN useradd --system app
 USER app
 
+# the port the app listens on, and where the auth service writes its public key (compose.yaml's jwt_public)
+ENV PORT=8080 PUBLIC_KEY=/keys/public/public.pem
+
 CMD ["./server"]

@@ -48,6 +48,7 @@ func RunHub() {
 			c.bot.learned = ar.rng.Float64() < ar.learnedShare
 		}
 	}
+	hubArena.Store(ar)
 	ticker := time.NewTicker(time.Second / time.Duration(rate))
 	for {
 		select {
@@ -116,6 +117,8 @@ func RunHub() {
 // tick steers every player's creature, steps the arena and sends each player their view of it. A player without a
 // connection is out of their lobby, and their creature stands still until they come back or the grace period ends.
 func tick(players map[string]*player, lb *lobbies, ar *arena, dt float64) {
+	ar.prof.begin()
+	defer ar.prof.end()
 	for name, p := range players {
 		if p.client == nil {
 			lb.leave(name)
@@ -139,6 +142,7 @@ func tick(players map[string]*player, lb *lobbies, ar *arena, dt float64) {
 		}
 		p.boost, p.ability = false, false
 	}
+	ar.prof.lap(phInput)
 	ar.step(dt)
 	for name, p := range players {
 		if p.cr != nil && p.cr.dead != nil {
@@ -148,6 +152,7 @@ func tick(players map[string]*player, lb *lobbies, ar *arena, dt float64) {
 			deliver(players, name, ar.view(viewer{cr: p.cr, died: p.died, camX: p.camX, camY: p.camY, follow: p.cr == nil && p.died == nil}))
 		}
 	}
+	ar.prof.lap(phViews)
 }
 
 // deliver sends data to one connected player.
