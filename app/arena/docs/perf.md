@@ -9,20 +9,25 @@ This page holds the measured state of Gobble Grove's frame and the arena's tick.
 - **cb** is the rAF callback: the game's CPU work in the frame, on the game's own page (no probe). **interval** is the time between frames. **tick** is `GET /api/tick` read at the end of the measured window, the client still live: the last 256 ticks.
 - **profiled** is the `?prof=1` page played the same way; its report covers its last 240 frames. Its ms are its probes' as much as the game's (a probe wraps every named function): it names where the frame goes; the game's own page gives what the frame costs.
 
-## The frame and the tick while playing (game VM, N=2 runs of `e2e/perf.cjs`, VM 1-minute load 0.33 before the second)
+## The frame while playing (game VM, N=5 runs of `e2e/perf.cjs` through `tools/perf_pairs.py`, VM 1-minute load 0.65-1.0 before each)
+
+| measure | mean (range) |
+|---|---|
+| cb mean ms (game's own page) | 0.63 (0.58-0.72) |
+| cb p95 ms | 0.94 (0.9-1.0) |
+| cb worst ms | 6.3 (4.4-7.3) |
+| interval median ms (p95) | 16.70 (16.72) |
+| intervals over 20 ms in ~1200 | 0 |
+| profiled cb mean ms | 0.95 (0.89-1.08) |
+| named by the profiler | 99.7% or more, unattributed under 0.004 ms |
+| canvas draw calls a frame | 201 (150-320) |
+| allocated a frame, profiled | 88 KB (84-93), 5.4 GCs (2-9) in its heap frames |
+| heap MB (profiled) | 13.4 (11.8-15.5) |
+
+## The tick while playing (game VM, N=2 runs of `e2e/perf.cjs`, VM 1-minute load 0.33 before the second)
 
 | measure | run 1 | run 2 |
 |---|---|---|
-| cb mean ms (game's own page) | 0.89 | 1.10 |
-| cb p95 ms | 1.30 | 1.50 |
-| cb worst ms | 6.6 | 6.8 |
-| interval median ms (p95) | 16.70 (16.70) | 16.70 (16.70) |
-| intervals over 20 ms in ~1200 | 0 | 1 |
-| profiled cb mean ms (p95) | 3.14 (4.20) | 2.72 (3.90) |
-| probes' own ms | 0.97 | 0.87 |
-| named by the profiler | 99.9% | 100.0% |
-| canvas draw calls a frame | 706 | 649 |
-| heap MB (profiled) | 8.1 | 9.7 |
 | server tick p50 ms (p95, max) | 2.35 (3.75, 4.59) | 2.48 (3.59, 4.81) |
 
 The tick by phase, run 2, p50 ms: think 1.36, move 0.42, rules 0.42, upkeep 0.31, views 0.07, input 0.00. Those runs' tick rows are the server at e782b4d; the game VM has not run this page's server, whose tick alone is below.
@@ -45,11 +50,21 @@ Where it goes (pprof, share of the tick, inclusive): the policy's forward pass (
 
 `TestSeededArenaStepsAsItDid` digests a seeded arena's world message and 60 s of its steps with two players (every creature, food, shot and both views each tick); a server speedup leaves it as it is.
 
-The frame by function, run 2, profiled, self ms a frame: `touches` (scene.ts) 0.41 at 1,900 calls a frame, `drawCover` 0.41, `drawTerrain` 0.20, `drawFood` and `paint` (shapes.ts) next; `drawFood` and `drawCover` issue about 500 of the frame's draw calls.
+How the frame draws (`src/scene.ts`, `src/hud.ts`):
 
-The game's own page read 0.0 KB allocated a frame and no GC in either run's 1,200 frames, while the profiled page reads 240-370 KB a frame, most of it its probes' boxing. The plain figure has not been checked against a heap profile.
+- **Culling** of the world's features (bushes, kelp, rocks, reefs, ponds, tar, lava, ice, islands, sources) is `inView`: a grid of 512-unit cells built once per list, each item in the cell of its middle, read in list order. No frame walks a whole list.
+- **Still pictures are baked.** Bushes, rocks, reefs, ice and the still part of each food source are painted once into a canvas of their own at the frame's zoom bucket (device pixels a world unit, rounded up to an eighth of an octave) and placed with one `drawImage`; `Stills` keeps only what its pass placed, so their memory follows the view. What moves is drawn live over them: a charred shrub's embers, a crystal's glow, the shine on bones, a hole's ripple, a vent's smoke.
+- **A food kind is one picture** at the bucket, turned and pulsing as it is placed; the ambrosia's glow is its own picture at its breathing alpha. Termites swarm live, in two fills.
+- **HUD panels:** the player's card and the leaderboard are canvases painted again only when what they show changes (`Panel`), placed with one draw call each.
+- Rows of one colour in a creature (a glyptodon's shell plates, stripes, gills, every row of teeth via `teeth` in `shapes.ts`) are one path and one draw.
 
-Bundle: `npm run build` writes 316 KB under `dist/assets/`, of which the game's own page loads `index`, the plain `main` (136 KB) and the CSS, about 148 KB; the probed `main`, `probe` and `prof` load only on `?prof=1`.
+The frame's costs by function, the run with the most draw calls (320, at sea), profiled self ms a frame: `place` (baked pictures) 0.11 at 56 draws, `drawFood` 0.09 (53 foods: a save, transform and restore each), `drawCover` 0.08 with 140 draws, nearly all kelp (18 swaying fronds and 6 dots a clump, live), creatures' `paint` (shapes.ts) 0.04 at 40 draws, HUD bars and dials about 30 draws. `within` (hud.ts) scans six whole terrain lists a frame for the ground hint, 18 KB a frame profiled.
+
+Baking costs `bake` about 0.04 ms a frame on average while playing, as features come into view, with single frames up to 1.1 ms (profiled) when many enter at once or the zoom crosses a bucket.
+
+The game's own page reads 0.0 KB allocated a frame and no GC in every run, as `performance.memory` moves in steps too coarse for one frame; the profiled page's 88 KB a frame is mostly its probes' boxing. The plain figure has not been checked against a heap profile.
+
+Bundle: `npm run build` writes 312 kB under `dist/assets/`, of which the game's own page loads `index`, the plain `main` (139 KB, 47 KB gzip) and the CSS, about 151 KB; the probed `main`, `probe` and `prof` load only on `?prof=1`.
 
 ## Tools
 

@@ -1,6 +1,7 @@
 import { drawAnimal } from './animals';
 import type { Frame } from './view';
 import { BIOME_NAME, nearestIn } from './geo';
+import { quality } from './shapes';
 import { crown } from './view';
 import type { Apex, Biome, Circle, MeAlive, Status, Theme, World } from './types';
 
@@ -101,6 +102,35 @@ function bar(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: nu
   c.strokeText(label, x + w / 2, y + h / 2 + 1);
   c.fillStyle = '#fff';
   c.fillText(label, x + w / 2, y + h / 2 + 1);
+}
+
+/** A part of the HUD painted into a canvas of its own while its key (and the object it reads) hold, and placed with one
+ * draw call. Its box is x, y, w, h in CSS px, on whole device pixels; the painter draws in screen space. */
+class Panel {
+  private key = '';
+  private of: unknown = null;
+  private cv = document.createElement('canvas');
+  private x = 0;
+  private y = 0;
+
+  place(c: CanvasRenderingContext2D, dpr: number, of: unknown, key: string, x: number, y: number, w: number, h: number, paint: (g: CanvasRenderingContext2D) => void): void {
+    const X = Math.floor(x * dpr);
+    const Y = Math.floor(y * dpr);
+    const W = Math.ceil((x + w) * dpr) - X;
+    const H = Math.ceil((y + h) * dpr) - Y;
+    if (key !== this.key || of !== this.of || X !== this.x || Y !== this.y || W !== this.cv.width || H !== this.cv.height) {
+      this.key = key;
+      this.of = of;
+      this.x = X;
+      this.y = Y;
+      this.cv.width = W; // clears it and its state
+      this.cv.height = H;
+      const g = this.cv.getContext('2d')!;
+      g.setTransform(dpr, 0, 0, dpr, -X, -Y);
+      paint(g);
+    }
+    c.drawImage(this.cv, X / dpr, Y / dpr, W / dpr, H / dpr);
+  }
 }
 
 /** A round dial that fills as something cools down. */
@@ -267,7 +297,7 @@ export class Hud {
 
     if (me && playing) {
       const sp = world.species[me.sp]!;
-      this.card(c, world, me.sp, me.bite, me.ability, me.health, me.regen, me.speed, small);
+      this.card(c, dpr, world, me.sp, me.bite, me.ability, me.health, me.regen, me.speed, small);
       const need = world.needs[sp.tier];
       const bw = Math.min(560, w - 32);
       const x = (w - bw) / 2;
@@ -301,7 +331,7 @@ export class Hud {
       }
     }
 
-    this.leaderboard(c, w, narrow && me && playing ? 80 : 12, f, myName, small);
+    this.leaderboard(c, dpr, w, narrow && me && playing ? 80 : 12, f, myName, small);
     if (!narrow) this.minimap(c, w, h, world, f, small, dpr);
 
     // toasts, top middle
@@ -417,8 +447,17 @@ export class Hud {
     c.restore();
   }
 
-  /** What the player is, top left: its picture, name, home and ability, and the levels bought with stat points. */
-  private card(c: CanvasRenderingContext2D, world: World, spIndex: number, bite: number, ability: number, health: number, regen: number, speed: number, small: boolean): void {
+  private cardPanel = new Panel();
+  private boardPanel = new Panel();
+
+  /** What the player is, top left: painted again only when what it shows changes. Its lines may run past its box. */
+  private card(c: CanvasRenderingContext2D, dpr: number, world: World, spIndex: number, bite: number, ability: number, health: number, regen: number, speed: number, small: boolean): void {
+    const key = `${spIndex},${bite},${ability},${health},${regen},${speed},${small},${quality.shade}`;
+    this.cardPanel.place(c, dpr, world, key, 8, 8, 420, (small ? 46 : 56) + 50, (g) => this.paintCard(g, world, spIndex, bite, ability, health, regen, speed, small));
+  }
+
+  /** The card: its picture, name, home and ability, and the levels bought with stat points. */
+  private paintCard(c: CanvasRenderingContext2D, world: World, spIndex: number, bite: number, ability: number, health: number, regen: number, speed: number, small: boolean): void {
     const sp = world.species[spIndex]!;
     const x = 12;
     const y = 12;
@@ -462,11 +501,22 @@ export class Hud {
     }
   }
 
-  private leaderboard(c: CanvasRenderingContext2D, w: number, y: number, f: Frame, myName: string | null, small: boolean): void {
-    const rows = f.board.slice(0, small ? 5 : 10);
-    if (rows.length === 0) return;
+  /** The leaderboard, top right: painted again only when a row, the apex or the player's name changes. */
+  private leaderboard(c: CanvasRenderingContext2D, dpr: number, w: number, y: number, f: Frame, myName: string | null, small: boolean): void {
+    const n = Math.min(f.board.length, small ? 5 : 10);
+    if (n === 0) return;
     const bw = small ? 150 : 200;
     const x = w - bw - 12;
+    let key = `${myName}|${f.apex?.name}|${f.apex?.sp}`;
+    for (let i = 0; i < n; i++) {
+      const r = f.board[i]!;
+      key += `|${r.name},${r.xp},${r.sp},${r.bot}`;
+    }
+    this.boardPanel.place(c, dpr, null, key, x - 4, y - 4, bw + 8, 38 + n * (small ? 17 : 20), (g) => this.paintBoard(g, x, y, bw, f, myName, small));
+  }
+
+  private paintBoard(c: CanvasRenderingContext2D, x: number, y: number, bw: number, f: Frame, myName: string | null, small: boolean): void {
+    const rows = f.board.slice(0, small ? 5 : 10);
     const lh = small ? 17 : 20;
     rounded(c, x, y, bw, 30 + rows.length * lh, 12);
     c.fillStyle = 'rgba(28,44,26,0.5)';

@@ -191,7 +191,7 @@ export class View {
     drawTerrain(c, world, v, t);
     for (const f of cur.food.values()) {
       const kind = world.foods[f.kind]!;
-      if (f.x + kind.r > v.x0 && f.x - kind.r < v.x1 && f.y + kind.r > v.y0 && f.y - kind.r < v.y1) drawFood(c, kind.name, f.x, f.y, kind.r, t, f.id);
+      if (f.x + kind.r > v.x0 && f.x - kind.r < v.x1 && f.y + kind.r > v.y0 && f.y - kind.r < v.y1) drawFood(c, kind, f.x, f.y, 1, t, f.id, v.k);
     }
 
     const visible = (d: Drawn): boolean => {
@@ -240,7 +240,7 @@ export class View {
       c.setLineDash([]);
     }
     this.shots(c, A, B, k, world, t);
-    this.effects(c, world, byId, t, dt);
+    this.effects(c, world, byId, t, dt, v.k);
     const biome = biomeAt(world, this.camX, this.camY);
 
     // the weather, then names and hp, in screen space
@@ -294,7 +294,7 @@ export class View {
   /** Sets the world transform for a camera and draws the ground; returns the world's visible rect. */
   private place(c: CanvasRenderingContext2D, w: number, h: number, dpr: number, cx: number, cy: number, scale: number, world: World | null, t: number): Rect {
     c.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * (w / 2 - cx * scale), dpr * (h / 2 - cy * scale));
-    const v = { x0: cx - w / 2 / scale, y0: cy - h / 2 / scale, x1: cx + w / 2 / scale, y1: cy + h / 2 / scale };
+    const v = { x0: cx - w / 2 / scale, y0: cy - h / 2 / scale, x1: cx + w / 2 / scale, y1: cy + h / 2 / scale, k: dpr * scale };
     drawGround(c, world, v, t);
     return v;
   }
@@ -650,7 +650,7 @@ export class View {
     }
   }
 
-  private effects(c: CanvasRenderingContext2D, world: World, byId: Map<number, Drawn>, t: number, dt: number): void {
+  private effects(c: CanvasRenderingContext2D, world: World, byId: Map<number, Drawn>, t: number, dt: number, k: number): void {
     this.fx.draw(c, t, dt, (id) => byId.get(id));
     this.ghosts = this.ghosts.filter((g) => {
       const p = (t - g.t0) / g.dur;
@@ -662,7 +662,7 @@ export class View {
       c.globalAlpha = 1 - p * 0.6;
       if (g.food) {
         const kind = world.foods[g.kind]!;
-        drawFood(c, kind.name, x, y, kind.r * (1 - p * 0.7), t, 0);
+        drawFood(c, kind, x, y, 1 - p * 0.7, t, 0, k);
       } else {
         const s = world.species[g.kind]!;
         drawAnimal(c, s.name, x, y, s.r * (1 - p * 0.75), g.a + p * 4, t, 0);

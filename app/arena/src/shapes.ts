@@ -172,12 +172,22 @@ function gloss(c: Ctx, bucket: number): CanvasGradient {
 
 // ---- paths and paint
 
-let lastEll: { x: number; y: number; rx: number; ry: number; rot: number } | null = null;
+/** The ellipse the current path is, while `on`: one record, set in place. */
+const lastEll = { on: false, x: 0, y: 0, rx: 0, ry: 0, rot: 0 };
+
+function setEll(x: number, y: number, rx: number, ry: number, rot: number): void {
+  lastEll.on = true;
+  lastEll.x = x;
+  lastEll.y = y;
+  lastEll.rx = rx;
+  lastEll.ry = ry;
+  lastEll.rot = rot;
+}
 
 export function ell(c: Ctx, x: number, y: number, rx: number, ry: number, rot = 0): void {
   c.beginPath();
   c.ellipse(x, y, rx, ry, rot, 0, TAU);
-  lastEll = { x, y, rx, ry, rot };
+  setEll(x, y, rx, ry, rot);
 }
 
 /** Fills the current path, lit, and strokes it. A big ellipse gets a gloss too. */
@@ -191,8 +201,9 @@ export function paint(c: Ctx, fill: string, stroke?: string): void {
     c.stroke();
   }
   const e = lastEll;
-  lastEll = null;
-  if (pose.shade && solid && e && e.rx * e.ry >= 0.06) {
+  const glossy = e.on;
+  e.on = false;
+  if (pose.shade && solid && glossy && e.rx * e.ry >= 0.06) {
     c.save();
     c.translate(e.x, e.y);
     c.rotate(e.rot);
@@ -213,7 +224,23 @@ export function poly(c: Ctx, pts: readonly (readonly [number, number])[]): void 
     else c.lineTo(x, y);
   }
   c.closePath();
-  lastEll = null;
+  lastEll.on = false;
+}
+
+/** A row of teeth down each side of a jaw, from x0 to before x1, each `w` wide every `step`, roots at ±root and tips
+ * at ±tip: one path, painted once. */
+export function teeth(c: Ctx, x0: number, x1: number, step: number, w: number, root: number, tip: number, fill: string): void {
+  c.beginPath();
+  for (const s of [-1, 1]) {
+    for (let x = x0; x < x1; x += step) {
+      c.moveTo(x, s * root);
+      c.lineTo(x + w / 2, s * tip);
+      c.lineTo(x + w, s * root);
+      c.closePath();
+    }
+  }
+  lastEll.on = false;
+  paint(c, fill);
 }
 
 // ---- the rig
@@ -282,7 +309,7 @@ export function tail(c: Ctx, t: number, mv: number, x0: number, len: number, w: 
   for (let i = 0; i <= n; i++) c.lineTo(mid[i]![0] + Math.sin(dir[i]!) * half(i), mid[i]![1] - Math.cos(dir[i]!) * half(i));
   for (let i = n; i >= 0; i--) c.lineTo(mid[i]![0] - Math.sin(dir[i]!) * half(i), mid[i]![1] + Math.cos(dir[i]!) * half(i));
   c.closePath();
-  lastEll = null;
+  lastEll.on = false;
   paint(c, fill, stroke);
   const [ex, ey] = mid[n]!;
   const [px, py] = mid[n - 1]!;
@@ -313,7 +340,7 @@ export function serpent(c: Ctx, t: number, mv: number, from: number, to: number,
     }
   }
   c.lineCap = 'round';
-  lastEll = null;
+  lastEll.on = false;
   const width = (i: number): number => w * (0.35 + (0.65 * (i + 1)) / n);
   const strokes: [string | CanvasGradient, number][] = [[stroke, 0.08], [pose.shade && fill.length === 7 ? lit(c, fill) : fill, 0], ['rgba(255,255,255,0.16)', -0.62]];
   for (const [color, extra] of strokes) {
@@ -445,11 +472,11 @@ export function eyes(c: Ctx, x: number, y: number, r: number, fill = '#24170e'):
     ell(c, x, s * y, r, r);
     c.fillStyle = fill;
     c.fill();
-    lastEll = null;
+    lastEll.on = false;
     ell(c, x + r * 0.35, s * y - r * 0.35, r * 0.35, r * 0.35);
     c.fillStyle = 'rgba(255,255,255,0.85)';
     c.fill();
-    lastEll = null;
+    lastEll.on = false;
   }
 }
 
@@ -462,7 +489,7 @@ export function glowEyes(c: Ctx, x: number, y: number, r: number, color: string)
     ell(c, x, s * y, r, blinking() ? r * 0.15 : r * 0.8);
     c.fillStyle = color;
     c.fill();
-    lastEll = null;
+    lastEll.on = false;
   }
   c.restore();
 }
@@ -481,7 +508,8 @@ export function shag(c: Ctx, x: number, y: number, rx: number, ry: number, bumps
   }
   c.closePath();
   // fur is round too: it takes a gloss like an ellipse would
-  lastEll = to - from >= TAU - 0.01 ? { x, y, rx, ry, rot: 0 } : null;
+  if (to - from >= TAU - 0.01) setEll(x, y, rx, ry, 0);
+  else lastEll.on = false;
 }
 
 /** Wings spread to both sides, flapping: feathered, or membranes with bones. */
@@ -506,7 +534,7 @@ export function wings(c: Ctx, t: number, x: number, span: number, fill: string, 
       [px, py] = [ex, ey];
     }
     c.closePath();
-    lastEll = null;
+    lastEll.on = false;
     paint(c, fill, stroke);
     c.beginPath();
     for (const [ex, ey] of [[tipX, tipY] as [number, number], ...edge.slice(0, -1)]) {
@@ -534,6 +562,6 @@ export function tailFin(c: Ctx, x: number, h: number, fill: string, stroke: stri
   c.quadraticCurveTo(x - 0.1, -h * 0.4, x - 0.35, -h);
   c.quadraticCurveTo(x - 0.15, 0, x - 0.35, h);
   c.quadraticCurveTo(x - 0.1, h * 0.4, x + 0.1, 0);
-  lastEll = null;
+  lastEll.on = false;
   paint(c, fill, stroke);
 }

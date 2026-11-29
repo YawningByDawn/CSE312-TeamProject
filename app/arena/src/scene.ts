@@ -1,5 +1,5 @@
 import { biomeAt, riverDist } from './geo';
-import type { Biome, Circle, Source, Theme, World } from './types';
+import type { Biome, Circle, FoodKind, Theme, World } from './types';
 
 // The world: grass, the beach, the sea and its islands, ponds and tar pits, rocks and reefs, ferns and kelp, the
 // places food grows, and food. All in world units, on a context the view has moved.
@@ -487,9 +487,115 @@ export interface Rect {
   y0: number;
   x1: number;
   y1: number;
+  k: number; // device pixels per world unit
 }
 
 const touches = (o: Circle, v: Rect, pad = 0): boolean => o.x + o.r + pad > v.x0 && o.x - o.r - pad < v.x1 && o.y + o.r + pad > v.y0 && o.y - o.r - pad < v.y1;
+
+const CELL = 512;
+interface Grid {
+  cols: number;
+  rows: number;
+  cells: number[][]; // each item's index, in the cell of its middle
+  reach: number; // the biggest item's radius
+  out: number[];
+}
+const grids = new WeakMap<readonly Circle[], Grid>();
+const ascending = (a: number, b: number): number => a - b;
+
+/** The indices of a list's items whose radius times `grow`, plus `pad`, touches the view, in list order (so overlaps
+ * draw as they always have), from a grid built once per list. The array is the list's own, reused by its next call. */
+function inView(list: readonly Circle[], v: Rect, pad: number, grow = 1): readonly number[] {
+  let g = grids.get(list);
+  if (!g) {
+    let cols = 1;
+    let rows = 1;
+    let reach = 0;
+    for (const o of list) {
+      cols = Math.max(cols, Math.floor(o.x / CELL) + 1);
+      rows = Math.max(rows, Math.floor(o.y / CELL) + 1);
+      reach = Math.max(reach, o.r);
+    }
+    const cells: number[][] = Array.from({ length: cols * rows }, () => []);
+    list.forEach((o, i) => cells[Math.max(0, Math.floor(o.y / CELL)) * cols + Math.max(0, Math.floor(o.x / CELL))]!.push(i));
+    grids.set(list, (g = { cols, rows, cells, reach, out: [] }));
+  }
+  const m = g.reach * grow + pad;
+  const cx0 = Math.max(0, Math.floor((v.x0 - m) / CELL));
+  const cx1 = Math.min(g.cols - 1, Math.floor((v.x1 + m) / CELL));
+  const cy0 = Math.max(0, Math.floor((v.y0 - m) / CELL));
+  const cy1 = Math.min(g.rows - 1, Math.floor((v.y1 + m) / CELL));
+  const out = g.out;
+  out.length = 0;
+  for (let cy = cy0; cy <= cy1; cy++) {
+    for (let cx = cx0; cx <= cx1; cx++) {
+      const cell = g.cells[cy * g.cols + cx]!;
+      for (let j = 0; j < cell.length; j++) {
+        const o = list[cell[j]!]!;
+        const e = o.r * grow + pad;
+        if (o.x + e > v.x0 && o.x - e < v.x1 && o.y + e > v.y0 && o.y - e < v.y1) out.push(cell[j]!);
+      }
+    }
+  }
+  return out.sort(ascending);
+}
+
+/** A picture painted once into its own canvas, `px` canvas pixels to a unit of the space it was painted in, whose
+ * corner is at x0, y0 there. */
+interface Baked {
+  cv: HTMLCanvasElement;
+  px: number;
+  x0: number;
+  y0: number;
+}
+
+/** The baking scale for k device pixels a unit: k rounded up to an eighth of an octave, so a zoom re-bakes a few times
+ * and a pan never. */
+const bucket = (k: number): number => 2 ** (Math.ceil(Math.log2(k) * 8) / 8);
+
+/** A blank picture over x0, y0 to x1, y1, its context set to paint there. */
+function bake(px: number, x0: number, y0: number, x1: number, y1: number): Baked {
+  const cv = document.createElement('canvas');
+  cv.width = Math.ceil((x1 - x0) * px);
+  cv.height = Math.ceil((y1 - y0) * px);
+  cv.getContext('2d')!.setTransform(px, 0, 0, px, -x0 * px, -y0 * px);
+  return { cv, px, x0, y0 };
+}
+
+/** One draw call: a baked picture where it was painted, in the context's current space. */
+const place = (c: Ctx, b: Baked): void => c.drawImage(b.cv, b.x0, b.y0, b.cv.width / b.px, b.cv.height / b.px);
+
+/** The baked pictures of the world's still features (bushes, rocks, reefs, ice), keyed by the feature and the frame's
+ * bucket. Each pass keeps only what it placed, so memory follows the view, not the world. */
+class Stills {
+  private kept = new Map<Circle, Baked>();
+  private next = new Map<Circle, Baked>();
+
+  /** Places `list[i]`'s picture, painted in world units over its circle grown by `ext`, baked on first sight or a new
+   * bucket. */
+  draw(c: Ctx, v: Rect, w: World, list: readonly Circle[], i: number, ext: number, paint: (g: Ctx, w: World, i: number) => void): void {
+    const o = list[i]!;
+    const px = bucket(v.k);
+    let b = this.kept.get(o);
+    if (b?.px !== px) {
+      const e = o.r + ext;
+      b = bake(px, o.x - e, o.y - e, o.x + e, o.y + e);
+      paint(b.cv.getContext('2d')!, w, i);
+    }
+    this.next.set(o, b);
+    place(c, b);
+  }
+
+  /** The end of a pass: what it did not place goes. */
+  done(): void {
+    const gone = this.kept;
+    this.kept = this.next;
+    this.next = gone;
+    gone.clear();
+  }
+}
+const terrainStills = new Stills();
+const coverStills = new Stills();
 
 /** The ground in view: grass, the swamp, volcano and tundra over it, the Rift, then the beach and the sea. Each is
  * painted only where it can show (land up to the coast, the sea from it), since every full-screen fill costs a frame
@@ -570,8 +676,8 @@ export function drawGround(c: Ctx, w: World | null, v: Rect, t: number): void {
     deep.addColorStop(0.25, '#3c93c0');
     deep.addColorStop(1, '#1d5f8f');
     strip(0, -Infinity, deep);
-    for (const isl of w.islands) {
-      if (!touches(isl, v, 160)) continue;
+    for (const i of inView(w.islands, v, 160)) {
+      const isl = w.islands[i]!;
       for (const [grow, fill] of [[110, 'rgba(255,255,255,0.35)'], [70, '#e8d6a2'], [40, '#d8c287'], [0, '']] as const) {
         c.beginPath();
         c.arc(isl.x, isl.y, isl.r + grow, 0, TAU);
@@ -615,8 +721,8 @@ export function drawGround(c: Ctx, w: World | null, v: Rect, t: number): void {
 }
 
 export function drawPonds(c: Ctx, w: World, v: Rect, t: number): void {
-  for (const [i, p] of w.ponds.entries()) {
-    if (!touches(p, v, 30)) continue;
+  for (const i of inView(w.ponds, v, 30)) {
+    const p = w.ponds[i]!;
     const murky = biomeOf(w, p) === 'swamp';
     c.beginPath();
     c.arc(p.x, p.y, p.r + 12, 0, TAU);
@@ -665,8 +771,8 @@ export function drawPonds(c: Ctx, w: World, v: Rect, t: number): void {
 
 /** Lava pools: a crust round a glowing, bubbling middle. */
 function drawLava(c: Ctx, w: World, v: Rect, t: number): void {
-  for (const [i, p] of w.lava.entries()) {
-    if (!touches(p, v, 40)) continue;
+  for (const i of inView(w.lava, v, 40)) {
+    const p = w.lava[i]!;
     const rnd = seeded(1500 + i);
     // the glow round it: a gradient, far cheaper than a shadow blur this big
     const halo = c.createRadialGradient(p.x, p.y, p.r * 0.9, p.x, p.y, p.r * 1.22);
@@ -716,9 +822,9 @@ function drawLava(c: Ctx, w: World, v: Rect, t: number): void {
 }
 
 /** Ice sheets: pale and glassy, with cracks. */
-function drawIce(c: Ctx, w: World, v: Rect): void {
-  for (const [i, p] of w.ice.entries()) {
-    if (!touches(p, v, 20)) continue;
+function paintIce(c: Ctx, w: World, i: number): void {
+  const p = w.ice[i]!;
+  {
     const rnd = seeded(1700 + i);
     c.beginPath();
     for (let k = 0; k <= 18; k++) {
@@ -760,6 +866,10 @@ function drawIce(c: Ctx, w: World, v: Rect): void {
   }
 }
 
+function drawIce(c: Ctx, w: World, v: Rect): void {
+  for (const i of inView(w.ice, v, 20)) terrainStills.draw(c, v, w, w.ice, i, w.ice[i]!.r * 0.1 + 8, paintIce);
+}
+
 const ROCK_LOOK: Record<string, [string, string, string, string]> = {
   // fill, edge, top, cracks
   meadow: ['#9a958a', '#5e5a52', '#b5b0a4', '#7d786e'],
@@ -774,8 +884,8 @@ const ROCK_LOOK: Record<string, [string, string, string, string]> = {
 export function drawTerrain(c: Ctx, w: World, v: Rect, t: number): void {
   drawLava(c, w, v, t);
   drawIce(c, w, v);
-  for (const [i, p] of w.tar.entries()) {
-    if (!touches(p, v, 20)) continue;
+  for (const i of inView(w.tar, v, 20)) {
+    const p = w.tar[i]!;
     const rnd = seeded(300 + i);
     c.beginPath();
     for (let k = 0; k <= 24; k++) {
@@ -804,83 +914,146 @@ export function drawTerrain(c: Ctx, w: World, v: Rect, t: number): void {
       c.stroke();
     }
   }
-  for (const [set, sea] of [[w.rocks, false], [w.reefs, true]] as const) {
-    for (const [i, k] of set.entries()) {
-      if (!touches(k, v, 20)) continue;
-      const rnd = seeded((sea ? 700 : 500) + i);
+  for (const i of inView(w.rocks, v, 20)) terrainStills.draw(c, v, w, w.rocks, i, w.rocks[i]!.r * 0.1 + 16, paintRock);
+  for (const i of inView(w.reefs, v, 20)) terrainStills.draw(c, v, w, w.reefs, i, w.reefs[i]!.r * 0.1 + 16, paintReef);
+  for (const i of inView(w.sources, v, 0, 2)) { // a source shows out to twice its radius
+    if (w.sources[i]!.kind !== 'lilies') drawSource(c, w, v, i, t);
+  }
+  terrainStills.done();
+}
+
+/** A crag on land or a reef at sea: a lumpy outline, a flat top, and cracks or coral. */
+function paintCrag(c: Ctx, w: World, i: number, sea: boolean): void {
+  const k = (sea ? w.reefs : w.rocks)[i]!;
+  const rnd = seeded((sea ? 700 : 500) + i);
+  c.beginPath();
+  c.ellipse(k.x + 10, k.y + 14, k.r * 1.02, k.r * 0.95, 0, 0, TAU);
+  c.fillStyle = sea ? 'rgba(10,40,70,0.25)' : 'rgba(20,40,20,0.25)';
+  c.fill();
+  c.beginPath();
+  for (let n = 0; n <= 16; n++) {
+    const a = (n / 16) * TAU;
+    const r = k.r * (0.9 + rnd() * 0.12);
+    c.lineTo(k.x + Math.cos(a) * r, k.y + Math.sin(a) * r);
+  }
+  c.closePath();
+  const look = ROCK_LOOK[biomeOf(w, k)] ?? ROCK_LOOK.meadow!;
+  c.fillStyle = sea ? '#e07a6a' : look[0];
+  c.fill();
+  c.strokeStyle = sea ? '#9a4038' : look[1];
+  c.lineWidth = 4;
+  c.stroke();
+  c.beginPath();
+  c.arc(k.x - k.r * 0.12, k.y - k.r * 0.12, k.r * 0.68, 0, TAU);
+  c.fillStyle = sea ? '#f0a08a' : look[2];
+  c.fill();
+  if (!sea && biomeOf(w, k) === 'tundra') { // a cap of snow
+    c.beginPath();
+    c.ellipse(k.x - k.r * 0.2, k.y - k.r * 0.25, k.r * 0.5, k.r * 0.32, -0.3, 0, TAU);
+    c.fillStyle = '#f6fafc';
+    c.fill();
+  }
+  if (!sea && biomeOf(w, k) === 'volcano') { // a glassy gleam
+    c.beginPath();
+    c.ellipse(k.x - k.r * 0.25, k.y - k.r * 0.3, k.r * 0.28, k.r * 0.08, -0.5, 0, TAU);
+    c.fillStyle = 'rgba(200,180,255,0.45)';
+    c.fill();
+  }
+  if (sea) {
+    for (let n = 0; n < 9; n++) {
+      const a = rnd() * TAU;
+      const d = rnd() * k.r * 0.7;
       c.beginPath();
-      c.ellipse(k.x + 10, k.y + 14, k.r * 1.02, k.r * 0.95, 0, 0, TAU);
-      c.fillStyle = sea ? 'rgba(10,40,70,0.25)' : 'rgba(20,40,20,0.25)';
+      c.arc(k.x + Math.cos(a) * d, k.y + Math.sin(a) * d, 5 + rnd() * 6, 0, TAU);
+      c.fillStyle = ['#f6c26a', '#c86ad0', '#fff0e0'][n % 3]!;
       c.fill();
-      // a lumpy outline, a flat top, and cracks
+    }
+  } else {
+    c.strokeStyle = look[3];
+    c.lineWidth = 2.5;
+    for (let n = 0; n < 3; n++) {
+      const a = rnd() * TAU;
       c.beginPath();
-      for (let n = 0; n <= 16; n++) {
-        const a = (n / 16) * TAU;
-        const r = k.r * (0.9 + rnd() * 0.12);
-        c.lineTo(k.x + Math.cos(a) * r, k.y + Math.sin(a) * r);
-      }
-      c.closePath();
-      const look = ROCK_LOOK[biomeOf(w, k)] ?? ROCK_LOOK.meadow!;
-      c.fillStyle = sea ? '#e07a6a' : look[0];
-      c.fill();
-      c.strokeStyle = sea ? '#9a4038' : look[1];
-      c.lineWidth = 4;
+      c.moveTo(k.x + Math.cos(a) * k.r * 0.15, k.y + Math.sin(a) * k.r * 0.15);
+      c.lineTo(k.x + Math.cos(a + 0.3) * k.r * 0.5, k.y + Math.sin(a + 0.3) * k.r * 0.5);
+      c.lineTo(k.x + Math.cos(a) * k.r * 0.75, k.y + Math.sin(a) * k.r * 0.75);
       c.stroke();
-      c.beginPath();
-      c.arc(k.x - k.r * 0.12, k.y - k.r * 0.12, k.r * 0.68, 0, TAU);
-      c.fillStyle = sea ? '#f0a08a' : look[2];
-      c.fill();
-      if (!sea && biomeOf(w, k) === 'tundra') { // a cap of snow
-        c.beginPath();
-        c.ellipse(k.x - k.r * 0.2, k.y - k.r * 0.25, k.r * 0.5, k.r * 0.32, -0.3, 0, TAU);
-        c.fillStyle = '#f6fafc';
-        c.fill();
-      }
-      if (!sea && biomeOf(w, k) === 'volcano') { // a glassy gleam
-        c.beginPath();
-        c.ellipse(k.x - k.r * 0.25, k.y - k.r * 0.3, k.r * 0.28, k.r * 0.08, -0.5, 0, TAU);
-        c.fillStyle = 'rgba(200,180,255,0.45)';
-        c.fill();
-      }
-      if (sea) {
-        for (let n = 0; n < 9; n++) {
-          const a = rnd() * TAU;
-          const d = rnd() * k.r * 0.7;
-          c.beginPath();
-          c.arc(k.x + Math.cos(a) * d, k.y + Math.sin(a) * d, 5 + rnd() * 6, 0, TAU);
-          c.fillStyle = ['#f6c26a', '#c86ad0', '#fff0e0'][n % 3]!;
-          c.fill();
-        }
-      } else {
-        c.strokeStyle = (ROCK_LOOK[biomeOf(w, k)] ?? ROCK_LOOK.meadow!)[3];
-        c.lineWidth = 2.5;
-        for (let n = 0; n < 3; n++) {
-          const a = rnd() * TAU;
-          c.beginPath();
-          c.moveTo(k.x + Math.cos(a) * k.r * 0.15, k.y + Math.sin(a) * k.r * 0.15);
-          c.lineTo(k.x + Math.cos(a + 0.3) * k.r * 0.5, k.y + Math.sin(a + 0.3) * k.r * 0.5);
-          c.lineTo(k.x + Math.cos(a) * k.r * 0.75, k.y + Math.sin(a) * k.r * 0.75);
-          c.stroke();
-        }
-      }
     }
   }
-  for (const s of w.sources) {
-    if (s.kind !== 'lilies' && touches(s, v, s.r)) drawSource(c, s, t);
+}
+const paintRock = (c: Ctx, w: World, i: number): void => paintCrag(c, w, i, false);
+const paintReef = (c: Ctx, w: World, i: number): void => paintCrag(c, w, i, true);
+
+/** A place food grows: its still picture baked, what moves (a crystal's glow, a ginkgo's leaves, the shine on bones, a
+ * hole's ripple, a vent's smoke) drawn live with it. */
+function drawSource(c: Ctx, w: World, v: Rect, i: number, t: number): void {
+  const s = w.sources[i]!;
+  if (s.kind === 'tree') { // a ginkgo: a fan of fan-shaped leaves round a trunk, swaying (they never meet, so a colour is one fill)
+    c.beginPath();
+    c.arc(s.x + 8, s.y + 10, s.r * 1.1, 0, TAU);
+    c.fillStyle = 'rgba(20,50,20,0.2)';
+    c.fill();
+    for (const odd of [0, 1]) {
+      c.beginPath();
+      for (let k = odd; k < 9; k += 2) {
+        const a = (k / 9) * TAU + Math.sin(t * 0.8 + k) * 0.03;
+        c.moveTo(s.x, s.y);
+        c.arc(s.x, s.y, s.r * 1.05, a - 0.3, a + 0.3);
+        c.closePath();
+      }
+      c.fillStyle = odd ? '#d8c03a' : '#c4b030';
+      c.fill();
+    }
+    c.beginPath();
+    c.arc(s.x, s.y, s.r * 0.6, 0, TAU);
+    c.fillStyle = '#b09a28';
+    c.fill();
+    c.beginPath();
+    c.arc(s.x, s.y, s.r * 0.22, 0, TAU);
+    c.fillStyle = '#6b4a2a';
+    c.fill();
+    return;
+  }
+  if (s.kind === 'crystal') { // the glow under the crystals
+    const glow = c.createRadialGradient(s.x, s.y, s.r * 0.2, s.x, s.y, s.r * 1.8);
+    glow.addColorStop(0, `rgba(255,220,130,${0.45 + Math.sin(t * 2 + s.x) * 0.12})`);
+    glow.addColorStop(1, 'rgba(180,130,255,0)');
+    c.beginPath();
+    c.arc(s.x, s.y, s.r * 1.8, 0, TAU);
+    c.fillStyle = glow;
+    c.fill();
+  }
+  terrainStills.draw(c, v, w, w.sources, i, s.r * 0.5 + 12, paintSource);
+  if (s.kind === 'bones') { // a slow shine, so it catches the eye as food does
+    const glint = (Math.sin(t * 2 + s.x) + 1) / 2;
+    c.beginPath();
+    c.ellipse(s.x - s.r * 0.3, s.y - s.r * 0.06, s.r * 0.25, s.r * 0.05, 0, 0, TAU);
+    c.fillStyle = `rgba(255,255,255,${0.15 + glint * 0.35})`;
+    c.fill();
+  } else if (s.kind === 'hole') {
+    const phase = (t * 0.5 + s.x) % 1;
+    c.beginPath();
+    c.arc(s.x, s.y, s.r * (0.2 + phase * 0.7), 0, TAU);
+    c.strokeStyle = `rgba(200,235,255,${0.6 * (1 - phase)})`;
+    c.lineWidth = 2;
+    c.stroke();
+  } else if (s.kind === 'vent') {
+    for (let b = 0; b < 3; b++) {
+      const phase = (t * 0.6 + b / 3) % 1;
+      c.beginPath();
+      c.arc(s.x + Math.sin(t + b) * 6, s.y - phase * s.r * 2.2, s.r * (0.25 + phase * 0.5), 0, TAU);
+      c.fillStyle = `rgba(230,240,255,${0.35 * (1 - phase)})`;
+      c.fill();
+    }
   }
 }
 
-function drawSource(c: Ctx, s: Source, t: number): void {
+/** A source's still picture: crystals, a mound, a nest, a fallen giant's bones, a hole in the ice, a vent. */
+function paintSource(c: Ctx, w: World, i: number): void {
+  const s = w.sources[i]!;
   const TAU2 = TAU;
   switch (s.kind) {
-    case 'crystal': { // a cluster of glowing crystals that ambrosia grows round
-      const glow = c.createRadialGradient(s.x, s.y, s.r * 0.2, s.x, s.y, s.r * 1.8);
-      glow.addColorStop(0, `rgba(255,220,130,${0.45 + Math.sin(t * 2 + s.x) * 0.12})`);
-      glow.addColorStop(1, 'rgba(180,130,255,0)');
-      c.beginPath();
-      c.arc(s.x, s.y, s.r * 1.8, 0, TAU2);
-      c.fillStyle = glow;
-      c.fill();
+    case 'crystal': { // a cluster of crystals that ambrosia grows round
       for (let k = 0; k < 7; k++) {
         const a = (k / 7) * TAU2 + 0.3;
         const len = s.r * (0.7 + ((k * 37) % 10) / 20);
@@ -915,29 +1088,6 @@ function drawSource(c: Ctx, s: Source, t: number): void {
       c.fill();
       break;
     }
-    case 'tree': // a ginkgo: a fan of fan-shaped leaves round a trunk
-      c.beginPath();
-      c.arc(s.x + 8, s.y + 10, s.r * 1.1, 0, TAU2);
-      c.fillStyle = 'rgba(20,50,20,0.2)';
-      c.fill();
-      for (let k = 0; k < 9; k++) {
-        const a = (k / 9) * TAU2 + Math.sin(t * 0.8 + k) * 0.03;
-        c.beginPath();
-        c.moveTo(s.x, s.y);
-        c.arc(s.x, s.y, s.r * 1.05, a - 0.3, a + 0.3);
-        c.closePath();
-        c.fillStyle = k % 2 ? '#d8c03a' : '#c4b030';
-        c.fill();
-      }
-      c.beginPath();
-      c.arc(s.x, s.y, s.r * 0.6, 0, TAU2);
-      c.fillStyle = '#b09a28';
-      c.fill();
-      c.beginPath();
-      c.arc(s.x, s.y, s.r * 0.22, 0, TAU2);
-      c.fillStyle = '#6b4a2a';
-      c.fill();
-      break;
     case 'mound': // a termite mound: a lumpy cone of earth
       for (const [k, fill] of [[1, '#a8743c'], [0.7, '#bf8a4a'], [0.4, '#d4a060']] as const) {
         c.beginPath();
@@ -1029,15 +1179,9 @@ function drawSource(c: Ctx, s: Source, t: number): void {
         c.fillStyle = '#5a4a3a';
         c.fill();
       }
-      // a slow shine, so it catches the eye as food does
-      const glint = (Math.sin(t * 2 + s.x) + 1) / 2;
-      c.beginPath();
-      c.ellipse(s.x - s.r * 0.3, s.y - s.r * 0.06, s.r * 0.25, s.r * 0.05, 0, 0, TAU2);
-      c.fillStyle = `rgba(255,255,255,${0.15 + glint * 0.35})`;
-      c.fill();
       break;
     }
-    case 'hole': { // a fishing hole cut in the ice
+    case 'hole': // a fishing hole cut in the ice
       c.beginPath();
       c.arc(s.x, s.y, s.r * 1.25, 0, TAU2);
       c.fillStyle = '#e8f6ff';
@@ -1046,15 +1190,8 @@ function drawSource(c: Ctx, s: Source, t: number): void {
       c.arc(s.x, s.y, s.r, 0, TAU2);
       c.fillStyle = '#1f4a6a';
       c.fill();
-      const phase = (t * 0.5 + s.x) % 1;
-      c.beginPath();
-      c.arc(s.x, s.y, s.r * (0.2 + phase * 0.7), 0, TAU2);
-      c.strokeStyle = `rgba(200,235,255,${0.6 * (1 - phase)})`;
-      c.lineWidth = 2;
-      c.stroke();
       break;
-    }
-    case 'vent': { // a smoking vent on the sea floor
+    case 'vent': // a smoking vent on the sea floor
       c.beginPath();
       c.arc(s.x, s.y, s.r, 0, TAU2);
       c.fillStyle = '#3a3a44';
@@ -1063,15 +1200,7 @@ function drawSource(c: Ctx, s: Source, t: number): void {
       c.arc(s.x, s.y, s.r * 0.45, 0, TAU2);
       c.fillStyle = '#ff8a3a';
       c.fill();
-      for (let b = 0; b < 3; b++) {
-        const phase = (t * 0.6 + b / 3) % 1;
-        c.beginPath();
-        c.arc(s.x + Math.sin(t + b) * 6, s.y - phase * s.r * 2.2, s.r * (0.25 + phase * 0.5), 0, TAU2);
-        c.fillStyle = `rgba(230,240,255,${0.35 * (1 - phase)})`;
-        c.fill();
-      }
       break;
-    }
   }
 }
 
@@ -1095,8 +1224,11 @@ function snowdrift(c: Ctx, b: Circle, rnd: () => number): void {
   }
 }
 
-/** A volcano bush is a charred shrub: black twigs, a few embers still glowing. */
-function ashShrub(c: Ctx, b: Circle, rnd: () => number, t: number): void {
+/** Where each charred shrub's embers are, x and y in turn: found as its picture is painted, drawn live over it. */
+const embers = new WeakMap<Circle, number[]>();
+
+/** A volcano bush is a charred shrub: black twigs, and a few embers (drawn live, as they glow). */
+function ashShrub(c: Ctx, b: Circle, rnd: () => number): void {
   c.beginPath();
   c.ellipse(b.x + 8, b.y + 12, b.r, b.r * 0.92, 0, 0, TAU);
   c.fillStyle = 'rgba(20,10,5,0.3)';
@@ -1116,77 +1248,92 @@ function ashShrub(c: Ctx, b: Circle, rnd: () => number, t: number): void {
     c.lineWidth = 5;
     c.stroke();
   }
+  const at: number[] = [];
   for (let n = 0; n < 6; n++) {
     const a = rnd() * TAU;
     const d = rnd() * b.r * 0.7;
+    at.push(b.x + Math.cos(a) * d, b.y + Math.sin(a) * d);
+  }
+  embers.set(b, at);
+}
+
+function drawEmbers(c: Ctx, b: Circle, at: readonly number[], t: number): void {
+  for (let n = 0; n < 6; n++) {
     c.beginPath();
-    c.arc(b.x + Math.cos(a) * d, b.y + Math.sin(a) * d, 3.5, 0, TAU);
+    c.arc(at[n * 2]!, at[n * 2 + 1]!, 3.5, 0, TAU);
     c.fillStyle = Math.sin(t * 3 + n + b.x) > 0 ? '#ff8a2a' : '#c84a1a';
     c.fill();
   }
 }
 
-export function drawCover(c: Ctx, w: World, v: Rect, t: number): void {
-  const bushes = w.bushes;
-  const kelp = w.kelp;
-  for (const [i, b] of bushes.entries()) {
-    if (!touches(b, v, 20)) continue;
-    const rnd = seeded(50 + i);
-    const biome = biomeOf(w, b);
-    if (biome === 'tundra') {
-      snowdrift(c, b, rnd);
-      continue;
-    }
-    if (biome === 'volcano') {
-      ashShrub(c, b, rnd, t);
-      continue;
-    }
-    const dark = biome === 'swamp';
-    c.beginPath();
-    c.ellipse(b.x + 8, b.y + 12, b.r * 1.02, b.r * 0.95, 0, 0, TAU);
-    c.fillStyle = 'rgba(20,50,20,0.22)';
-    c.fill();
-    c.beginPath();
-    c.arc(b.x, b.y, b.r * 0.82, 0, TAU);
-    c.fillStyle = dark ? '#2a4a26' : '#356f31';
-    c.fill();
-    // fronds: long leaves from the middle, each with its leaflets
-    const n = 9;
-    const base = rnd() * TAU;
-    const shades = dark ? [['#365a2c', 1.02, 0], ['#4a7238', 0.85, 0.5]] as const : [['#3f8a3a', 1.02, 0], ['#5aa74b', 0.85, 0.5]] as const;
-    for (const [shade, len, off] of shades) {
-      for (let f = 0; f < n; f++) {
-        const a = base + ((f + off) * TAU) / n + (rnd() - 0.5) * 0.2;
-        const L = b.r * len;
-        const cx = b.x + Math.cos(a) * L * 0.5;
-        const cy = b.y + Math.sin(a) * L * 0.5;
-        c.beginPath();
-        c.ellipse(cx, cy, L * 0.52, b.r * 0.17, a, 0, TAU);
-        c.fillStyle = shade;
-        c.fill();
-        c.strokeStyle = 'rgba(30,70,30,0.55)';
-        c.lineWidth = 1.5;
-        c.beginPath();
-        c.moveTo(b.x, b.y);
-        c.lineTo(b.x + Math.cos(a) * L, b.y + Math.sin(a) * L);
-        for (let k = 1; k < 5; k++) {
-          const px = b.x + Math.cos(a) * L * (k / 5);
-          const py = b.y + Math.sin(a) * L * (k / 5);
-          for (const s of [-1, 1]) {
-            c.moveTo(px, py);
-            c.lineTo(px + Math.cos(a + s * 1.1) * b.r * 0.13, py + Math.sin(a + s * 1.1) * b.r * 0.13);
-          }
-        }
-        c.stroke();
-      }
-    }
-    c.beginPath();
-    c.arc(b.x, b.y, b.r * 0.16, 0, TAU);
-    c.fillStyle = '#6fbf5a';
-    c.fill();
+/** A bush as the biome it grows in has it: a snowdrift, a charred shrub, or a fern (dark in the swamp). */
+function paintBush(c: Ctx, w: World, i: number): void {
+  const b = w.bushes[i]!;
+  const rnd = seeded(50 + i);
+  const biome = biomeOf(w, b);
+  if (biome === 'tundra') {
+    snowdrift(c, b, rnd);
+    return;
   }
-  for (const [i, k] of kelp.entries()) {
-    if (!touches(k, v, 30)) continue;
+  if (biome === 'volcano') {
+    ashShrub(c, b, rnd);
+    return;
+  }
+  const dark = biome === 'swamp';
+  c.beginPath();
+  c.ellipse(b.x + 8, b.y + 12, b.r * 1.02, b.r * 0.95, 0, 0, TAU);
+  c.fillStyle = 'rgba(20,50,20,0.22)';
+  c.fill();
+  c.beginPath();
+  c.arc(b.x, b.y, b.r * 0.82, 0, TAU);
+  c.fillStyle = dark ? '#2a4a26' : '#356f31';
+  c.fill();
+  // fronds: long leaves from the middle, each with its leaflets
+  const n = 9;
+  const base = rnd() * TAU;
+  const shades = dark ? [['#365a2c', 1.02, 0], ['#4a7238', 0.85, 0.5]] as const : [['#3f8a3a', 1.02, 0], ['#5aa74b', 0.85, 0.5]] as const;
+  for (const [shade, len, off] of shades) {
+    for (let f = 0; f < n; f++) {
+      const a = base + ((f + off) * TAU) / n + (rnd() - 0.5) * 0.2;
+      const L = b.r * len;
+      const cx = b.x + Math.cos(a) * L * 0.5;
+      const cy = b.y + Math.sin(a) * L * 0.5;
+      c.beginPath();
+      c.ellipse(cx, cy, L * 0.52, b.r * 0.17, a, 0, TAU);
+      c.fillStyle = shade;
+      c.fill();
+      c.strokeStyle = 'rgba(30,70,30,0.55)';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(b.x, b.y);
+      c.lineTo(b.x + Math.cos(a) * L, b.y + Math.sin(a) * L);
+      for (let k = 1; k < 5; k++) {
+        const px = b.x + Math.cos(a) * L * (k / 5);
+        const py = b.y + Math.sin(a) * L * (k / 5);
+        for (const s of [-1, 1]) {
+          c.moveTo(px, py);
+          c.lineTo(px + Math.cos(a + s * 1.1) * b.r * 0.13, py + Math.sin(a + s * 1.1) * b.r * 0.13);
+        }
+      }
+      c.stroke();
+    }
+  }
+  c.beginPath();
+  c.arc(b.x, b.y, b.r * 0.16, 0, TAU);
+  c.fillStyle = '#6fbf5a';
+  c.fill();
+}
+
+export function drawCover(c: Ctx, w: World, v: Rect, t: number): void {
+  for (const i of inView(w.bushes, v, 20)) {
+    const b = w.bushes[i]!;
+    coverStills.draw(c, v, w, w.bushes, i, b.r * 0.15 + 16, paintBush);
+    const at = embers.get(b);
+    if (at) drawEmbers(c, b, at, t);
+  }
+  coverStills.done();
+  for (const i of inView(w.kelp, v, 30)) {
+    const k = w.kelp[i]!;
     const rnd = seeded(900 + i);
     c.beginPath();
     c.arc(k.x, k.y, k.r * 0.85, 0, TAU);
@@ -1215,13 +1362,70 @@ export function drawCover(c: Ctx, w: World, v: Rect, t: number): void {
   }
 }
 
-export function drawFood(c: Ctx, name: string, x: number, y: number, r: number, t: number, id: number): void {
-  const pulse = 1 + Math.sin(t * 3 + id) * 0.06;
+/** How far a food's picture reaches from its middle, in its radii, and the device pixels its glow blurs out. */
+const FOOD_REACH = 1.8;
+const FOOD_BLUR = 20;
+const foods = new Map<string, Baked>(); // a food kind's picture (the ambrosia's glow as its own), at one bucket
+
+/** A food's picture, at the frame's bucket: baked again only when the bucket moves. */
+function foodPicture(name: string, r: number, k: number): Baked {
+  const px = bucket(k) * r * 1.06; // the pulse's biggest
+  let b = foods.get(name);
+  if (b?.px !== px) {
+    const e = FOOD_REACH + FOOD_BLUR / px;
+    b = bake(px, -e, -e, e, e);
+    const g = b.cv.getContext('2d')!;
+    g.lineWidth = 0.12;
+    paintFood(g, name);
+    foods.set(name, b);
+  }
+  return b;
+}
+
+/** A food of `kind`, `size` times its radius, at x, y: one baked picture turned and pulsing, but for the termites,
+ * which swarm. `k` is the frame's device pixels a world unit. */
+export function drawFood(c: Ctx, kind: FoodKind, x: number, y: number, size: number, t: number, id: number, k: number): void {
+  const name = kind.name;
+  const s = kind.r * size * (1 + Math.sin(t * 3 + id) * 0.06);
   c.save();
   c.translate(x, y);
-  c.scale(r * pulse, r * pulse);
-  c.rotate((id % 12) * 0.5);
-  c.lineWidth = 0.12;
+  c.scale(s, s);
+  c.rotate((id % 12) * 0.5 + (name === 'starfruit' ? t * 0.8 : 0));
+  if (name === 'termites') { // a little swarm: their bodies, then their heads
+    c.beginPath();
+    for (let n = 0; n < 6; n++) {
+      const a = t * 3 + n * 1.05;
+      const x = Math.cos(a) * 0.6;
+      const y = Math.sin(a * 1.3) * 0.6;
+      c.moveTo(x + Math.cos(a) * 0.22, y + Math.sin(a) * 0.22); // where the ellipse starts, so no line joins them
+      c.ellipse(x, y, 0.22, 0.13, a, 0, TAU);
+    }
+    c.fillStyle = '#f0e2c4';
+    c.fill();
+    c.beginPath();
+    for (let n = 0; n < 6; n++) {
+      const a = t * 3 + n * 1.05;
+      const x = Math.cos(a) * 0.6 + Math.cos(a) * 0.2;
+      const y = Math.sin(a * 1.3) * 0.6 + Math.sin(a) * 0.2;
+      c.moveTo(x + 0.11, y);
+      c.arc(x, y, 0.11, 0, TAU);
+    }
+    c.fillStyle = '#a8743c';
+    c.fill();
+  } else {
+    if (name === 'ambrosia') { // its glow breathes
+      const alpha = c.globalAlpha;
+      c.globalAlpha = alpha * (0.5 + Math.sin(t * 4 + id) * 0.15);
+      place(c, foodPicture('ambrosia-glow', kind.r, k));
+      c.globalAlpha = alpha;
+    }
+    place(c, foodPicture(name, kind.r, k));
+  }
+  c.restore();
+}
+
+/** A food's picture in its own space: its radius is 1. */
+function paintFood(c: Ctx, name: string): void {
   const blob = (bx: number, by: number, br: number, fill: string, stroke: string): void => {
     c.beginPath();
     c.arc(bx, by, br, 0, TAU);
@@ -1329,21 +1533,6 @@ export function drawFood(c: Ctx, name: string, x: number, y: number, r: number, 
       c.lineWidth = 0.15;
       c.stroke();
       break;
-    case 'termites': // a little swarm
-      for (let k = 0; k < 6; k++) {
-        const a = t * 3 + k * 1.05;
-        const x = Math.cos(a) * 0.6;
-        const y = Math.sin(a * 1.3) * 0.6;
-        c.beginPath();
-        c.ellipse(x, y, 0.22, 0.13, a, 0, TAU);
-        c.fillStyle = '#f0e2c4';
-        c.fill();
-        c.beginPath();
-        c.arc(x + Math.cos(a) * 0.2, y + Math.sin(a) * 0.2, 0.11, 0, TAU);
-        c.fillStyle = '#a8743c';
-        c.fill();
-      }
-      break;
     case 'lily': // a lily pad with its flower
       c.beginPath();
       c.moveTo(0, 0);
@@ -1432,14 +1621,17 @@ export function drawFood(c: Ctx, name: string, x: number, y: number, r: number, 
         c.stroke();
       }
       break;
-    case 'ambrosia': { // the Rift's golden fruit: a glow round it, cheaper than a blur
+    case 'ambrosia-glow': { // drawn at the alpha its breath is at: cheaper than a blur
       const halo = c.createRadialGradient(0, 0, 0.6, 0, 0, 1.7);
-      halo.addColorStop(0, `rgba(255,214,110,${0.5 + Math.sin(t * 4 + id) * 0.15})`);
+      halo.addColorStop(0, 'rgba(255,214,110,1)');
       halo.addColorStop(1, 'rgba(255,214,110,0)');
       c.beginPath();
       c.arc(0, 0, 1.7, 0, TAU);
       c.fillStyle = halo;
       c.fill();
+      break;
+    }
+    case 'ambrosia': { // the Rift's golden fruit (its glow is its own picture)
       blob(0, 0.08, 0.82, '#ffc83a', '#b8801a');
       blob(-0.24, -0.2, 0.3, '#fff0b0', '#fff0b0');
       c.beginPath(); // a violet leaf
@@ -1448,11 +1640,10 @@ export function drawFood(c: Ctx, name: string, x: number, y: number, r: number, 
       c.fill();
       break;
     }
-    case 'starfruit': { // rare, and it glows
+    case 'starfruit': { // rare, and it glows (and turns)
       c.save();
       c.shadowColor = '#ffe45a';
       c.shadowBlur = 18;
-      c.rotate(t * 0.8);
       c.beginPath();
       for (let k = 0; k < 10; k++) {
         const a = (k / 10) * TAU - Math.PI / 2;
@@ -1486,5 +1677,4 @@ export function drawFood(c: Ctx, name: string, x: number, y: number, r: number, 
         c.fill();
       }
   }
-  c.restore();
 }
