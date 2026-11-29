@@ -22,6 +22,9 @@ func main() {
 	death := flag.Float64("death", d.Death, "the penalty for dying")
 	tier := flag.Float64("tier", d.Tier, "the reward for each tier an agent evolves up")
 	hide := flag.Float64("hide", d.Hide, "the reward for each step out of reach of every predator near it")
+	minTier := flag.Int("mintier", d.MinTier, "the lowest tier agents are born at, counting from 0")
+	maxTier := flag.Int("maxtier", d.MaxTier, "the highest tier agents are born at; one that evolves past it ends its life")
+	small := flag.String("small", "", "a small creatures' policy JSON to use instead of the built-in one (for -eval)")
 	eval := flag.Bool("eval", false, "pit learned bots against rule-driven ones instead")
 	policy := flag.String("policy", "", "a policy JSON to use instead of the built-in one (for -eval)")
 	share := flag.Float64("share", 0.5, "the share of bots that are learned (for -eval)")
@@ -36,12 +39,21 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	if *small != "" {
+		data, err := os.ReadFile(*small)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := websocket.LoadSmallPolicy(data); err != nil {
+			log.Fatal(err)
+		}
+	}
 	if *eval {
 		learned, rule := websocket.Evaluate(*seed, *share, *secs)
 		json.NewEncoder(os.Stdout).Encode(map[string]websocket.EvalResult{"learned": learned, "rule": rule})
 		return
 	}
-	cfg := websocket.GymConfig{Agents: *agents, Seed: *seed, Repeat: *repeat, MaxSteps: *maxSteps, Hurt: *hurt, Death: *death, Tier: *tier, Hide: *hide}
+	cfg := websocket.GymConfig{Agents: *agents, Seed: *seed, Repeat: *repeat, MaxSteps: *maxSteps, Hurt: *hurt, Death: *death, Tier: *tier, Hide: *hide, MinTier: *minTier, MaxTier: *maxTier}
 	if err := websocket.RunGym(cfg, os.Stdin, os.Stdout); err != nil {
 		log.Fatal(err)
 	}

@@ -148,3 +148,59 @@ func TestRefugedKnowsWhatIsOutOfAPredatorsReach(t *testing.T) {
 		t.Fatal("threatened with nothing near")
 	}
 }
+
+func TestTheSmallCreaturesPolicyComputesWhatTheTrainerDid(t *testing.T) {
+	if smallPolicy == nil {
+		t.Skip("no small creatures' policy built in")
+	}
+	data, err := os.ReadFile("policy_small_check.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var check struct {
+		Obs    [][]float32 `json:"obs"`
+		Logits [][]float32 `json:"logits"`
+	}
+	if err := json.Unmarshal(data, &check); err != nil || len(check.Obs) == 0 {
+		t.Fatalf("the check: %v", err)
+	}
+	for i, obs := range check.Obs {
+		got := smallPolicy.logits(obs)
+		for j, want := range check.Logits[i] {
+			if math.Abs(float64(got[j]-want)) > 1e-3 {
+				t.Fatalf("sample %d logit %d: Go %v, PyTorch %v", i, j, got[j], want)
+			}
+		}
+	}
+}
+
+func TestSmallCreaturesUseTheirOwnPolicy(t *testing.T) {
+	if botPolicy == nil || smallPolicy == nil {
+		t.Skip("not both policies built in")
+	}
+	a := newTestArena()
+	small := put(t, a, "ann", "Raptor", 3000, 3000)
+	big := put(t, a, "bea", "T-Rex", 3000, 3500)
+	if policyFor(small) != smallPolicy || policyFor(big) != botPolicy {
+		t.Fatal("the wrong policy steers a raptor or a t-rex")
+	}
+}
+
+func TestTheGymEndsALifeThatOutgrowsItsTiers(t *testing.T) {
+	inR, inW := io.Pipe()
+	var out bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		done <- RunGym(GymConfig{Agents: 2, Seed: 1, Repeat: 1, MaxSteps: 1000, MaxTier: -1}, inR, &out) // every tier is past it
+	}()
+	inW.Write(bytes.Repeat([]byte{8, 0, 0, 0}, 2))
+	inW.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	n, step := 2, 2*obsSize*4+2*4+2+2*4+2
+	dones := out.Bytes()[12+step+n*obsSize*4+n*4:][:n]
+	if !bytes.Equal(dones, []byte{1, 1}) {
+		t.Fatalf("dones %v", dones)
+	}
+}

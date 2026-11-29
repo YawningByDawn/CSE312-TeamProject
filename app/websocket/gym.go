@@ -3,9 +3,7 @@ package websocket
 import (
 	"bufio"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"math"
 	"math/rand/v2"
@@ -34,7 +32,7 @@ const (
 	hurtPenalty  = 2.0  // for losing all its health
 	deathPenalty = 25.0 // for dying: about half what a life of eating earns
 	tierReward   = 15.0 // for each tier it evolves up
-	hideReward   = 0.05 // for each step out of reach of every predator near it
+	hideReward   = 0.2  // for each step out of reach of every predator near it
 	threatRange  = 400.0
 )
 
@@ -73,6 +71,8 @@ type GymConfig struct {
 	Death    float64 // the penalty for dying
 	Tier     float64 // the reward for each tier it evolves up
 	Hide     float64 // the reward for each step out of reach of every predator near it
+	MinTier  int     // the tiers agents are born at, counting from 0
+	MaxTier  int     // and the most they may be: an agent that evolves past it ends its life (with the tier reward)
 }
 
 type agent struct {
@@ -84,12 +84,14 @@ type agent struct {
 
 // DefaultGym is the gym as cmd/gym runs it unless told otherwise.
 func DefaultGym() GymConfig {
-	return GymConfig{Agents: 64, Seed: 1, Repeat: 2, MaxSteps: 3000, Hurt: hurtPenalty, Death: deathPenalty, Tier: tierReward, Hide: hideReward}
+	return GymConfig{Agents: 64, Seed: 1, Repeat: 2, MaxSteps: 3000, Hurt: hurtPenalty, Death: deathPenalty, Tier: tierReward, Hide: hideReward,
+		MinTier: 0, MaxTier: botTopTier}
 }
 
-// spawnAgent brings in an agent bot of a random tier, in its home biome.
-func (a *arena) spawnAgent() *creature {
-	t := a.rng.IntN(botTopTier + 1)
+// spawnAgent brings in an agent bot of a random tier from minT to maxT, in its home biome.
+func (a *arena) spawnAgent(minT, maxT int) *creature {
+	minT, maxT = max(0, minT), min(botTopTier, maxT)
+	t := minT + a.rng.IntN(max(1, maxT-minT+1))
 	var pool []int
 	for i, s := range speciesList {
 		if s.Tier == t {
@@ -111,7 +113,7 @@ func RunGym(cfg GymConfig, in io.Reader, out io.Writer) error {
 	n := cfg.Agents
 	agents := make([]agent, n)
 	born := func(i int) {
-		c := a.spawnAgent()
+		c := a.spawnAgent(cfg.MinTier, cfg.MaxTier)
 		agents[i] = agent{c: c, startXP: c.xp, lastXP: c.xp, hp: c.hp, startTier: c.tier(), lastTier: c.tier()}
 	}
 	for i := range n {
@@ -167,7 +169,7 @@ func RunGym(cfg GymConfig, in io.Reader, out io.Writer) error {
 			}
 			g.lastXP, g.hp, g.lastTier = c.xp, max(0, c.hp), c.tier()
 			dones[i], xps[i], tiers[i] = 0, float32(c.xp-g.startXP), uint8(c.tier()-g.startTier)
-			if c.dead != nil || g.steps >= cfg.MaxSteps {
+			if c.dead != nil || g.steps >= cfg.MaxSteps || c.tier() > cfg.MaxTier {
 				if c.dead != nil {
 					rw -= cfg.Death
 				} else {
@@ -183,30 +185,33 @@ func RunGym(cfg GymConfig, in io.Reader, out io.Writer) error {
 
 // LoadPolicy sets the policy learned bots use, from the trainer's JSON.
 func LoadPolicy(data []byte) error {
-	var p policy
-	if err := json.Unmarshal(data, &p); err != nil {
-		return err
+	p, err := parsePolicy(data)
+	if err == nil {
+		botPolicy = p
 	}
-	if len(p.Layers) == 0 {
-		return errors.New("the policy has no layers")
+	return err
+}
+
+// LoadSmallPolicy sets the policy small learned bots use, from the trainer's JSON.
+func LoadSmallPolicy(data []byte) error {
+	p, err := parsePolicy(data)
+	if err == nil {
+		smallPolicy = p
 	}
-	if out := p.Layers[len(p.Layers)-1].Out; p.Obs != obsSize || out != logitCount {
-		return fmt.Errorf("the policy takes %d numbers and gives %d, not %d and %d", p.Obs, out, obsSize, logitCount)
-	}
-	botPolicy = &p
-	return nil
+	return err
 }
 
 // EvalResult is how one kind of bot fared in an evaluation.
 type EvalResult struct {
-	Bots       int     `json:"bots"`           // lives counted
-	XPPerMin   float64 `json:"xpPerMin"`       // xp gained a minute of life
-	Lifetime   float64 `json:"lifetime"`       // seconds a life lasted, on average (lives cut short by the end count as they were)
-	EatenShare float64 `json:"eatenShare"`     // the share of lives that ended in being eaten
-	Kills      float64 `json:"killsPerMin"`    // creatures eaten a minute of life
-	Tiers      float64 `json:"tiersGained"`    // tiers it evolved up in a life, on average
-	Refuged    float64 `json:"safeWhenThreat"` // the share of the time a predator was near that it spent out of its reach
-	Threatened float64 `json:"threatShare"`    // the share of its life a predator was near
+	Bots       int     `json:"bots"`                // lives counted
+	XPPerMin   float64 `json:"xpPerMin"`            // xp gained a minute of life
+	Lifetime   float64 `json:"lifetime"`            // seconds a life lasted, on average (lives cut short by the end count as they were)
+	EatenShare float64 `json:"eatenShare"`          // the share of lives that ended in being eaten
+	Kills      float64 `json:"killsPerMin"`         // creatures eaten a minute of life
+	Tiers      float64 `json:"tiersGained"`         // tiers it evolved up in a life, on average
+	Refuged    float64 `json:"safeWhenThreat"`      // the share of the time a predator was near that it spent out of its reach
+	Threatened float64 `json:"threatShare"`         // the share of its life a predator was near
+	SmallSafe  float64 `json:"smallSafeWhenThreat"` // safeWhenThreat, for the small creatures (up to climbTier) only
 }
 
 // Evaluate runs an arena for secs seconds with share of its bots learned, and reports how learned and rule-driven bots
@@ -227,6 +232,7 @@ func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 	var sums [2]struct {
 		n, secs, xp, eaten, kills, tiers float64
 		threatened, safe                 float64 // ticks
+		smallThreatened, smallSafe       float64 // and of those, the small creatures' (up to climbTier)
 	}
 	end := func(c *creature, l life) {
 		k := 1
@@ -265,6 +271,12 @@ func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 				if safe {
 					sums[k].safe++
 				}
+				if c.tier() <= climbTier {
+					sums[k].smallThreatened++
+					if safe {
+						sums[k].smallSafe++
+					}
+				}
 			}
 		}
 	}
@@ -284,7 +296,7 @@ func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 			return EvalResult{}
 		}
 		return EvalResult{Bots: int(s.n), XPPerMin: s.xp / s.secs * 60, Lifetime: s.secs / s.n, EatenShare: s.eaten / s.n, Kills: s.kills / s.secs * 60, Tiers: s.tiers / s.n, Refuged: s.safe / max(1, s.threatened),
-			Threatened: s.threatened * 0.05 / s.secs}
+			Threatened: s.threatened * 0.05 / s.secs, SmallSafe: s.smallSafe / max(1, s.smallThreatened)}
 	}
 	return result(0), result(1)
 }

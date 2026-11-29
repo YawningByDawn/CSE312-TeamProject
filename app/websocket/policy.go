@@ -3,6 +3,8 @@ package websocket
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -20,7 +22,9 @@ import (
 //     whether to boost, whether to use its skill (aimed the way it goes), and whether to be under the water (for
 //     those that dive).
 //   - policy: the network, two tanh layers and a set of logits for each choice, loaded from policy.json (made by the
-//     trainer and built into the server). The live game samples each choice from its softmax.
+//     trainer and built into the server). The live game samples each choice from its softmax. Small creatures (up to
+//     climbTier, the ones that fit under cover and climb crags) have a network of their own, policy_small.json,
+//     trained on small creatures only; without one, they use the main one.
 //
 // Bots still choose what to evolve into the old way, and learned bots never grow past botTopTier either.
 
@@ -213,14 +217,36 @@ type policy struct {
 //go:embed policy.json
 var policyJSON []byte
 
-// botPolicy is the built-in policy; nil if it does not fit this build's observations.
-var botPolicy = func() *policy {
+//go:embed policy_small.json
+var smallPolicyJSON []byte
+
+// parsePolicy reads a policy, and says why if it does not fit this build's observations and choices.
+func parsePolicy(data []byte) (*policy, error) {
 	var p policy
-	if json.Unmarshal(policyJSON, &p) != nil || p.Obs != obsSize || len(p.Layers) == 0 || p.Layers[len(p.Layers)-1].Out != logitCount {
-		return nil
+	if err := json.Unmarshal(data, &p); err != nil {
+		return nil, err
 	}
-	return &p
-}()
+	if len(p.Layers) == 0 {
+		return nil, errors.New("the policy has no layers")
+	}
+	if out := p.Layers[len(p.Layers)-1].Out; p.Obs != obsSize || out != logitCount {
+		return nil, fmt.Errorf("the policy takes %d numbers and gives %d, not %d and %d", p.Obs, out, obsSize, logitCount)
+	}
+	return &p, nil
+}
+
+// botPolicy and smallPolicy are the built-in policies: the main one, and the small creatures' own; nil if there is
+// none that fits.
+var botPolicy, _ = parsePolicy(policyJSON)
+var smallPolicy, _ = parsePolicy(smallPolicyJSON)
+
+// policyFor is the policy that steers c: the small creatures' own while it is small, if there is one.
+func policyFor(c *creature) *policy {
+	if c.tier() <= climbTier && smallPolicy != nil {
+		return smallPolicy
+	}
+	return botPolicy
+}
 
 // logits runs the network on an observation.
 func (p *policy) logits(obs []float32) []float32 {
@@ -279,5 +305,5 @@ func (a *arena) thinkLearned(c *creature, dt float64) {
 		return
 	}
 	b.rethink = decideEvery
-	a.act(c, botPolicy.choose(a.rng, a.observe(c)))
+	a.act(c, policyFor(c).choose(a.rng, a.observe(c)))
 }
