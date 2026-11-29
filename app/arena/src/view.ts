@@ -1,5 +1,6 @@
 import { BODY_COLOR, drawAnimal, drawShadow } from './animals';
 import { Fx, STYLE_COLOR } from './fx';
+import { beginSprite, endSprite } from './outline';
 import { type Rig, stepRig } from './shapes';
 import { biomeAt } from './geo';
 import type { Net } from './net';
@@ -303,18 +304,6 @@ export class View {
   private creature(c: CanvasRenderingContext2D, d: Drawn, t: number, alpha: number, ring: string | null, scale: number): void {
     const r = d.s.r;
     c.globalAlpha = alpha;
-    if (ring) {
-      c.beginPath();
-      c.arc(d.x, d.y, r + 3 / scale, 0, TAU);
-      c.fillStyle = ring;
-      c.globalAlpha = alpha * 0.22;
-      c.fill();
-      c.globalAlpha = alpha * 0.95;
-      c.lineWidth = 3.5 / scale;
-      c.strokeStyle = ring;
-      c.stroke();
-      c.globalAlpha = alpha;
-    }
     if (d.flags & CHARGING) { // afterimages: more, the higher the skill
       const trail = this.echoes.get(d.id) ?? [];
       trail.push({ x: d.x, y: d.y, a: d.a });
@@ -354,9 +343,12 @@ export class View {
     }
     const still = d.flags & (STUNNED | FROZEN); // a stopped creature does not breathe or step
     const shake = d.flags & FEARED ? Math.sin(t * 55 + d.id) * r * 0.05 : 0; // a frightened one trembles
-    if (d.flags & STONE) c.filter = 'grayscale(1) brightness(0.82) contrast(1.2)';
-    drawAnimal(c, d.s.name, d.x + shake, d.y, r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, this.rig(d));
-    if (d.flags & STONE) c.filter = 'none';
+    const stone = d.flags & STONE ? 'grayscale(1) brightness(0.82) contrast(1.2)' : 'none';
+    const g = ring ? beginSprite(c, d.x + shake, d.y, r, scale) : c;
+    if (!ring) c.filter = stone;
+    drawAnimal(g, d.s.name, d.x + shake, d.y, r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, this.rig(d));
+    if (ring) endSprite(c, ring, scale, stone);
+    else c.filter = 'none';
     this.statuses(c, d, t, scale);
     if (d.flags & HURT) {
       c.beginPath();

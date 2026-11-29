@@ -58,7 +58,7 @@ How the frame draws (`src/scene.ts`, `src/hud.ts`):
 - **HUD panels:** the player's card and the leaderboard are canvases painted again only when what they show changes (`Panel`), placed with one draw call each.
 - Rows of one colour in a creature (a glyptodon's shell plates, stripes, gills, every row of teeth via `teeth` in `shapes.ts`) are one path and one draw.
 
-The frame's costs by function, the run with the most draw calls (320, at sea), profiled self ms a frame: `place` (baked pictures) 0.11 at 56 draws, `drawFood` 0.09 (53 foods: a save, transform and restore each), `drawCover` 0.08 with 140 draws, nearly all kelp (18 swaying fronds and 6 dots a clump, live), creatures' `paint` (shapes.ts) 0.04 at 40 draws, HUD bars and dials about 30 draws. `within` (hud.ts) scans six whole terrain lists a frame for the ground hint, 18 KB a frame profiled.
+The frame's costs by function, the run with the most draw calls (320, at sea), profiled self ms a frame: `place` (baked pictures) 0.11 at 56 draws, `drawFood` 0.09 (53 foods: a save, transform and restore each), `drawCover` 0.08 with 140 draws, nearly all kelp (18 swaying fronds and 6 dots a clump, live), creatures' `paint` (shapes.ts) 0.04 at 40 draws, HUD bars and dials about 30 draws. A threat outline (`src/outline.ts`) is the creature drawn once into a pooled sprite, its silhouette grown 3.5 px and placed under it: two sprite canvases, ten `drawImage` a ringed creature.
 
 Baking costs `bake` about 0.04 ms a frame on average while playing, as features come into view, with single frames up to 1.1 ms (profiled) when many enter at once or the zoom crosses a bucket.
 
