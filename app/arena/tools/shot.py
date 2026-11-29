@@ -5,8 +5,8 @@ the Go app, shot by headless Chromium on the VM's GPU (tools/shot-driver.cjs); t
 usage: python tools/shot.py [--out DIR] [--size 1280x720] [--settle MS] [--wait-for JS] [--wait-for-ms MS] [--play] <url-or-query> [...]
 e.g.   python tools/shot.py --play "?prof=1"
 
-A target is a query string ("?prof=1") or a path. Each shot waits for `window.__gg` and --wait-for, then with --play joins
-as a guest (Play as guest), then --settle wall-clock ms. --out is a directory under screenshots/ (default
+A target is a query string ("?prof=1") or a path. Each shot waits for `window.__gg` and --wait-for, then with --play logs in
+(startSite's login) and joins the arena (Play), then --settle wall-clock ms. --out is a directory under screenshots/ (default
 screenshots/shot-<timestamp>). Prints per shot its path, its cost (boot: load and the waits; settle; capture) and its console
 errors; the job's own cost is browser_job.py's line. Exit 1 when any shot recorded a console or page error, 2 on usage or
 infrastructure failure.
@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--settle", type=int, default=2500, help="wall-clock ms to let pass after load (and the join) before each shot")
     ap.add_argument("--wait-for", help="JS expression that must turn truthy before the shot (e.g. window.__gg.net.status==='open')")
     ap.add_argument("--wait-for-ms", type=int, default=90000, help="wall-clock ms each wait may take")
-    ap.add_argument("--play", action="store_true", help="join the arena as a guest before the settle")
+    ap.add_argument("--play", action="store_true", help="log in and join the arena before the settle")
     a = ap.parse_args(argv)
     w, h = parse_size(a.size)
     out = check_out_dir(ROOT, a.out, time.strftime("%Y%m%d-%H%M%S"))

@@ -6,7 +6,7 @@
 // failed is absent). Always closes the browser and the server.
 const fs = require('node:fs');
 const path = require('node:path');
-const { launchBrowser, startSite, joinAsGuest } = require('../e2e/lib/browser.cjs');
+const { launchBrowser, startSite, joinArena } = require('../e2e/lib/browser.cjs');
 
 async function main() {
   const job = JSON.parse(process.argv[2]);
@@ -23,10 +23,11 @@ async function main() {
       page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
       page.on('pageerror', (e) => errors.push('PAGEERR ' + e.message));
       try {
+        if (job.play) await srv.login(page);
         await page.goto(srv.url + s.url, { timeout: 120000 });
         await page.waitForFunction(() => window.__gg, null, { timeout: job.waitForMs });
         if (job.waitFor) await page.waitForFunction(job.waitFor, null, { timeout: job.waitForMs });
-        if (job.play) await joinAsGuest(page, job.waitForMs);
+        if (job.play) await joinArena(page, job.waitForMs);
         lap('boot');
         await page.waitForTimeout(job.settleMs);
         lap('settle');

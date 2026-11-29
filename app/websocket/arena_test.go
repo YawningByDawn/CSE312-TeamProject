@@ -5,7 +5,6 @@ import (
 	"maps"
 	"math"
 	"math/rand/v2"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -594,27 +593,6 @@ func TestTheWorldMessageIsJSON(t *testing.T) {
 	if err := json.Unmarshal(a.world, &got); err != nil || got.Type != "world" || len(got.Species) != len(speciesList) ||
 		len(got.Ponds) == 0 || len(got.Bushes) == 0 || len(got.Kelp) == 0 || len(got.Coast) < int(worldH)/int(coastStep) {
 		t.Fatalf("world %.300s (%v)", a.world, err)
-	}
-}
-
-func TestGuestsGetNamesNoAccountCanHave(t *testing.T) {
-	g := &guestBook{byKey: map[string]string{}, byName: map[string]string{}}
-	k1, k2 := "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"
-	n1, n2 := g.name(k1), g.name(k2)
-	if n1 == n2 || g.name(k1) != n1 {
-		t.Fatalf("names %q, %q, %q", n1, n2, g.name(k1))
-	}
-	username := regexp.MustCompile(`^[a-z0-9_]{3,20}$`) // the auth service's rule
-	if username.MatchString(n1) || !regexp.MustCompile(`^Guest\d{4,}$`).MatchString(n1) {
-		t.Fatalf("guest name %q", n1)
-	}
-	g.release(n1)
-	g.release("ann") // not a guest: nothing happens
-	if _, ok := g.byKey[k1]; ok || len(g.byName) != 1 {
-		t.Fatalf("after release: %v", g.byName)
-	}
-	if !guestKey.MatchString(k1) || guestKey.MatchString("short") || guestKey.MatchString("0123456789ABCDEF0123456789abcdef") {
-		t.Fatal("guest keys")
 	}
 }
 

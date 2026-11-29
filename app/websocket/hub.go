@@ -127,7 +127,6 @@ func tick(players map[string]*player, lb *lobbies, ar *arena, dt float64) {
 					ar.remove(p.cr)
 				}
 				delete(players, name)
-				guests.release(name)
 				continue
 			}
 		}
