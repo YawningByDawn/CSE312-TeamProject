@@ -253,6 +253,13 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Enter' && !dead.hidden) play();
   if (e.code === 'KeyT') tree.hidden ? openTree() : (tree.hidden = true);
   if (e.code === 'Escape') tree.hidden = true;
+  if (e.code === 'F3') {
+    // the profiler is a page of its own (src/boot.ts): its key reloads into it or out of it
+    e.preventDefault();
+    const q = new URLSearchParams(location.search);
+    q.get('prof') === '1' ? q.delete('prof') : q.set('prof', '1');
+    location.search = q.toString();
+  }
 });
 
 // the loop
