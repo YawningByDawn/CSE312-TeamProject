@@ -61,6 +61,19 @@ cp training/runs/policy.json training/runs/policy_check.json websocket/
 
 `-eval` runs the arena with half its bots learned and prints, for learned and rule bots alike, xp a minute, how long a life lasts, the share eaten and kills a minute. PyTorch for the CPU only is enough: `pip install torch --index-url https://download.pytorch.org/whl/cpu`.
 
+The built-in policy came from 35 minutes of training on 4 CPU cores (39.5 million decisions, about 19,000 a second). The reward a life rose from about -4 to 45 and the xp a life from 1 to 194, most of it in the first 5 million decisions:
+
+![learning curve](app/training/learning_curve.png)
+
+Against the rule-driven bots, in two 10-minute games with half the bots learned (`-eval`, seeds 7 and 8):
+
+| | xp a minute | life (s) | lives that end eaten | kills a minute |
+|---|---|---|---|---|
+| learned | 351, 355 | 78, 87 | 57%, 50% | 0.13, 0.14 |
+| rule-driven | 369, 354 | 133, 131 | 17%, 19% | 0.28, 0.23 |
+
+So the learned bots feed as fast as the rule-driven ones but die more: the reward pays far more for eating (about 45 a life) than it costs to die (3), so they learned to be greedy rather than careful. The next step is to weigh dying more (`deathPenalty` and `hurtPenalty` in `gym.go`) and train on from `checkpoint.pt`, and to let them choose to dive.
+
 The hub steps the arena `TICK_RATE` times a second (20 by default); the client draws a little in the past, between two states, so movement stays smooth.
 
 To work on the client alone, with the stack running (`docker compose up`) for logging in and the socket:
