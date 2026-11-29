@@ -206,6 +206,7 @@ type arena struct {
 	eaten               []eaten
 	foodTarget          map[string]int // how much loose food each biome grows back to
 	minBots             int            // bots the arena keeps however many players there are
+	learnedShare        float64        // the share of new bots steered by the trained policy (policy.go)
 	totalCreatures      int            // creatures bots fill the arena up to
 	botTimer            float64
 	world               []byte // the map as a "world" message, sent once to each connection
@@ -849,6 +850,9 @@ func (a *arena) spawnBot() {
 	}
 	t := speciesList[sp].Tier
 	b := &brain{heading: a.rng.Float64() * 2 * math.Pi, wary: 0.6 + a.rng.Float64()*0.5, bold: 0.2 + a.rng.Float64()*0.5, lifespan: 90 + a.rng.Float64()*180}
+	if a.learnedShare > 0 && botPolicy != nil {
+		b.learned = a.rng.Float64() < a.learnedShare
+	}
 	c := a.add(a.botName(), sp, cumulativeXP(t)+a.rng.Float64()*tierNeed[t]*0.5, b, biome)
 	c.progress = c.xp - cumulativeXP(t)
 }

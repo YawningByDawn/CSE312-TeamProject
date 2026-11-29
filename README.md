@@ -39,6 +39,28 @@ Creatures are drawn procedurally on the canvas (`app/arena/src/animals.ts`, `bea
 
 The arena keeps its food in a spatial hash (`app/websocket/grid.go`): a grid of 256 px cells rebuilt each step, so grazing and the bots' search for food look only at the cells about each creature rather than at all of the food. On the full map (240 creatures, about 6,000 food) that took a step from 5 ms to 1 ms.
 
+### Learned bots (offline reinforcement learning)
+
+Some bots are steered by a small neural network trained offline with reinforcement learning; the rest keep the rule-driven brain. `BOT_LEARNED` (in `.env`, 0 to 1, default 0.3) is the share of new bots that are learned; set it to 0 to turn them off.
+
+- **What a bot sees and does** (`app/websocket/policy.go`): 80 numbers: itself (tier, health, hunger, whether its skill and boost are ready, habitat, whether it is in water, away from home or hidden), the 6 nearest creatures it can sense (where they are from it, how far, how much bigger or smaller, whether they could eat it or it them, whether they face it, their health), the 4 nearest food it can eat, and which of 8 ways lead somewhere it cannot go, into lava, or out of its home. Every 0.1 s it chooses, together, one of 8 ways to go or to stop, whether to boost, and whether to use its skill. The network is two tanh layers of 64 with logits for each choice; the server samples each from its softmax. Bots still choose what to evolve into the old way.
+- **Where it trains** (`app/websocket/gym.go`, `app/cmd/gym`): a headless arena with the real game code, full of rule bots and an apex, with 64 agents among them whose choices come from the trainer over stdin/stdout. A step is 0.1 s of game. An agent's episode is one life; when it dies another is born in its place at a random tier, in its home biome. The reward is xp gained, a sting for health lost, and a penalty for dying.
+- **How it learns** (`app/training/train.py`): PPO with one network shared by every agent (parameter sharing: they learn from each other's lives and play against each other and the rule bots), a separate value network, GAE, three gyms at once on a CPU. It writes the network as JSON in the form `policy.go` reads, with a few sample outputs that a Go test checks the server computes the same.
+
+To train and build a new policy into the server:
+
+```bash
+cd app
+python3 -m venv .venv && .venv/bin/pip install -r training/requirements.txt
+go build -o training/gym ./cmd/gym
+.venv/bin/python training/train.py --minutes 30
+.venv/bin/python training/plot.py
+./training/gym -eval -policy training/runs/policy.json -secs 600
+cp training/runs/policy.json training/runs/policy_check.json websocket/
+```
+
+`-eval` runs the arena with half its bots learned and prints, for learned and rule bots alike, xp a minute, how long a life lasts, the share eaten and kills a minute. PyTorch for the CPU only is enough: `pip install torch --index-url https://download.pytorch.org/whl/cpu`.
+
 The hub steps the arena `TICK_RATE` times a second (20 by default); the client draws a little in the past, between two states, so movement stays smooth.
 
 To work on the client alone, with the stack running (`docker compose up`) for logging in and the socket:

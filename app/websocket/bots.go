@@ -26,6 +26,8 @@ type brain struct {
 	bold         float64 // the chance it boosts when it could
 	lifespan     float64 // seconds it lives, unless something eats it first
 	apex         bool    // the apex bot (apex.go): it keeps to the Rift
+	learned      bool    // steered by the trained policy (policy.go)
+	agent        bool    // steered by a trainer, in a gym (gym.go)
 }
 
 const (
@@ -42,6 +44,16 @@ const botAwayFor = 3.0 // seconds out of its home biome before a bot turns back
 // think steers a bot: away from what could eat it, after what it could eat, to food, or anywhere it fits.
 func (a *arena) think(c *creature, dt float64) {
 	b := c.bot
+	switch {
+	case b.agent: // the trainer chooses for it
+		if c.offer {
+			a.botEvolve(c)
+		}
+		return
+	case b.learned && botPolicy != nil:
+		a.thinkLearned(c, dt)
+		return
+	}
 	sp := c.kind()
 	if c.offer {
 		a.botEvolve(c)

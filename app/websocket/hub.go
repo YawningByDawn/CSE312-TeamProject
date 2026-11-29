@@ -42,6 +42,12 @@ func RunHub() {
 	lb := newLobbies(func(to string, data []byte) { deliver(players, to, data) })
 	rate := tickRate()
 	ar := newArena(rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x67726f7665)), rate)
+	ar.learnedShare = learnedBots()
+	for _, c := range ar.creatures { // the bots it began with, too
+		if c.bot != nil && !c.bot.apex && botPolicy != nil {
+			c.bot.learned = ar.rng.Float64() < ar.learnedShare
+		}
+	}
 	ticker := time.NewTicker(time.Second / time.Duration(rate))
 	for {
 		select {
@@ -181,6 +187,18 @@ func disconnect(p *player) {
 
 func clamp(v float64) float64 {
 	return max(-1, min(1, v))
+}
+
+// learnedBots is the share of bots the trained policy steers: BOT_LEARNED (0 to 1), or learnedShare, and none
+// without a policy.
+func learnedBots() float64 {
+	if botPolicy == nil {
+		return 0
+	}
+	if v, err := strconv.ParseFloat(os.Getenv("BOT_LEARNED"), 64); err == nil {
+		return max(0, min(1, v))
+	}
+	return learnedShare
 }
 
 func tickRate() int {
