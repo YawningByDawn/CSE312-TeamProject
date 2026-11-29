@@ -45,7 +45,8 @@ Some bots are steered by a small neural network trained offline with reinforceme
 
 - **What a bot sees and does** (`app/websocket/policy.go`): 89 numbers: itself (tier, health, hunger, whether its skill and boost are ready, habitat, whether it is in water, away from home or hidden), the 6 nearest creatures it can sense (where they are from it, how far, how much bigger or smaller, whether they could eat it or it them, whether they face it, their health), the 4 nearest food it can eat, which of 8 ways lead somewhere it cannot go, into lava, or out of its home, the nearest refuge it could get to (ferns or kelp it fits under, a pond for an amphibious one, a rock or reef it can climb, lava if it is fireproof) and whether it is safe on a crag or in lava now, and its diving (whether it can, is under, its breath). Every 0.1 s it chooses, together, one of 8 ways to go or to stop, whether to boost, whether to use its skill, and whether to be under the water. The network is two tanh layers of 64 with logits for each choice; the server samples each from its softmax. Bots still choose what to evolve into the old way.
 - **Where it trains** (`app/websocket/gym.go`, `app/cmd/gym`): a headless arena with the real game code, full of rule bots and an apex, with 64 agents among them whose choices come from the trainer over stdin/stdout. A step is 0.1 s of game. An agent's episode is one life; when it dies another is born in its place at a random tier, in its home biome. The reward is xp gained, a sting for health lost, and a penalty for dying.
-- **How it learns** (`app/training/train.py`): PPO with one network shared by every agent (parameter sharing: they learn from each other's lives and play against each other and the rule bots), a separate value network, GAE, three gyms at once on a CPU. It writes the network as JSON in the form `policy.go` reads, with a few sample outputs that a Go test checks the server computes the same. `--init` trains on from a checkpoint, widening it if the observation or the choices have grown since (the new inputs start at zero, so what was learned is kept).
+- **Learning from the rule-driven bots first** (`app/websocket/demos.go`, `app/training/clone.py`): `gym -demos` records, every 0.1 s, what rule-driven bots saw and chose in the learned bots' terms (the nearest of the 8 ways they steered or staying put, boosting, the skill, being under water), and `clone.py` trains the network to choose the same (behaviour cloning), the moments a predator was near counting four times. That gives the learned bots the rule bots' habits, hiding among them, as a starting point.
+- **How it learns** (`app/training/train.py`): PPO with one network shared by every agent (parameter sharing: they learn from each other's lives and play against each other and the rule bots), a separate value network, GAE, three gyms at once on a CPU. It writes the network as JSON in the form `policy.go` reads, with a few sample outputs that a Go test checks the server computes the same. `--init` trains on from a checkpoint, widening it if the observation or the choices have grown since (the new inputs start at zero, so what was learned is kept). `--demos` keeps imitating the recordings as it goes, with a weight that fades over the run, so what was copied is not forgotten at once.
 
 To train and build a new policy into the server:
 
@@ -53,7 +54,9 @@ To train and build a new policy into the server:
 cd app
 python3 -m venv .venv && .venv/bin/pip install -r training/requirements.txt
 go build -o training/gym ./cmd/gym
-.venv/bin/python training/train.py --minutes 30
+./training/gym -demos demos.bin -samples 600000
+.venv/bin/python training/clone.py demos.bin --epochs 40 --out training/clone
+.venv/bin/python training/train.py --minutes 30 --init training/clone/checkpoint.pt --demos demos.bin
 .venv/bin/python training/plot.py
 ./training/gym -eval -policy training/runs/policy.json -secs 600
 cp training/runs/policy.json training/runs/policy_check.json websocket/
@@ -62,13 +65,14 @@ cp training/runs/policy.json training/runs/policy_check.json websocket/
 
 `-eval` runs the arena with half its bots learned (with `-policy` and `-small` to try policies not yet built in) and prints, for learned and rule bots alike, xp a minute, how long a life lasts, the share eaten, kills a minute, tiers gained a life, how much of a life a predator is near, and how much of that time it is out of reach. PyTorch for the CPU only is enough: `pip install torch --index-url https://download.pytorch.org/whl/cpu`.
 
-The built-in policies came from five rounds of training on 4 CPU cores, about 19,000 decisions a second, each going on from the last:
+The built-in policies came from six rounds of training on 4 CPU cores (about 19,000 decisions a second), each going on from the last:
 
-1. 35 minutes (39.5 million decisions) with a light death penalty (3) and no tier bonus: the reward a life rose from about -4 to 45 and the xp a life from 1 to 194, most of it in the first 5 million decisions. The bots fed as fast as the rule-driven ones but died far more: the reward paid much more for eating than it cost to die.
-2. 30 minutes (32.8 million) with the rewards now in `gym.go`: dying costs 25, losing all its health 2, and each tier evolved up earns 15, with lives up to 300 s. Longer lives and fewer deaths for a little xp, but no more tiers.
+1. 35 minutes (39.5 million decisions) with a light death penalty (3) and no tier bonus: the bots fed as fast as the rule-driven ones but died far more, since the reward paid much more for eating than it cost to die.
+2. 30 minutes (32.8 million) with the rewards now in `gym.go`: dying costs 25, losing all its health 2, each tier evolved up earns 15, and lives last up to 300 s. Longer lives and fewer deaths for a little xp.
 3. 30 minutes (33.7 million) with the refuge and diving numbers and the dive choice added.
-4. 30 minutes (36.8 million) with a reward of 0.05 for each step out of reach of every predator within 400 px (hidden, up a crag, in lava, under water: `refuged` in `gym.go`).
-5. 40 minutes for each of two networks, trained side by side from run 4 with the hiding reward raised to 0.2: the main one (39.5 million decisions, all tiers: `policy.json`) and the small creatures' own (39.1 million, agents born at tiers 1 to 4 whose lives end when they evolve past it: `--maxtier 3`, `policy_small.json`), which steers learned bots while they are small enough to hide and climb. In the gym the main network's lives reached about 1,750 decisions (175 s), 367 xp and 1.08 tiers gained; the small one's 1,170 decisions (they end on outgrowing tier 4), 245 xp and 1.4 tiers.
+4. 30 minutes (36.8 million) with a reward for each step out of reach of every predator within 400 px (hidden, up a crag, in lava, under water: `refuged` in `gym.go`).
+5. 40 minutes each for two networks side by side, with that reward raised to 0.2: the main one on all tiers (`policy.json`) and the small creatures' own on lives born at tiers 1 to 4 that end when they evolve past it (`--maxtier 3`, `policy_small.json`, which steers learned bots while they are small enough to hide and climb). They gained as much xp as the rule-driven bots, but no reward had taught them to hide: small ones were out of reach for 8% of the time a predator was near, against 34%. Hiding needs a run of right choices (go to the nearest fern, get well under it, stop) before its reward comes, and with predators rarely near, trial and error seldom stumbled on it.
+6. Behaviour cloning, then PPO: both networks were first taught to copy the rule-driven bots (40 epochs over 400,000 recorded decisions of small bots and 600,000 of all tiers; they then chose the rule bots' way 67-71% of the time, 56-57% with a predator near), which on its own gave hiding (18%) but less xp (262-274 a minute), then trained 35 minutes each with PPO (32 million decisions each) while imitating the recordings less and less (`--demos`, weight 0.5 fading to 0.05):
 
 ![learning curve, main network](app/training/learning_curve.png)
 
@@ -82,10 +86,12 @@ Against the rule-driven bots, in two 10-minute games with half the bots learned 
 | learned, run 2 | 331, 333 | 88, 92 | 49%, 43% | 0.64, 0.68 | | |
 | learned, run 3 | 329, 330 | 103, 97 | 40%, 39% | 0.82, 0.77 | | 6%, 6% (all) |
 | learned, run 4 | 339, 332 | 107, 115 | 31%, 25% | 0.92, 0.95 | 6%, 6% | 6%, 7% |
-| learned, run 5 (built in) | 346, 354 | 113, 112 | 25%, 23% | 0.99, 0.95 | 6%, 6% | 7%, 8% |
-| rule-driven | 351, 347 | 133, 141 | 17%, 18% | 1.26, 1.33 | 11%, 11% | 34%, 34% |
+| learned, run 5 | 346, 354 | 113, 112 | 25%, 23% | 0.99, 0.95 | 6%, 6% | 7%, 8% |
+| cloned only | 274, 262 | 113, 123 | 22%, 20% | 0.87, 0.85 | 10%, 10% | 18%, 18% |
+| learned, run 6: cloned, then PPO (built in) | 398, 387 | 128, 130 | 14%, 13% | 1.32, 1.25 | 8%, 9% | 18%, 21% |
+| rule-driven | 353, 366 | 139, 141 | 16%, 15% | 1.34, 1.41 | 13%, 13% | 35%, 35% |
 
-Each round has made them live longer and die less, and they now gain as much xp a minute as the rule-driven bots. But no reward so far has taught them to hide: even trained on small lives alone, with four times the hiding reward, small learned bots are out of reach for about 8% of the time a predator is near, against the rule-driven bots' 34%. What they learned instead is to keep away: a predator is near them about 6% of their lives, half as often as the rule-driven bots. Hiding needs a run of right choices (go to the nearest fern, get well under it, stop) before the reward comes, and with predators rarely near, trial and error seldom stumbles on it. The likely next step is to show them first: record the rule-driven bots' observations and choices, train the network to copy them (behaviour cloning), then carry on with PPO.
+Starting from a copy of the rule-driven bots and then improving on it did what five rounds of reinforcement learning alone could not: the learned bots now gain more xp a minute than the rule-driven ones (about 10% more), end eaten a little less often, and climb nearly as many tiers, with lives only about 10 s shorter. They hide about half as often as the rule bots, and keep away from predators more, a mix of the copied habit and what they found for themselves.
 
 The hub steps the arena `TICK_RATE` times a second (20 by default); the client draws a little in the past, between two states, so movement stays smooth.
 
