@@ -2,11 +2,12 @@
 """Price a change: alternated before/after pairs of the frame's and the tick's cost on the game VM, the one way
 (docs/contracts/perf.md, Method).
 
-usage: python tools/perf_pairs.py --pairs N --before <folder>
-  e.g. python tools/perf_pairs.py --pairs 5 --before ../../.worktrees/perf-base/app/arena
+usage: python tools/perf_pairs.py --pairs N --before <folder> [NAME=VALUE]...
+  e.g. python tools/perf_pairs.py --pairs 5 --before ../../.worktrees/perf-base/app/arena CROWD=40
 
 The after arm is this folder, the before arm <folder> (app/arena of a worktree of the same base without the change). Each run
-is one `tools/browser_job.py --build OUT=... node e2e/perf.cjs` job from its arm's own folder; pair i runs before first when i
+is one `tools/browser_job.py --build OUT=... [NAME=VALUE]... node e2e/perf.cjs` job from its arm's own folder, both arms
+with the same NAME=VALUE environment; pair i runs before first when i
 is odd and after first when it is even, so the VM's load drift falls on both arms. Every run's perf.json and log land under
 screenshots/pairs/<stamp>/ here; the summary (each metric's mean, range and N per arm, and each run's 1-minute VM load before
 it) is printed and written as summary.json there. A run that failed (a console error fails it) is listed with its reason and
@@ -35,7 +36,9 @@ def order(pairs: int) -> list[tuple[int, str]]:
 def metrics(rep: dict) -> dict[str, float]:
     """The numbers of one perf.json: the game's own frame, the server's tick, and the profiled page's counts."""
     g, t, f = rep["game"], rep["server"]["tick"], rep["frame"]
-    return {"cb ms": g["cb"], "cb p95 ms": g["cbP95"], "interval ms": g["interval"], "interval p95 ms": g["intervalP95"],
+    return {"cb ms": g["cb"], "cb p95 ms": g["cbP95"], "cb p99 ms": g["cbP99"], "cb over 16.7 ms": g["cbLong"],
+            "interval ms": g["interval"], "interval p95 ms": g["intervalP95"], "interval p99 ms": g["intervalP99"],
+            "intervals over 20 ms": g["long"], "message gap p95 ms": g["gapP95"], "gaps outrunning the buffer": g["starved"],
             "alloc KB/f": g["allocKB"], "GCs": g["gcs"], "tick p50 ms": t["p50"], "tick p95 ms": t["p95"],
             "profiled cb ms": f["cb"], "draws/f": f["draws"], "heap MB": rep["memory"]["heapMB"]}
 
@@ -56,9 +59,9 @@ def cell(m: dict[str, float] | None) -> str:
     return f"{m['mean']} ({m['min']:.3g}-{m['max']:.3g}, N={m['n']})" if m else "-"
 
 
-def run_one(folder: Path, rel: str, log: Path) -> dict:
-    """One perf job from `folder`; its report (or why there is none) and the VM load it ran under."""
-    argv = [sys.executable, "tools/browser_job.py", "--build", f"OUT={rel}", "node", "e2e/perf.cjs"]
+def run_one(folder: Path, rel: str, log: Path, env: list[str]) -> dict:
+    """One perf job from `folder` with the NAME=VALUE `env`; its report (or why there is none) and the VM load it ran under."""
+    argv = [sys.executable, "tools/browser_job.py", "--build", f"OUT={rel}", *env, "node", "e2e/perf.cjs"]
     p = subprocess.run(argv, cwd=folder, capture_output=True, text=True)
     log.write_text(p.stdout + p.stderr)
     rep_path = folder / rel / "perf.json"
@@ -71,9 +74,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--pairs", type=int, required=True)
     ap.add_argument("--before", type=Path, required=True, help="the before arm's app/arena")
+    ap.add_argument("env", nargs="*", metavar="NAME=VALUE", help="the jobs' environment, the same for both arms (CROWD=40)")
     a = ap.parse_args(argv)
     if a.pairs < 1 or not (a.before / "e2e" / "perf.cjs").is_file():
         ap.error("--pairs is at least 1 and --before an app/arena with e2e/perf.cjs")
+    if not all("=" in e for e in a.env):
+        ap.error("each environment entry is NAME=VALUE")
     trees = {"before": a.before.resolve(), "after": ROOT}
     stamp = time.strftime("%Y%m%d-%H%M%S")
     out = ROOT / "screenshots" / "pairs" / stamp
@@ -81,14 +87,14 @@ def main(argv: list[str]) -> int:
     runs = []
     for i, arm in order(a.pairs):
         rel = f"screenshots/pairs/{stamp}/{arm}-{i}"
-        r = run_one(trees[arm], rel, out / f"{arm}-{i}.log")
+        r = run_one(trees[arm], rel, out / f"{arm}-{i}.log", a.env)
         if trees[arm] != ROOT and (trees[arm] / rel).is_dir():
             shutil.copytree(trees[arm] / rel, ROOT / rel, dirs_exist_ok=True)
         vm = r["vm"] or {}
         runs.append({"pair": i, "arm": arm, "why": r["why"], "vm": vm, "metrics": metrics(r["rep"]) if r["rep"] else {}})
         print(f"{arm}-{i}: {r['why'] or 'ok'} | VM load {vm.get('load1Start', '-')} before", flush=True)
     s = summary(runs)
-    (out / "summary.json").write_text(json.dumps({"before": str(trees["before"]), "runs": runs, "summary": s}, indent=1))
+    (out / "summary.json").write_text(json.dumps({"before": str(trees["before"]), "env": a.env, "runs": runs, "summary": s}, indent=1))
     print("\n| metric | before | after |\n|---|---|---|")
     for k, arms in s.items():
         print(f"| {k} | {cell(arms.get('before'))} | {cell(arms.get('after'))} |")

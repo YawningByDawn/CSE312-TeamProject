@@ -211,6 +211,7 @@ type arena struct {
 	minBots             int            // bots the arena keeps however many players there are
 	learnedShare        float64        // the share of new bots steered by the trained policy (policy.go)
 	totalCreatures      int            // creatures bots fill the arena up to
+	crowd               int            // bots brought round a player as it spawns (crowdNear); 0 in play
 	botTimer            float64
 	world               []byte // the map as a "world" message, sent once to each connection
 	board               []byte // the leaderboard as JSON, refreshed each step
@@ -394,7 +395,9 @@ func (a *arena) add(name string, sp int, xp float64, bot *brain, biome string) *
 
 // spawn starts a player's new creature as the starter species, in the meadow.
 func (a *arena) spawn(name string) *creature {
-	return a.add(name, starter, 0, nil, meadow)
+	c := a.add(name, starter, 0, nil, meadow)
+	a.crowdNear(c)
+	return c
 }
 
 // remove takes a creature out at the next step, as when its player has gone for good.
@@ -862,6 +865,11 @@ func (a *arena) spawnBot() {
 	} else {
 		biome = meadow
 	}
+	a.addBot(sp, biome)
+}
+
+// addBot brings in a bot of species sp somewhere in a biome, part of the way through its tier.
+func (a *arena) addBot(sp int, biome string) *creature {
 	t := speciesList[sp].Tier
 	b := &brain{heading: a.rng.Float64() * 2 * math.Pi, wary: 0.6 + a.rng.Float64()*0.5, bold: 0.2 + a.rng.Float64()*0.5, lifespan: 90 + a.rng.Float64()*180}
 	if a.learnedShare > 0 && botPolicy != nil {
@@ -869,6 +877,33 @@ func (a *arena) spawnBot() {
 	}
 	c := a.add(a.botName(), sp, cumulativeXP(t)+a.rng.Float64()*tierNeed[t]*0.5, b, biome)
 	c.progress = c.xp - cumulativeXP(t)
+	return c
+}
+
+// crowdReach is how far round a player its crowd stands: on its screen.
+const crowdReach = 500.0
+
+// crowdNear brings in bots of any species up to botTopTier round c, each where it can get about, until a.crowd stand
+// within crowdReach: a crowd on the player's screen for the perf run (CROWD, e2e/perf.cjs).
+func (a *arena) crowdNear(c *creature) {
+	near := 0
+	for _, o := range a.creatures {
+		if o.bot != nil && math.Hypot(o.x-c.x, o.y-c.y) < crowdReach {
+			near++
+		}
+	}
+	for tries := 0; near < a.crowd && tries < 20*a.crowd; tries++ {
+		sp := a.rng.IntN(len(speciesList))
+		s := &speciesList[sp]
+		ang, d := a.rng.Float64()*2*math.Pi, crowdReach*(0.25+0.7*a.rng.Float64())
+		x, y := c.x+math.Cos(ang)*d, c.y+math.Sin(ang)*d
+		if s.Tier > botTopTier || x < 0 || y < 0 || x > worldW || y > worldH || !a.fits(s.Habitat, x, y) {
+			continue
+		}
+		b := a.addBot(sp, s.Home)
+		b.x, b.y = x, y
+		near++
+	}
 }
 
 // botName picks a name no living creature has, if a few tries find one.

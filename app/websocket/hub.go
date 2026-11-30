@@ -43,6 +43,7 @@ func RunHub() {
 	rate := tickRate()
 	ar := newArena(rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x67726f7665)), rate)
 	ar.learn(learnedBots())
+	ar.crowd, _ = strconv.Atoi(os.Getenv("CROWD")) // the perf run's crowd round each player (e2e/perf.cjs); unset in play
 	hubArena.Store(ar)
 	ticker := time.NewTicker(time.Second / time.Duration(rate))
 	for {
