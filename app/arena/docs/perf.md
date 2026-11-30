@@ -9,33 +9,27 @@ This page holds the measured state of Gobble Grove's frame and the arena's tick.
 - **cb** is the rAF callback: the game's CPU work in the frame, on the game's own page (no probe). **interval** is the time between frames. **tick** is `GET /api/tick` read at the end of the measured window, the client still live: the last 256 ticks.
 - **profiled** is the `?prof=1` page played the same way; its report covers its last 240 frames. Its ms are its probes' as much as the game's (a probe wraps every named function): it names where the frame goes; the game's own page gives what the frame costs.
 
-## The frame while playing (game VM, N=5 runs of `e2e/perf.cjs` through `tools/perf_pairs.py`, VM 1-minute load 0.65-1.0 before each)
+## The frame (game VM, `tools/perf_pairs.py`, N=5 a column, VM 1-minute load 0.26-1.18 before each run)
 
-| measure | mean (range) |
-|---|---|
-| cb mean ms (game's own page) | 0.63 (0.58-0.72) |
-| cb p95 ms | 0.94 (0.9-1.0) |
-| cb worst ms | 6.3 (4.4-7.3) |
-| interval median ms (p95) | 16.70 (16.72) |
-| intervals over 20 ms in ~1200 | 0 |
-| profiled cb mean ms | 0.95 (0.89-1.08) |
-| named by the profiler | 99.7% or more, unattributed under 0.004 ms |
-| canvas draw calls a frame | 201 (150-320) |
-| allocated a frame, profiled | 88 KB (84-93), 5.4 GCs (2-9) in its heap frames |
-| heap MB (profiled) | 13.4 (11.8-15.5) |
+Every picture is baked (`art/`, `src/creatures/`): the frame places cells and tiles. The columns are the arena alone and `CROWD=40` (forty creatures round the player).
 
-## The frame in a crowd (`CROWD=40`, game VM, `tools/perf_pairs.py`: live-drawn creatures N=5, baked N=4, VM 1-minute load 0.2-2.3)
-
-| measure | creatures drawn live | creatures baked |
+| measure | arena | crowd |
 |---|---|---|
-| cb mean ms (p95, p99, worst) | 2.53 (6.6, 9.3, 19.6) | 1.05 (2.5, 5.0, 11.5) |
-| intervals over 20 ms in ~1200 | 6 (1-14) | 3 (1-8) |
-| canvas calls a frame (draw calls) | 4,184 (769) | 1,046 (195) |
-| calls a frame from creatures and their outlines | 2,725 | 108 |
-| redundant state sets a frame | 357 | 52 |
-| heap MB (profiled) | 31.1 | 11.7 |
-| allocated a frame, profiled | 578 KB | 149 KB |
-| canvases and bitmaps alive, MB | 37.8, 12.1 MB | 24.3, 26.9 MB (the creature atlas 18.3 MB of it) |
+| cb mean ms (game's own page) | 0.65 (0.56-0.81) | 1.25 (0.79-1.79) |
+| cb p95, p99, worst ms | 0.96, 2.4, 6.8 | 2.9, 4.9, 9.3 |
+| frames over 16.7 ms in ~1200 | 0 | 0.2 (0-1) |
+| intervals over 20 ms in ~1200 | 2.2 (1-4) | 3.6 (2-5) |
+| profiled cb mean ms | 1.60 (1.08-2.04) | 1.94 (1.61-2.30) |
+| named by the profiler | 99.9% or more | 99.9% or more |
+| canvas calls a frame (draws) | 307 (179) | 383 (191) |
+| path ops, redundant state sets, reads a frame | 0.5, 12.6, 0.2 | 0.4, 19.8, 0.2 |
+| heap MB (profiled) | 11.3 | 13.7 |
+| allocated a frame, profiled | 89 KB | 123 KB |
+| canvases alive, MB with bitmaps | 59, 62.7 MB | 59, 62.7 MB |
+
+Of the 62.7 MB: the world sheet (`art/world.png`, 2048x3511) 28.8 MB, the creature atlas 19.1 MB, the view canvas 5.8 MB at 1600x900, the tiles (each a canvas, `src/art.ts`) and the HUD's panels the rest. The world sheet is 809 cells; the map's pieces (ponds, the lake, islands, lava, ice) are baked at fewer px than the owner's 2560x1440 screen shows them.
+
+A tile repeats from a canvas, never from an ImageBitmap: a pattern of an ImageBitmap drops the view canvas out of GPU compositing, and Chrome then paints the whole page and reads the view back about 17 times a frame (33.5 ms a frame in a crowd).
 
 ## What the long frames are (game VM, `e2e/perf.cjs` traced; crowd `CROWD=40` N=10 through `tools/perf_pairs.py`, VM CPUs 9-36% busy with other jobs; empty N=3, 6-7% busy)
 
@@ -97,15 +91,10 @@ Where it goes (pprof, share of the tick, inclusive): the policy's forward pass (
 How the frame draws (`src/scene.ts`, `src/hud.ts`):
 
 - **Culling** of the world's features (bushes, kelp, rocks, reefs, ponds, tar, lava, ice, islands, sources) is `inView`: a grid of 512-unit cells built once per list, each item in the cell of its middle, read in list order. No frame walks a whole list.
-- **Still pictures are baked.** Bushes, rocks, reefs, ice and the still part of each food source are painted once into a canvas of their own at the frame's zoom bucket (device pixels a world unit, rounded up to an eighth of an octave) and placed with one `drawImage`; `Stills` keeps only what its pass placed, so their memory follows the view. What moves is drawn live over them: a charred shrub's embers, a crystal's glow, the shine on bones, a hole's ripple, a vent's smoke.
-- **A food kind is one picture** at the bucket, turned and pulsing as it is placed; the ambrosia's glow is its own picture at its breathing alpha. Termites swarm live, in two fills.
-- **Kelp fronds are baked:** one sheet holds a frond in each of its two colours at 17 bends, from straight to the most the sway bends it, at the frame's bucket and the size of the world's longest frond, baked only in a frame with a clump in view. A clump is its disc (one fill), 18 fronds, each one `drawImage` turned to its tip, picked by its sway, mirrored for a negative sway and scaled to its length and width, and its six seed pods (one fill). Each clump's frond angles, lengths and pods are found once.
+- **The world is baked** (`scripts/bake/world.ts`, `python tools/browser_job.py node scripts/bake/bake.cjs`, a few seconds on the game VM): the ground's tiles (each wraps), the map's pieces (ponds, the lake, islands, lava, ice, tar, rocks, reefs), bushes, kelp, food, the places food grows, effects, statuses, weather and the HUD's marks are cells of one sheet, `art/world.png`, and its manifest. The ground (`src/ground.ts`) is the tiles as patterns, sheared a band a step along each border, and cells placed where the map has them; the river is its cross-section cell stretched along straight pieces of its course. What moves is a cell picked by phase: embers, glows, ripples, a frond by its sway. Nothing is painted in the frame but a HUD panel whose contents changed and the evolution tree while it is open.
 - **HUD panels:** the player's card and the leaderboard are canvases painted again only when what they show changes (`Panel`), placed with one draw call each.
 - **Creatures are baked** (`src/animals.ts`, `src/rig.ts`): the painters in `scripts/bake/` run offline (`python tools/browser_job.py SPECIES="$(node scripts/bake/species.cjs)" node scripts/bake/creatures.cjs`, about 12 s on the game VM) and record each species as a tree of parts and their cells in one atlas, `src/creatures/creatures.png` (4096x1168, 18.3 MB decoded, 2.7 MB PNG) and its manifest. Each cell carries eight light overlays at a quarter resolution and red and green ring silhouettes at 0.35; a tail is a cell per 0.3 rad of bend, a serpent 18 segments laid on its head's trail, feet planted by the rig. A creature is a `setTransform` and a `drawImage` per part, its ring the same per part beneath it; nothing is drawn into another canvas.
 
-The frame's costs by function, the run with the most draw calls (320, at sea), profiled self ms a frame: `place` (baked pictures) 0.11 at 56 draws, `drawFood` 0.09 (53 foods: a save, transform and restore each), `drawCover` 0.08 with 140 draws, nearly all kelp, HUD bars and dials about 30 draws.
-
-Baking costs `bake` about 0.04 ms a frame on average while playing, as features come into view, with single frames up to 1.1 ms (profiled) when many enter at once or the zoom crosses a bucket.
 
 The game's own page reads 0.0 KB allocated a frame and no GC in every run, as `performance.memory` moves in steps too coarse for one frame; the profiled page's 88 KB a frame is mostly its probes' boxing. The plain figure has not been checked against a heap profile.
 
