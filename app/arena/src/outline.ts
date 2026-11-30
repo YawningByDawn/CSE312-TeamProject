@@ -159,7 +159,12 @@ export function bakeCells(): void {
   h.clearRect(0, 0, clearW, clearH);
   if (stones) petrify(clearW, clearH);
   if (rings === 0) return;
-  for (let i = 0; i < 8; i++) h.drawImage(body.cv, 0, 0, usedW, usedH, Math.cos((i * TAU) / 8) * grow, Math.sin((i * TAU) / 8) * grow, usedW, usedH);
+  // each outlined cell alone, so no pixel between cells or past a short row is grown
+  for (let i = 0; i < n; i++) {
+    const { x, y, side, ring } = cells[i]!;
+    if (!ring) continue;
+    for (let k = 0; k < 8; k++) h.drawImage(body.cv, x, y, side, side, x + Math.cos((k * TAU) / 8) * grow, y + Math.sin((k * TAU) / 8) * grow, side, side);
+  }
   h.globalCompositeOperation = 'source-atop'; // the ring's colour at the silhouette's alpha, touching nothing outside the cell
   for (let i = 0; i < n; i++) {
     const { x, y, side, ring } = cells[i]!;
