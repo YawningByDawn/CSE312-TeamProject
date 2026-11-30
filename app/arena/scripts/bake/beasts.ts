@@ -1,9 +1,8 @@
 import { across, bend, type Ctx, type Draw, ell, eyes, feet, flippers, frames, glowEyes, onBody, paint, poly, serpent, shag, spine, stride, swing, tail, tailFin, TAU, teeth, wings } from './shapes';
 
 // The creatures that came with the biomes and the top tiers: the air line from the Meganeura to Quetzalcoatl, the
-// fire-walkers of the Ashen Peaks, the beasts of Frostmarch and Mirewood, more of the sea, and the last myths.
-// Tiamat, Quetzalcoatl and Ymir (tier 12) are out of the game for now; their painters stay for when they come back (the
-// bake bakes only the server's species). Each at a radius of 1, facing +x, at rest.
+// fire-walkers of the Ashen Peaks, the beasts of Frostmarch and Mirewood, more of the sea, and the last myths. Each at
+// a radius of 1, facing +x, at rest.
 
 /** A giant on two legs, seen from above: a broad back, a head in front, and arms in three parts, shoulder to fist,
  * swinging as it walks. */
@@ -299,37 +298,6 @@ const phoenix: Draw = (c) => {
   glowEyes(c, 0.56, 0.09, 0.04, '#fff6c0');
 };
 
-const quetzalcoatl: Draw = (c) => {
-  onBody(c, 0.35, () => {
-    for (const [span, fill, stroke] of [[1.55, '#2ab88a', '#0e6a4e'], [1.15, '#ffd23a', '#a87a18'], [0.8, '#e84a6a', '#8a1a34']] as const) {
-      wings(c, 0.35, span, fill, stroke, true, 7 * 0.6); // rainbow layers: green, gold, red
-    }
-  });
-  serpent(c, -2, 0.95, 0.5, '#3cc890', '#106a50', 0.38, () => {
-    c.lineWidth = 0.05;
-    for (const [k, color] of ['#e84a6a', '#ffd23a', '#2ab88a', '#5ab8ff', '#ffd23a', '#e84a6a'].entries()) { // a feathered ruff
-      const a = Math.PI * 0.6 + (k / 5) * Math.PI * 0.8;
-      ell(c, Math.cos(a) * 0.32, Math.sin(a) * 0.36, 0.16, 0.07, a);
-      paint(c, color, '#0e6a4e');
-    }
-    ell(c, 0.15, 0, 0.32, 0.24);
-    paint(c, '#3cc890', '#106a50');
-    poly(c, [[0.4, -0.06], [0.62, 0], [0.4, 0.06]]);
-    paint(c, '#ffd23a');
-    glowEyes(c, 0.22, 0.13, 0.05, '#fff6a0');
-  }, (line) => {
-    for (const p of line.slice(1, -2)) { // scales: a gold chevron on each segment
-      c.beginPath();
-      c.moveTo(...across(p, -0.12, -0.05));
-      c.lineTo(...across(p, 0, 0.05));
-      c.lineTo(...across(p, 0.12, -0.05));
-      c.strokeStyle = '#ffd23a';
-      c.lineWidth = 0.04;
-      c.stroke();
-    }
-  });
-};
-
 // ---- fire-walkers of the Ashen Peaks
 
 const salamander: Draw = (c) => {
@@ -576,26 +544,6 @@ const jotunn: Draw = (c) => {
   glowEyes(c, 0.42, 0.13, 0.05, '#bff8ff');
 };
 
-const ymir: Draw = (c) => {
-  c.lineWidth = 0.06;
-  giant(c, '#8a8478', '#3a362e', null);
-  // craggy stone and ice
-  for (const [x, y, r, ice] of [[-0.3, -0.4, 0.18, false], [0.05, 0.45, 0.16, true], [-0.45, 0.25, 0.15, false], [0.1, -0.2, 0.14, true], [-0.15, 0.05, 0.16, false]] as const) {
-    poly(c, [[x - r, y], [x - r * 0.3, y - r], [x + r, y - r * 0.4], [x + r * 0.6, y + r], [x - r * 0.5, y + r * 0.8]]);
-    paint(c, ice ? '#d8f0ff' : '#6a645a', '#3a362e');
-  }
-  ell(c, 0.25, 0, 0.38, 0.36);
-  paint(c, '#9a9488', '#3a362e');
-  for (let k = 0; k < 5; k++) { // an ice crown
-    const a = Math.PI * 0.6 + k * Math.PI * 0.2;
-    const x = 0.2 + Math.cos(a) * 0.32;
-    const y = Math.sin(a) * 0.3;
-    poly(c, [[x - Math.sin(a) * 0.06, y + Math.cos(a) * 0.06], [x + Math.cos(a) * 0.22, y + Math.sin(a) * 0.22], [x + Math.sin(a) * 0.06, y - Math.cos(a) * 0.06]]);
-    paint(c, '#bff0ff', '#5a9ab8');
-  }
-  glowEyes(c, 0.45, 0.14, 0.055, '#9ff4ff');
-};
-
 const frostWyrm: Draw = (c) => {
   c.lineWidth = 0.06;
   onBody(c, 0, () => feet(c, 0.35, 0.42, 0.14, 0.1, '#8ab0cc', '#3a5a74', 8));
@@ -722,42 +670,6 @@ const jormungandr: Draw = (c) => {
   });
 };
 
-const tiamat: Draw = (c) => {
-  c.lineWidth = 0.06;
-  tail(c, -0.6, 1.2, 0.55, '#4a2a6a', '#1e0f30');
-  flippers(c, 0.1, 0.55, 0.6, '#3a6a8a', '#1e0f30');
-  ell(c, -0.1, 0, 0.85, 0.7);
-  paint(c, '#4a2a6a', '#1e0f30');
-  for (let i = 0; i < 7; i++) {
-    poly(c, [[-0.7 + i * 0.2, 0], [-0.62 + i * 0.2, -0.1], [-0.55 + i * 0.2, 0], [-0.62 + i * 0.2, 0.1]]);
-    paint(c, '#6ad8e8');
-  }
-  const heads: [number, string][] = [[-0.9, '#6a3a9a'], [-0.45, '#3a8aa8'], [0, '#8a3aa8'], [0.45, '#3a8aa8'], [0.9, '#6a3a9a']];
-  for (const [k, [ang, color]] of heads.entries()) {
-    swing(c, { at: [0.35, 0], w: 2.5, ph: k * 1.3, rot: 0.15 }, () => {
-      c.lineCap = 'round';
-      const hx = 0.35 + Math.cos(ang) * 1.05;
-      const hy = Math.sin(ang) * 1.05;
-      for (const [col, w] of [['#1e0f30', 0.24], [color, 0.16]] as const) {
-        c.strokeStyle = col;
-        c.lineWidth = w;
-        c.beginPath();
-        c.moveTo(0.35, 0);
-        c.quadraticCurveTo(0.35 + Math.cos(ang) * 0.6, Math.sin(ang) * 0.3, hx, hy);
-        c.stroke();
-      }
-      c.save();
-      c.translate(hx, hy);
-      c.rotate(ang);
-      c.lineWidth = 0.05;
-      ell(c, 0.08, 0, 0.22, 0.15);
-      paint(c, color, '#1e0f30');
-      glowEyes(c, 0.12, 0.08, 0.035, '#ff6ad8');
-      c.restore();
-    });
-  }
-};
-
 export const BEASTS: Record<string, Draw> = {
   Meganeura: meganeura,
   Archaeopteryx: archaeopteryx,
@@ -781,9 +693,6 @@ export const BEASTS: Record<string, Draw> = {
   Jormungandr: jormungandr,
   Phoenix: phoenix,
   'Frost Wyrm': frostWyrm,
-  Tiamat: tiamat,
-  Quetzalcoatl: quetzalcoatl,
-  Ymir: ymir,
 };
 
 /** The main colour of each species, for its sparks when it is eaten. */
@@ -792,5 +701,5 @@ export const BEAST_COLOR: Record<string, string> = {
   Dimetrodon: '#d8602e', Pelagornis: '#d8dee6', 'Woolly Rhino': '#8a6a4a', Ichthyosaur: '#5a7a9a', Quetzalcoatlus: '#e8e2d6',
   Sarcosuchus: '#5a6a3a', Argentavis: '#3a2e26', 'Cave Bear': '#6a5e52', Livyatan: '#4a5058', Yeti: '#f4f8fc', Roc: '#c8902e',
   Fenrir: '#3a3e48', Thunderbird: '#2a4a80', Jotunn: '#7aa4c8', Jormungandr: '#2a5a3a', Phoenix: '#ff8a2a',
-  'Frost Wyrm': '#a8cce4', Tiamat: '#4a2a6a', Quetzalcoatl: '#3cc890', Ymir: '#8a8478',
+  'Frost Wyrm': '#a8cce4',
 };

@@ -1,5 +1,5 @@
 // The creatures: baked parts placed along their rigs. Every picture is a cell of the creature atlas
-// (src/creatures/, written by scripts/bake/creatures.cjs from the painters in scripts/bake/); each species is a tree of
+// (src/creatures/, written by scripts/bake/bake.cjs from the painters in scripts/bake/); each species is a tree of
 // parts (Node) its bake recorded, and a frame only places cells: a setTransform and a drawImage each, no path.
 // The light comes from the top left of the screen whichever way a creature faces: a lit cell has an overlay for each of
 // LIGHTS directions in its own frame, white toward the light and dark away from it with a gloss on its big round parts,

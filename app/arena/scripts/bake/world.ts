@@ -1,15 +1,15 @@
-// The world's painters, run offline by bake.cjs in a browser: every picture of the world that is the same on every map
+// The world's painters, run offline by bake.cjs (world) in a browser: every picture of the world that is the same on every map
 // (the ground's tiles, ferns, kelp, food, the places food grows, effects, weather, the crown) painted once and packed
 // into art/ (two sheets, art/world.png and art/over.png, their cells in art/world.json; each tile its own PNG). The game
 // places these pictures and never paints them. The map the server lays out at random (the coast, the borders, the river
 // and lake, ponds, tar, lava, ice and crags) is these tiles and cells placed where the map has them (src/ground.ts).
 import creatures from '../../src/creatures/creatures.json';
 import { STYLE_COLOR } from '../../src/palette';
+import { bounds, canvas, ctx, type Ctx, pack, type Pic } from './sheet';
 
 /** Each species' main colour, from the creature bake: the sparks when it is eaten. */
 const BODY_COLOR = Object.fromEntries(Object.entries(creatures.species as Record<string, { color: string }>).map(([k, v]) => [k, v.color]));
 
-type Ctx = CanvasRenderingContext2D;
 const TAU = Math.PI * 2;
 
 /** A small seeded random, as the game's painters used it, so a picture comes out the same at every bake. */
@@ -23,73 +23,25 @@ function seeded(seed: number): () => number {
   };
 }
 
-// ---- the packer
+// ---- the cells
 
-interface Painted { name: string; cv: HTMLCanvasElement; k: number; ox: number; oy: number; page: number }
-const painted: Painted[] = [];
-/** The sheet the cells painted now go on: 0 the ground's (drawn before the creatures), 1 what is drawn with and over them.
- * A canvas plays what it has recorded to the GPU mid-frame whenever the images it has drawn pass 32 MiB (Chrome's
- * pinned-image limit), so sheet 1 and the creature atlas fit under that together, and sheet 0 is drawn before both. */
-let page = 0;
+/** The two sheets' pictures by name. Sheet 0 is the ground's (drawn before the creatures), sheet 1 what is drawn with and
+ * over them. A canvas plays what it has recorded to the GPU mid-frame whenever the images it has drawn pass 32 MiB
+ * (Chrome's pinned-image limit), so sheet 1 and the creature atlas fit under that together, and sheet 0 is drawn first. */
+const sheets = [new Map<string, Pic>(), new Map<string, Pic>()];
+let page = 0; // the sheet the cells painted now go on
 
 /** A cell: painted in its own space over x0, y0 to x1, y1 at k px a unit, its origin at 0, 0 there, and trimmed to what
  * it drew. */
 function cell(name: string, k: number, x0: number, y0: number, x1: number, y1: number, paint: (g: Ctx) => void): void {
-  const cv = document.createElement('canvas');
-  cv.width = Math.ceil((x1 - x0) * k);
-  cv.height = Math.ceil((y1 - y0) * k);
-  const g = cv.getContext('2d', { willReadFrequently: true })!;
+  const cv = canvas((x1 - x0) * k, (y1 - y0) * k);
+  const g = ctx(cv);
   g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
   paint(g);
-  const { data, width, height } = g.getImageData(0, 0, cv.width, cv.height);
-  let l = width, t = height, r = -1, b = -1;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (data[(y * width + x) * 4 + 3]! === 0) continue;
-      if (x < l) l = x;
-      if (x > r) r = x;
-      if (y < t) t = y;
-      if (y > b) b = y;
-    }
-  }
-  if (r < 0) throw new Error(`cell ${name} painted nothing`);
-  if (l === 0 || t === 0 || r === width - 1 || b === height - 1) throw new Error(`cell ${name} reaches its box's edge: grow the box`);
-  const out = document.createElement('canvas');
-  out.width = r - l + 1;
-  out.height = b - t + 1;
-  out.getContext('2d')!.drawImage(cv, -l, -t);
-  painted.push({ name, cv: out, k, ox: -x0 * k - l, oy: -y0 * k - t, page });
-}
-
-/** The cells of sheet `sheetNo`, tallest first along shelves, 2 px apart; and the manifest's entry for each:
- * [x, y, w, h, k, ox, oy, sheet] (its rect, k px a unit of its space, its origin in px from its corner). */
-function pack(width: number, sheetNo: number): { png: string; cells: Record<string, number[]> } {
-  const mine = painted.filter((p) => p.page === sheetNo);
-  const order = [...mine].sort((p, q) => q.cv.height - p.cv.height || p.name.localeCompare(q.name));
-  const at = new Map<Painted, [number, number]>();
-  let x = 2, y = 2, shelf = 0;
-  for (const p of order) {
-    if (p.cv.width + 4 > width) throw new Error(`cell ${p.name} is wider than the sheet`);
-    if (x + p.cv.width + 2 > width) {
-      x = 2;
-      y += shelf + 2;
-      shelf = 0;
-    }
-    at.set(p, [x, y]);
-    x += p.cv.width + 2;
-    shelf = Math.max(shelf, p.cv.height);
-  }
-  const sheet = document.createElement('canvas');
-  sheet.width = width;
-  sheet.height = y + shelf + 2;
-  const g = sheet.getContext('2d')!;
-  const cells: Record<string, number[]> = {};
-  for (const p of [...mine].sort((a, b) => a.name.localeCompare(b.name))) {
-    const [px, py] = at.get(p)!;
-    g.drawImage(p.cv, px, py);
-    cells[p.name] = [px, py, p.cv.width, p.cv.height, p.k, +p.ox.toFixed(3), +p.oy.toFixed(3), sheetNo];
-  }
-  return { png: sheet.toDataURL('image/png'), cells };
+  const b = bounds(cv);
+  if (!b) throw new Error(`cell ${name} painted nothing`);
+  if (b.x === 0 || b.y === 0 || b.x + b.w === cv.width || b.y + b.h === cv.height) throw new Error(`cell ${name} reaches its box's edge: grow the box`);
+  sheets[page]!.set(name, { cv, ...b, k, ox: -x0 * k, oy: -y0 * k });
 }
 
 // ---- the ground's tiles: 384 px, one a world unit, repeating
@@ -1542,12 +1494,8 @@ function weather(): void {
   }
 }
 
-declare global {
-  interface Window { __bake: () => Record<string, string> }
-}
-
 /** The bake: each file's contents, a PNG as a data URL and the manifest as JSON text. */
-window.__bake = () => {
+export function files(): Record<string, string> {
   const data: Record<string, unknown> = {};
   groundTiles();
   food(data);
@@ -1558,10 +1506,14 @@ window.__bake = () => {
   bushes(data);
   kelp(data);
   particles(data);
-  const sheets = ['world', 'over'].map((name, i) => ({ name: `${name}.png`, ...pack(2048, i) }));
-  const cells = Object.assign({}, ...sheets.map((s) => s.cells)) as Record<string, number[]>;
-  const files: Record<string, string> = Object.fromEntries([...sheets.map((s) => [s.name, s.png]), ...Object.entries(tiles).map(([k, v]) => [`${k}.png`, v])]);
-  const rows = Object.entries(cells).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`); // a cell a line
-  files['world.json'] = `{"sheets": ${JSON.stringify(sheets.map((s) => s.name))}, "tiles": ${JSON.stringify(Object.keys(tiles))},\n"data": ${JSON.stringify(data)},\n"cells": {\n${rows.join(',\n')}\n}}\n`;
-  return files;
-};
+  const names = ['world.png', 'over.png'];
+  const out: Record<string, string> = Object.fromEntries(Object.entries(tiles).map(([k, v]) => [`${k}.png`, v]));
+  const rows: string[] = [];
+  sheets.forEach((pics, i) => {
+    const { cv, cells } = pack(pics, 2048);
+    out[names[i]!] = cv.toDataURL('image/png');
+    for (const [k, v] of Object.entries(cells)) rows.push(`  ${JSON.stringify(k)}: ${JSON.stringify([...v, i])}`); // a cell a line
+  });
+  out['world.json'] = `{"sheets": ${JSON.stringify(names)}, "tiles": ${JSON.stringify(Object.keys(tiles))},\n"data": ${JSON.stringify(data)},\n"cells": {\n${rows.join(',\n')}\n}}\n`;
+  return out;
+}

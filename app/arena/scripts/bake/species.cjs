@@ -1,5 +1,5 @@
 // Prints each species the server has and its radius in world px, as JSON: species.go's kind("Name", tier, ...) and
-// tierR. The creature bake's job reads it as SPECIES (creatures.cjs): the job's copy holds app/arena alone.
+// tierR. The creature bake's job reads it as SPECIES (bake.cjs creatures): the job's copy holds app/arena alone.
 const fs = require('node:fs');
 const path = require('node:path');
 
