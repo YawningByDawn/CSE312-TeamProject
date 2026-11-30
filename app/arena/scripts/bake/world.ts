@@ -98,7 +98,13 @@ function tile(name: string, base: string, seed: number, paint: (g: Ctx, rnd: () 
   const g = cv.getContext('2d')!;
   g.fillStyle = base;
   g.fillRect(0, 0, TILE, TILE);
-  paint(g, seeded(seed));
+  for (const ox of [-TILE, 0, TILE]) { // painted again a tile over each way, so what crosses an edge comes in the other: the tile wraps
+    for (const oy of [-TILE, 0, TILE]) {
+      g.setTransform(1, 0, 0, 1, ox, oy);
+      paint(g, seeded(seed));
+    }
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0);
   tiles[`tile-${name}`] = cv.toDataURL('image/png');
   tileCanvas[name] = cv;
 }

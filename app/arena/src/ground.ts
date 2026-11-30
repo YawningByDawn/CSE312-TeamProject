@@ -449,8 +449,15 @@ function coast(c: Ctx, L: Layout, v: Rect, i0: number, i1: number, beach: boolea
   for (let i = i0; i < i1; i++) {
     const a = w.coast[i]!;
     const b = w.coast[i + 1]!;
-    if (Math.min(a, b) - 132 > v.x1 || Math.max(a, b) + 4 < v.x0) continue;
+    if (Math.min(a, b) - 132 > v.x1) continue;
     const y = i * cs;
+    if (Math.max(a, b) + 4 < v.x0) { // the coast west of the view: only the sea, square to it
+      if (beach) {
+        world(c, v);
+        c.fillRect(v.x0, y, east - v.x0, cs + 1);
+      }
+      continue;
+    }
     shear(c, v, (b - a) / cs, y, true);
     const d = east - Math.min(a, b);
     if (d > 0) c.fillRect(a, y, d, cs + 1); // one past the step so the next sheared fill covers the AA seam
