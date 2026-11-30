@@ -34,24 +34,30 @@ interface Cell {
   stone: boolean;
 }
 const cells: Cell[] = [];
+const order: number[] = []; // this frame's cells, biggest first, as the sheets pack them
 let n = 0; // cells this frame
 let stones = 0; // of them stone
 let rings = 0; // of them outlined
-let rowX = 0;
-let rowY = 0;
-let rowH = 0;
-let usedW = 0;
-let opened = false; // the sheets fitted and cleared for this frame's cells
-let dirtyW = 0; // what the last frame drew on the sheets
-let dirtyH = 0;
+let packed = false; // this frame's cells placed on the sheets
 let grow = 0; // the outline's width this frame, device px
 let pad = 0; // round each cell's drawing, device px: room for its outline to grow
 let world: DOMMatrix | null = null; // the world's transform this frame
 
-/** Starts a frame's cells: none. */
+const bigger = (p: number, q: number): number => cells[q]!.side - cells[p]!.side;
+
+/** Starts a frame's cells: none, the last frame's cleared from both sheets cell by cell (all either drew stays in its cells). */
 export function startCells(): void {
-  n = stones = rings = rowX = rowY = rowH = usedW = 0;
-  opened = false;
+  const b = body.g;
+  const h = halo.g;
+  b.setTransform(1, 0, 0, 1, 0, 0);
+  h.setTransform(1, 0, 0, 1, 0, 0);
+  for (let i = 0; i < n; i++) {
+    const { x, y, side } = cells[i]!;
+    b.clearRect(x, y, side, side);
+    h.clearRect(x, y, side, side);
+  }
+  n = stones = rings = 0;
+  packed = false;
 }
 
 /** Plans a cell for a creature of radius r at x, y (world, under `c`'s transform), outlined in `ring` or not, stone or not: its index. */
@@ -60,47 +66,57 @@ export function cell(c: Ctx, x: number, y: number, r: number, scale: number, rin
   grow = WIDTH * (m.a / scale);
   pad = Math.ceil(grow) + 1;
   const half = Math.ceil(REACH * r * m.a) + pad;
-  const side = half * 2;
-  if (rowX > 0 && rowX + side > SHEET_W) {
-    rowX = 0;
-    rowY += rowH;
-    rowH = 0;
-  }
   const at = (cells[n] ??= { x: 0, y: 0, side: 0, ox: 0, oy: 0, ring, stone });
-  at.x = rowX;
-  at.y = rowY;
-  at.side = side;
+  at.side = half * 2;
   at.ox = Math.round(m.a * x + m.e) - half;
   at.oy = Math.round(m.d * y + m.f) - half;
   at.ring = ring;
   at.stone = stone;
   if (stone) stones++;
   if (ring) rings++;
-  rowX += side;
-  rowH = Math.max(rowH, side);
-  usedW = Math.max(usedW, rowX);
   return n++;
 }
 
+/** Packs the frame's cells in rows, biggest first so a row's cells are near its height, and grows the sheets (in steps,
+ * never shrinking, a resize clearing them) to hold them. */
+function pack(): void {
+  order.length = 0;
+  for (let i = 0; i < n; i++) order.push(i);
+  order.sort(bigger);
+  let rowX = 0;
+  let rowY = 0;
+  let rowH = 0;
+  let usedW = 0;
+  for (const i of order) {
+    const at = cells[i]!;
+    if (rowX > 0 && rowX + at.side > SHEET_W) {
+      rowX = 0;
+      rowY += rowH;
+      rowH = 0;
+    }
+    at.x = rowX;
+    at.y = rowY;
+    rowX += at.side;
+    rowH = Math.max(rowH, at.side);
+    usedW = Math.max(usedW, rowX);
+  }
+  const w = Math.max(body.cv.width, Math.ceil(usedW / STEP) * STEP);
+  const h = Math.max(body.cv.height, Math.ceil((rowY + rowH) / STEP) * STEP);
+  if (w === body.cv.width && h === body.cv.height) return;
+  body.cv.width = halo.cv.width = w;
+  body.cv.height = halo.cv.height = h;
+}
+
 /**
- * The context to draw cell i's creature into, clipped to the cell, which the caller restores once it is drawn. The
- * frame's first call grows the sheets (in steps, never shrinking) to hold every planned cell and clears what the last
- * frame drew.
+ * The context to draw cell i's creature into, clipped to the cell, which the caller restores once it is drawn; the
+ * frame's first call packs every planned cell.
  */
 export function cellContext(i: number): Ctx {
-  const g = body.g;
-  if (!opened) {
-    opened = true;
-    const w = Math.max(body.cv.width, Math.ceil(usedW / STEP) * STEP);
-    const h = Math.max(body.cv.height, Math.ceil((rowY + rowH) / STEP) * STEP);
-    if (w !== body.cv.width || h !== body.cv.height) {
-      body.cv.width = halo.cv.width = w; // a resize clears them
-      body.cv.height = halo.cv.height = h;
-    } else {
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.clearRect(0, 0, Math.max(usedW, dirtyW), Math.max(rowY + rowH, dirtyH));
-    }
+  if (!packed) {
+    packed = true;
+    pack();
   }
+  const g = body.g;
   const at = cells[i]!;
   const m = world!;
   g.save();
@@ -116,7 +132,7 @@ export function cellContext(i: number): Ctx {
  * Turns the stone cells grey at their own luminosity, a little darker, keeping each silhouette: the halo sheet holds the
  * cells' inverse silhouettes while the body sheet's are painted over. Only bounded compositing, so no other cell is touched.
  */
-function petrify(clearW: number, clearH: number): void {
+function petrify(): void {
   const b = body.g;
   const h = halo.g;
   for (let i = 0; i < n; i++) {
@@ -139,25 +155,18 @@ function petrify(clearW: number, clearH: number): void {
     b.fillRect(x, y, side, side);
     b.globalCompositeOperation = 'destination-out';
     b.drawImage(halo.cv, x, y, side, side, x, y, side, side);
+    h.clearRect(x, y, side, side);
   }
   b.globalCompositeOperation = 'source-over';
   h.globalCompositeOperation = 'source-over';
-  h.clearRect(0, 0, clearW, clearH);
 }
 
 /** Turns the stone cells grey and grows every outlined cell's silhouette into the halo sheet in its ring's colour: once a frame, after the cells are drawn. */
 export function bakeCells(): void {
   if (n === 0) return;
   const h = halo.g;
-  const usedH = rowY + rowH;
-  const clearW = Math.max(usedW, dirtyW);
-  const clearH = Math.max(usedH, dirtyH);
-  dirtyW = usedW;
-  dirtyH = usedH;
-  h.setTransform(1, 0, 0, 1, 0, 0);
   h.globalCompositeOperation = 'source-over';
-  h.clearRect(0, 0, clearW, clearH);
-  if (stones) petrify(clearW, clearH);
+  if (stones) petrify();
   if (rings === 0) return;
   // each outlined cell alone, so no pixel between cells or past a short row is grown
   for (let i = 0; i < n; i++) {
