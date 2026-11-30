@@ -71,7 +71,7 @@ const TIPS = [
   'Ginkgo trees, termite mounds and nests keep growing food, and the meat on a fallen giant\'s bones grows back. Watch for a glowing starfruit!',
   'Devil Frogs hide under water, and lead to the sea.',
   'Red outlines can eat you; green ones you can eat.',
-  'Skills hurt anything, bigger creatures less. Stay once a tier for a stat point, and make yours hurt more.',
+  'Skills hurt anything, bigger creatures less. Spend an evolution\'s stat point on your skill to make it hurt more.',
   'The bigger you are, the faster you get hungry: big creatures have to hunt.',
   'Land creatures crawl in the sea, and sea creatures flop on land. Fliers go anywhere.',
   'Bots never grow past tier 7: the mythical tiers are for players.',
