@@ -139,6 +139,7 @@ def main():
     p.add_argument('--hurt', type=float, help="the penalty for losing all its health (the gym's default if not given)")
     p.add_argument('--tier', type=float, help="the reward for each tier evolved up (the gym's default if not given)")
     p.add_argument('--kill', type=float, help="the reward for each creature eaten, times what it was worth (the gym's default if not given)")
+    p.add_argument('--hit', type=float, help="the reward for each whole max health of others' taken away (the gym's default if not given)")
     p.add_argument('--still', type=float, help="the penalty for each step hardly moving without hiding (the gym's default if not given)")
     p.add_argument('--hide', type=float, help="the reward for each step out of reach of every predator near it (the gym's default if not given)")
     p.add_argument('--mintier', type=int, help='the lowest tier agents are born at, counting from 0')
@@ -157,7 +158,7 @@ def main():
     os.makedirs(args.out, exist_ok=True)
 
     extra = []
-    for flag, v in (('-max', args.max_steps), ('-death', args.death), ('-hurt', args.hurt), ('-tier', args.tier), ('-hide', args.hide), ('-kill', args.kill), ('-still', args.still),
+    for flag, v in (('-max', args.max_steps), ('-death', args.death), ('-hurt', args.hurt), ('-tier', args.tier), ('-hide', args.hide), ('-kill', args.kill), ('-hit', args.hit), ('-still', args.still),
                     ('-mintier', args.mintier), ('-maxtier', args.maxtier)):
         if v is not None:
             extra += [flag, str(v)]

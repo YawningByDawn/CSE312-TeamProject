@@ -24,6 +24,7 @@ func main() {
 	tier := flag.Float64("tier", d.Tier, "the reward for each tier an agent evolves up")
 	hide := flag.Float64("hide", d.Hide, "the reward for each step out of reach of every predator near it")
 	kill := flag.Float64("kill", d.Kill, "the reward for each creature eaten, times what it was worth")
+	hit := flag.Float64("hit", d.Hit, "the reward for each whole max health of others' taken away, times what they were worth")
 	still := flag.Float64("still", d.Still, "the penalty for each step an agent hardly moves without hiding")
 	minTier := flag.Int("mintier", d.MinTier, "the lowest tier agents are born at, counting from 0")
 	maxTier := flag.Int("maxtier", d.MaxTier, "the highest tier agents are born at; one that evolves past it ends its life")
@@ -71,7 +72,7 @@ func main() {
 		json.NewEncoder(os.Stdout).Encode(map[string]websocket.EvalResult{"learned": learned, "rule": rule})
 		return
 	}
-	cfg := websocket.GymConfig{Agents: *agents, Seed: *seed, Repeat: *repeat, MaxSteps: *maxSteps, Hurt: *hurt, Death: *death, Tier: *tier, Hide: *hide, Kill: *kill, Still: *still, MinTier: *minTier, MaxTier: *maxTier}
+	cfg := websocket.GymConfig{Agents: *agents, Seed: *seed, Repeat: *repeat, MaxSteps: *maxSteps, Hurt: *hurt, Death: *death, Tier: *tier, Hide: *hide, Kill: *kill, Hit: *hit, Still: *still, MinTier: *minTier, MaxTier: *maxTier}
 	if err := websocket.RunGym(cfg, os.Stdin, os.Stdout); err != nil {
 		log.Fatal(err)
 	}

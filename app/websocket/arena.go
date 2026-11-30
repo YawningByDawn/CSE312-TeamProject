@@ -144,6 +144,7 @@ type creature struct {
 	hidden, wet            bool
 	kills                  int
 	killWorth              float64 // its kills, each counted at what it was worth (preyWorth): for the gym's reward
+	dealt                  float64 // the hurt it has done others, as shares of their max health times what they were worth
 	born                   float64 // arena clock
 	dead                   *death  // set the tick it dies
 }
@@ -737,7 +738,11 @@ func push(p, q *creature, d, reach float64) {
 // hurt takes dmg from the victim, never more than maxHitShare of its health, and knocks it away from `by` (toward it,
 // for a negative knock); a hurt that empties its hp eats it.
 func (a *arena) hurt(by, victim *creature, dmg, knock float64) {
-	victim.hp -= min(dmg, maxHitShare*victim.maxHP())
+	dmg = min(dmg, maxHitShare*victim.maxHP())
+	if by != victim {
+		by.dealt += min(dmg, max(0, victim.hp)) / victim.maxHP() * preyWorth(by.tier()-victim.tier())
+	}
+	victim.hp -= dmg
 	victim.hurtAt = a.clock
 	if d := math.Hypot(victim.x-by.x, victim.y-by.y); d > 0.001 {
 		victim.vx += (victim.x - by.x) / d * knock

@@ -32,7 +32,8 @@ const (
 	hurtPenalty  = 2.0  // for losing all its health
 	deathPenalty = 25.0 // for dying: about half what a life of eating earns
 	tierReward   = 40.0 // for each tier it evolves up
-	killReward   = 20.0 // for each creature it eats, times what that was worth (preyWorth: little for the much smaller)
+	killReward   = 60.0 // for each creature it eats, times what that was worth (preyWorth: little for the much smaller)
+	hitReward    = 10.0 // for each whole max health of others' it takes away, times what they were worth
 	hideReward   = 0.2  // for each step out of reach of every predator near it
 	stillPenalty = 0.1  // for each step it hardly moves, unless it is out of reach of a predator near it (hiding)
 	stillStep    = 5.0  // px a step under which it hardly moved
@@ -75,22 +76,23 @@ type GymConfig struct {
 	Tier     float64 // the reward for each tier it evolves up
 	Hide     float64 // the reward for each step out of reach of every predator near it
 	Kill     float64 // the reward for each creature eaten, times what it was worth
+	Hit      float64 // the reward for each whole max health of others' taken away, times what they were worth
 	Still    float64 // the penalty for each step it hardly moves without hiding
 	MinTier  int     // the tiers agents are born at, counting from 0
 	MaxTier  int     // and the most they may be: an agent that evolves past it ends its life (with the tier reward)
 }
 
 type agent struct {
-	c                   *creature
-	startXP, lastXP, hp float64
-	startTier, lastTier int
-	x, y, killWorth     float64
-	steps               int
+	c                      *creature
+	startXP, lastXP, hp    float64
+	startTier, lastTier    int
+	x, y, killWorth, dealt float64
+	steps                  int
 }
 
 // DefaultGym is the gym as cmd/gym runs it unless told otherwise.
 func DefaultGym() GymConfig {
-	return GymConfig{Agents: 64, Seed: 1, Repeat: 2, MaxSteps: 3000, Hurt: hurtPenalty, Death: deathPenalty, Tier: tierReward, Hide: hideReward, Kill: killReward, Still: stillPenalty,
+	return GymConfig{Agents: 64, Seed: 1, Repeat: 2, MaxSteps: 3000, Hurt: hurtPenalty, Death: deathPenalty, Tier: tierReward, Hide: hideReward, Kill: killReward, Hit: hitReward, Still: stillPenalty,
 		MinTier: 0, MaxTier: botTopTier}
 }
 
@@ -170,7 +172,7 @@ func RunGym(cfg GymConfig, in io.Reader, out io.Writer) error {
 			if t := c.tier(); t > g.lastTier {
 				rw += cfg.Tier * float64(t-g.lastTier)
 			}
-			rw += cfg.Kill * (c.killWorth - g.killWorth)
+			rw += cfg.Kill*(c.killWorth-g.killWorth) + cfg.Hit*(c.dealt-g.dealt)
 			threatened, safe := a.refuged(c)
 			if safe && c.dead == nil {
 				rw += cfg.Hide
@@ -178,7 +180,7 @@ func RunGym(cfg GymConfig, in io.Reader, out io.Writer) error {
 			if c.dead == nil && math.Hypot(c.x-g.x, c.y-g.y) < stillStep && !(threatened && safe) {
 				rw -= cfg.Still // standing about where hiding does it no good
 			}
-			g.x, g.y, g.killWorth = c.x, c.y, c.killWorth
+			g.x, g.y, g.killWorth, g.dealt = c.x, c.y, c.killWorth, c.dealt
 			g.lastXP, g.hp, g.lastTier = c.xp, max(0, c.hp), c.tier()
 			dones[i], xps[i], tiers[i] = 0, float32(c.xp-g.startXP), uint8(c.tier()-g.startTier)
 			if c.dead != nil || g.steps >= cfg.MaxSteps || c.tier() > cfg.MaxTier {
