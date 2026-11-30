@@ -355,14 +355,6 @@ kbd {
   -webkit-text-stroke: 0.2px rgba(35, 63, 39, 0.6);
 }
 
-.evolve-opt.stay {
-  background: #f3ecda;
-}
-
-.evolve-opt small.once {
-  font-weight: 900;
-  color: var(--accent-dark);
-}
 
 .evolve-opt:hover {
   border-color: var(--accent);
@@ -771,7 +763,7 @@ kbd {
     bottom: 118px;
   }
 
-  .evolve-opt:not(.stay) small:not(.habitat):not(.hpatk) {
+  .evolve-opt small:not(.habitat):not(.hpatk) {
     display: none;
   }
 

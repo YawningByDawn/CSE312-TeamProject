@@ -122,7 +122,6 @@ export interface MeAlive {
   abilityCd: number;
   kills: number;
   offer: number[] | null; // what it may evolve into now
-  stay: boolean; // it may still stay at this tier for a stat point: once a tier, never at the top
   status: Partial<Record<Status, number>> | null; // what it suffers, and the seconds left of each
   away: number; // seconds out of its home biome
   grace: number; // seconds it may be away before it wastes away, this time

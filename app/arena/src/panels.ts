@@ -3,9 +3,9 @@ import { BIOME_NAME } from './geo';
 import { HABITAT_COLOR, HABITAT_LABEL } from './hud';
 import type { Ability, Effect, MeAlive, Species, World } from './types';
 
-// The game's clickable panels: the evolution choice (each species the player's own leads to, or, once a tier, staying
-// as it is for a stat point) and the stat buttons that spend points on bite, skill, max health, regeneration or speed.
-// Keys work too: 1, 2, 3... pick an evolution, the last number stays; Z, X, C and V raise bite, skill, health, speed.
+// The game's clickable panels: the evolution choice (each species the player's own leads to; each evolution earns a
+// stat point) and the stat buttons that spend points on bite, skill, max health, regeneration or speed.
+// Keys work too: 1, 2, 3... pick an evolution; Z, X, C, B and V raise bite, skill, health, regen, speed.
 
 const KIND_TEXT: Record<string, string> = {
   charge: 'charges, hurting what it hits',
@@ -97,14 +97,14 @@ export class Panels {
 
   /** Shows the panels that fit the player's numbers now; `me` is null while they are not playing. */
   update(me: MeAlive | null, world: World | null): void {
-    const offerKey = me?.offer && world ? `${me.sp}:${me.offer.join(',')}:${me.stay}` : '';
+    const offerKey = me?.offer && world ? `${me.sp}:${me.offer.join(',')}` : '';
     if (offerKey !== this.shownOffer) {
       this.shownOffer = offerKey;
       this.evolvePanel.hidden = !offerKey;
       if (offerKey) this.renderOffer(me!, world!);
     }
     // the stat bars show the whole time the player plays; they light up while there are points to spend
-    const statsKey = me && world ? `${me.sp}:${me.stay}:${me.points}:${me.bite}:${me.ability}:${me.health}:${me.regen}:${me.speed}:${world.maxLevel}` : '';
+    const statsKey = me && world ? `${me.sp}:${me.points}:${me.bite}:${me.ability}:${me.health}:${me.regen}:${me.speed}:${world.maxLevel}` : '';
     if (statsKey !== this.shownStats) {
       this.shownStats = statsKey;
       this.statsPanel.hidden = !statsKey;
@@ -115,23 +115,17 @@ export class Panels {
   }
 
   private renderOffer(me: MeAlive, world: World): void {
-    const here = world.species[me.sp]!;
-    this.choices = me.stay ? [...me.offer!, -1] : [...me.offer!];
+    this.choices = [...me.offer!];
     const box = el('div', 'evolve-box');
-    box.append(el('p', 'evolve-title', 'Ready to evolve! Pick a path'));
+    box.append(el('p', 'evolve-title', 'Ready to evolve! Pick a path (+1 stat point)'));
     const row = el('div', 'evolve-row');
     for (const [i, to] of this.choices.entries()) {
       const b = el('button', 'evolve-opt');
       b.type = 'button';
-      if (to < 0) {
-        b.classList.add('stay');
-        b.append(icon(here, 52), el('b', '', `Stay ${here.name}`), el('small', '', '+1 stat point: bite, skill, max HP, regen or speed'), el('small', 'once', 'Once a tier'));
-      } else {
-        const sp = world.species[to]!;
-        const habitat = el('small', 'habitat', `${HABITAT_LABEL[sp.habitat] ?? ''}${sp.fireproof ? ' · fireproof' : ''} · ${BIOME_NAME[sp.home]}${sp.tier >= world.mythicTier ? ` & ${BIOME_NAME.rift}` : ''}`);
-        habitat.style.color = HABITAT_COLOR[sp.habitat] ?? '';
-        b.append(icon(sp, 52), el('b', '', sp.name), habitat, el('small', 'hpatk', `HP ${sp.hp} · ATK ${sp.atk}`), el('small', '', `${sp.ability.name}: ${skillText(sp.ability)}`));
-      }
+      const sp = world.species[to]!;
+      const habitat = el('small', 'habitat', `${HABITAT_LABEL[sp.habitat] ?? ''}${sp.fireproof ? ' · fireproof' : ''} · ${BIOME_NAME[sp.home]}${sp.tier >= world.mythicTier ? ` & ${BIOME_NAME.rift}` : ''}`);
+      habitat.style.color = HABITAT_COLOR[sp.habitat] ?? '';
+      b.append(icon(sp, 52), el('b', '', sp.name), habitat, el('small', 'hpatk', `HP ${sp.hp} · ATK ${sp.atk}`), el('small', '', `${sp.ability.name}: ${skillText(sp.ability)}`));
       b.append(el('kbd', '', `${i + 1}`));
       b.addEventListener('click', () => {
         b.blur(); // so Space boosts rather than pressing it again
@@ -147,7 +141,7 @@ export class Panels {
   private renderStats(me: MeAlive, world: World): void {
     const box = el('div', 'statbox');
     const head = el('div', 'stat-head');
-    const earn = me.points > 0 ? `×${me.points}` : me.stay ? 'stay a tier to earn' : world.species[me.sp]!.next.length > 0 ? 'evolve to earn more' : 'none at the top';
+    const earn = me.points > 0 ? `×${me.points}` : world.species[me.sp]!.next.length > 0 ? 'evolve to earn more' : 'none at the top';
     head.append(el('span', '', 'Upgrades'), el('span', 'pts', earn));
     box.append(head);
     for (const [stat, label, code, what, color] of STATS) {

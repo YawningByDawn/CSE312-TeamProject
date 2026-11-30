@@ -11,9 +11,8 @@ import (
 
 // The arena is the game, Gobble Grove: one world that every logged-in player shares, topped up with bots
 // so it is never empty. Land runs west to a beach; the sea lies east of it. Creatures eat food to gain xp, and with
-// enough of it a creature may evolve into one of the species its own leads to (species.go), or, once a tier, stay as it
-// is for a stat point that raises its bite, ability, health or speed. The top tier evolves no further and earns no
-// points.
+// enough of it a creature may evolve into one of the species its own leads to (species.go), and each evolution earns
+// a stat point that raises its bite, ability, health, regen or speed. The top tier evolves no further.
 //
 // Fights are hp against bites. A creature bites any smaller creature it touches, every preyBiteCd, except behind it:
 // there its teeth cannot reach, and at its tail the smaller one bites its weak spot (tailBonus). One of its own tier
@@ -139,7 +138,6 @@ type creature struct {
 	oxygen                 float64         // its breath, for diving
 	diveCd                 float64         // seconds before it can dive again
 	offer                  bool            // it may evolve, and has not chosen
-	stayed                 bool            // it has stayed for a stat point at this tier: once is all a tier gives
 	points                 int             // stat points to spend
 	biteLv, abilityLv      int
 	hpLv, speedLv, regenLv int
@@ -413,26 +411,14 @@ func (a *arena) boost(c *creature) {
 	c.hunger -= boostCost
 }
 
-// evolve answers a creature's offer: into species `to`, one its species leads to, or, for a negative `to`, staying as it
-// is for a stat point, which it may do once a tier. Either way the next bar starts from nothing: no xp carries over,
-// so every tier is earned in full. The offer after a stay is only to evolve.
+// evolve answers a creature's offer: into species `to`, one its species leads to, for a stat point. The next bar starts
+// from nothing: no xp carries over, so every tier is earned in full.
 func (a *arena) evolve(c *creature, to int) {
-	if c.dead != nil || !c.offer {
+	if c.dead != nil || !c.offer || !slices.Contains(c.kind().Next, to) {
 		return
 	}
-	if to < 0 {
-		if c.stayed {
-			return
-		}
-		c.offer, c.stayed = false, true
-		c.points++
-		c.progress = 0
-		return
-	}
-	if !slices.Contains(c.kind().Next, to) {
-		return
-	}
-	c.offer, c.stayed = false, false
+	c.offer = false
+	c.points++
 	c.progress = 0
 	c.sp = to
 	c.st, c.away, c.grace = [nStatus]status{}, 0, evolveGrace // a new body: its old troubles are gone, and it has time to find its new home
