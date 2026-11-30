@@ -992,16 +992,18 @@ function particles(data: Record<string, unknown>): void {
       g.fill();
     });
   }
-  // every colour a particle comes in: each skill style's two, each creature's body, and the few the view adds
-  const colors = new Set<string>(['#fff', '#ff5a3a', '#fff3a8', 'rgb(230,240,255)', ...Object.values(BODY_COLOR)]);
-  for (const pair of Object.values(STYLE_COLOR)) for (const c of pair) colors.add(c);
-  for (const color of colors) {
+  // a dot in every colour a particle comes in: each skill style's two, each creature's body, and the few the view adds;
+  // the other shapes in the skill styles' colours (and white, a style the effects do not know)
+  const styled = new Set<string>(['#fff', ...Object.values(STYLE_COLOR).flat()]);
+  for (const color of new Set([...styled, '#ff5a3a', '#fff3a8', 'rgb(230,240,255)', ...Object.values(BODY_COLOR)])) {
     cell(`dot:${color}`, DOT_K, -1.1, -1.1, 1.1, 1.1, (g) => {
       g.beginPath();
       g.arc(0, 0, 1, 0, TAU);
       g.fillStyle = color;
       g.fill();
     });
+  }
+  for (const color of styled) {
     cell(`glow:${color}`, DOT_K, -3.2, -3.2, 3.2, 3.2, (g) => { // a dot in its own glow, as a blur 1.4 times its radius
       g.shadowColor = color;
       g.shadowBlur = 1.4 * DOT_K;
@@ -1078,7 +1080,7 @@ function particles(data: Record<string, unknown>): void {
     g.fillStyle = 'rgba(230,255,150,0.9)';
     g.fill();
   });
-  cell('crown', 4, -12, -14, 12, 2, (g) => { // a gold crown 22 px wide, its foot's middle at 0, 0
+  cell('crown', 4, -18, -24, 18, 4, (g) => { // a gold crown 22 px wide, its foot's middle at 0, 0
     const s = 11;
     g.beginPath();
     g.moveTo(-s, 0);
