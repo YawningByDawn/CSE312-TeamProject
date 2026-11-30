@@ -6,6 +6,8 @@
 // thread. Every instant of a window goes to one cause: the main thread's class when it is busy, else the first busy
 // thread in THREADS order, else `unattributed`: no traced thread ran then (the frame source waited, or the VM did not
 // schedule the browser). A window in which the machine itself ran slow goes to MACHINE whole (REF, below).
+// memoryDump: every process's memory and its allocators from one detailed memory dump.
+const zlib = require('node:zlib');
 
 /** The traced threads in the order an instant goes to them: [role, process's main-thread name, thread name]. */
 const THREADS = [['main', 'CrRendererMain'], ['gpu', 'CrGpuMain'], ['viz', 'VizCompositorThread'], ['compositor', 'Compositor'], ['browser', 'CrBrowserMain']];
@@ -108,7 +110,7 @@ function from(list, a, longest) {
  */
 function windowOf(threads, longest, a, b) {
   const n = Math.max(1, Math.round((b - a) / 1000 / BIN)), step = (b - a) / n;
-  const busy = {}, cause = new Array(n).fill(null), top = new Map();
+  const busy = {}, classes = {}, cause = new Array(n).fill(null), top = new Map();
   for (const [role] of THREADS) {
     const list = threads[role], cls = new Array(n).fill(null), rank = new Array(n).fill(-1), inner = new Array(n).fill(null);
     for (let i = from(list, a, longest[role]); i < list.length && list[i].ts < b; i++) {
@@ -121,9 +123,11 @@ function windowOf(threads, longest, a, b) {
       }
     }
     let ms = 0;
+    const own = (classes[role] = {});
     for (let j = 0; j < n; j++) {
       if (cls[j] === null) continue;
       ms += step / 1000;
+      own[cls[j]] = (own[cls[j]] ?? 0) + step / 1000;
       if (cause[j] === null) {
         cause[j] = cls[j];
         const k = `${role}: ${inner[j]}`;
@@ -134,7 +138,7 @@ function windowOf(threads, longest, a, b) {
   }
   const causes = {};
   for (const c of cause) { const k = c ?? UNATTRIBUTED; causes[k] = (causes[k] ?? 0) + step / 1000; }
-  return { ms: (b - a) / 1000, causes, busy, top: [...top].sort((x, y) => y[1] - x[1]).slice(0, 5) };
+  return { ms: (b - a) / 1000, causes, busy, classes, top: [...top].sort((x, y) => y[1] - x[1]).slice(0, 5) };
 }
 
 /**
@@ -143,7 +147,7 @@ function windowOf(threads, longest, a, b) {
  * callback over `longCb` ms is its window; an interval over `longIv` ms has the window from when the next frame was due
  * (the last frame's stamp plus the median interval) to when it came: the frame's lateness. Returns { spikes: [...each
  * long window], classes: ms by cause over them all, ms, attributed: % not unattributed, threads: each traced thread's busy
- * ms a frame over the window and its events with the most time }.
+ * ms a frame over the window, by its own class, and its events with the most time }.
  */
 function spikesOf(events, frames, syncMs, { sync = 'gg-sync', longCb = 4, longIv = 20, wallMs = syncMs } = {}) {
   const { threads, syncUs } = threadsOf(events, sync);
@@ -181,7 +185,8 @@ function spikesOf(events, frames, syncMs, { sync = 'gg-sync', longCb = 4, longIv
   for (const [role] of THREADS) {
     const by = new Map();
     for (const e of threads[role]) if (e.ts >= us(t[0]) && e.ts < us(t[n - 1])) by.set(e.name, (by.get(e.name) ?? 0) + (e.end - e.ts) / 1000);
-    perThread[role] = { busyMsPerFrame: all.busy[role] / Math.max(1, n - 1), top: [...by].sort((x, y) => y[1] - x[1]).slice(0, 8) };
+    const f = Math.max(1, n - 1);
+    perThread[role] = { busyMsPerFrame: all.busy[role] / f, classes: Object.fromEntries(Object.entries(all.classes[role]).map(([k, v]) => [k, v / f])), top: [...by].sort((x, y) => y[1] - x[1]).slice(0, 8) };
   }
   return { period, spikes, classes, ms, attributed: ms > 0 ? (100 * (ms - (classes[UNATTRIBUTED] ?? 0))) / ms : 100, threads: perThread };
 }
@@ -202,10 +207,12 @@ function spikesText(s) {
 /** Starts a trace of every process of `browser` (a Playwright chromium) in `categories`; returns stop(), which resolves
  * to the trace as gzipped JSON. Chrome hands it over gzipped, so the stream is binary (base64) end to end: its text
  * stream (Playwright's stopTracing) has dropped a byte of the JSON. */
-async function startTrace(browser, categories) {
+async function startTrace(browser, categories, { dump = false } = {}) {
   const cdp = await browser.newBrowserCDPSession();
-  await cdp.send('Tracing.start', { categories: categories.join(','), transferMode: 'ReturnAsStream', streamFormat: 'json', streamCompression: 'gzip' });
+  await cdp.send('Tracing.start', { traceConfig: { includedCategories: categories, ...(dump && { memoryDumpConfig: { triggers: [] } }) },
+    transferMode: 'ReturnAsStream', streamFormat: 'json', streamCompression: 'gzip' });
   return async () => {
+    if (dump && !(await cdp.send('Tracing.requestMemoryDump', { levelOfDetail: 'detailed' })).success) throw new Error('trace: the memory dump failed');
     const complete = new Promise((resolve) => cdp.once('Tracing.tracingComplete', resolve));
     await cdp.send('Tracing.end');
     const { stream } = await complete;
@@ -221,4 +228,38 @@ async function startTrace(browser, categories) {
   };
 }
 
-module.exports = { spikesOf, spikesText, startTrace, UNATTRIBUTED, MACHINE };
+/**
+ * One detailed memory dump of every process of the browser: { processes: { '<process name> <pid>': { pid, footprintMB,
+ * roots: { allocator: MB }, allocators: { name: MB }, images: [[dimensions, MB]], skia: { '<label> <MB>': [count, MB] } } },
+ * gz }: each top-level allocator, each allocator of 0.5 MB or more by its full name (`gpu/shared_images/...`, `canvas/...`),
+ * each GPU shared image and each kind of Skia GPU resource by the label Skia gives it and its size; gz is the dump's
+ * trace, every allocator with every attribute.
+ */
+async function memoryDump(browser) {
+  const stop = await startTrace(browser, ['disabled-by-default-memory-infra'], { dump: true });
+  const gz = await stop(), parsed = JSON.parse(zlib.gunzipSync(gz).toString());
+  const events = Array.isArray(parsed) ? parsed : parsed.traceEvents;
+  const names = new Map(events.filter((e) => e.ph === 'M' && e.name === 'process_name').map((e) => [e.pid, e.args.name]));
+  const mb = (hex) => parseInt(hex ?? '0', 16) / 1048576, out = {};
+  for (const e of events) {
+    const d = e.ph === 'v' && e.args?.dumps;
+    if (!d) continue;
+    const p = (out[`${names.get(e.pid) ?? 'process'} ${e.pid}`] ??= { pid: e.pid, footprintMB: 0, roots: {}, allocators: {}, images: [], skia: {} });
+    if (d.process_totals) p.footprintMB = mb(d.process_totals.private_footprint_bytes);
+    for (const [k, v] of Object.entries(d.allocators ?? {})) {
+      const a = v.attrs ?? {}, size = mb(a.size?.value);
+      if (!k.includes('/')) p.roots[k] = size;
+      if (size >= 0.5) p.allocators[k] = size;
+      if (/^gpu\/shared_images\/[^/]+\/[^/]+$/.test(k)) p.images.push([a.dimensions?.value ?? '?', size]);
+      if (k.startsWith('skia/gpu_resources/') && size > 0) {
+        const g = (p.skia[`${a.label?.value ?? a.type?.value ?? '?'} ${size.toFixed(2)}`] ??= [0, 0]);
+        g[0]++;
+        g[1] += size;
+      }
+    }
+  }
+  if (!Object.keys(out).length) throw new Error('trace: the memory dump has no process');
+  return { processes: out, gz };
+}
+
+module.exports = { memoryDump, spikesOf, spikesText, startTrace, UNATTRIBUTED, MACHINE };

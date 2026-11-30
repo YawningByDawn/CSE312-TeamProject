@@ -17,17 +17,19 @@ export interface Cell {
   readonly h: number;
 }
 
-/** A baked picture by its url, decoded off the main thread and put on the GPU at load in a canvas: an ImageBitmap is uploaded
- * on the main thread by the first frame that draws it, and a pattern of one makes Chrome read its canvas back each paint. */
+/** A baked picture by its url, in a GPU canvas, the one copy anywhere: its pixels are written in (putImageData) rather than
+ * drawn from a decoded bitmap, which would leave the bitmap's own upload in the GPU's cache and its pixels in the page's.
+ * A pattern of anything but a GPU canvas takes the view off the GPU. */
 export async function bitmap(url: string): Promise<HTMLCanvasElement> {
   const b = await createImageBitmap(await (await fetch(url)).blob());
-  const cv = document.createElement('canvas');
-  cv.width = b.width;
-  cv.height = b.height;
-  const g = cv.getContext('2d')!;
-  g.drawImage(b, 0, 0);
-  g.getImageData(0, 0, 1, 1); // a pixel read back plays the copy to the GPU now, not in the frame that first draws it
+  const { width: w, height: h } = b;
+  const cpu = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!;
+  cpu.drawImage(b, 0, 0);
   b.close();
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  cv.getContext('2d')!.putImageData(cpu.getImageData(0, 0, w, h), 0, 0);
   return cv;
 }
 
