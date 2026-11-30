@@ -8,7 +8,7 @@
 //   angle constraints). Tails, serpent bodies and tentacles are drawn along it, so they swing and curl through turns.
 // - Planted feet, with a rig: a foot stays where it stood until its resting spot has moved too far, then steps,
 //   lifting as it goes, in a diagonal gait (the two diagonals take turns) or, for two feet, one at a time.
-// Without a rig (icons, the tree) tails sway on a sine and feet patter in place, as before.
+// Without a rig (icons, the tree) tails sway on a sine and feet patter in place.
 
 export type Ctx = CanvasRenderingContext2D;
 export type Draw = (c: Ctx, t: number, mv: number) => void;
@@ -34,7 +34,8 @@ export interface Rig {
   next: number; // the next foot this frame
   x: number; // the creature, this frame
   y: number;
-  a: number;
+  a: number; // the way it is drawn facing
+  spin: number; // how fast a turns, radians a second
   r: number;
   dt: number;
   travel: number; // how far its hip has gone, in its radii: a serpent's waves stay put on the ground as it goes
@@ -78,18 +79,34 @@ export function clearPose(): void {
   pose.minLine = 0;
 }
 
-/** Moves a rig on to a creature at x, y facing a (making one if it has none, or it has grown or jumped): the chain's
- * first joint at its hip, each next joint a link behind the one before, turned from it no more than a set angle. */
-export function stepRig(rig: Rig | undefined, x: number, y: number, a: number, r: number, dt: number): Rig {
+/** The stiffness of a creature's drawn turn, per second: its heading follows the way it steers as a critically damped
+ * spring, settling in about 4 / TURN s. The server's heading snaps (up to a half turn in a tick); drawn as it comes,
+ * a long body folds over in one frame. */
+const TURN = 18;
+
+/** Moves a rig on to a creature at x, y steering toward `want` (making one if it has none, or it has grown or jumped):
+ * its heading `a` turns toward `want` (TURN), the chain's first joint at its hip, each next joint a link behind the
+ * one before, turned from it no more than a set angle. The creature is drawn facing the rig's `a`. */
+export function stepRig(rig: Rig | undefined, x: number, y: number, want: number, r: number, dt: number): Rig {
   const link = r * 0.24;
+  if (rig && rig.link === link && Math.hypot(rig.x - x, rig.y - y) <= r * 4) {
+    // the spring's exact step, steady at any dt: off is how far a is from want
+    const off = -Math.atan2(Math.sin(want - rig.a), Math.cos(want - rig.a));
+    const b = rig.spin + TURN * off;
+    const e = Math.exp(-TURN * dt);
+    rig.a = want + (off + b * dt) * e;
+    rig.spin = (rig.spin - TURN * b * dt) * e;
+  } else {
+    rig = { chain: [], link, feet: [], next: 0, x, y, a: want, spin: 0, r, dt: 0, travel: 0 };
+  }
+  rig.x = x;
+  rig.y = y;
+  rig.dt = dt;
+  const a = rig.a;
   const hx = x + Math.cos(a) * HIP * r;
   const hy = y + Math.sin(a) * HIP * r;
-  if (!rig || rig.link !== link || Math.hypot(rig.chain[0]![0] - hx, rig.chain[0]![1] - hy) > r * 4) {
-    rig = { chain: [], link, feet: [], next: 0, x, y, a, r, dt: 0, travel: 0 };
-    for (let i = 0; i < 13; i++) rig.chain.push([hx - Math.cos(a) * link * i, hy - Math.sin(a) * link * i]);
-  }
-  rig.dt = dt;
   const ch = rig.chain;
+  if (!ch.length) for (let i = 0; i < 13; i++) ch.push([hx - Math.cos(a) * link * i, hy - Math.sin(a) * link * i]);
   rig.travel += Math.hypot(hx - ch[0]![0], hy - ch[0]![1]) / r;
   ch[0] = [hx, hy];
   let anchor = a;
