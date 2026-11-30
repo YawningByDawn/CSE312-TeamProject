@@ -199,10 +199,11 @@ func TestACrowdStandsRoundASpawnedPlayerOnlyWhenAsked(t *testing.T) {
 	}
 }
 
-func TestCreaturesOfOneTierPushApartAndOnlyBiteWithABoost(t *testing.T) {
+func TestCreaturesOfOneTierPushApartAndOnlyBiteWithABoostOrAtTheTail(t *testing.T) {
 	a := newTestArena()
 	p := put(t, a, "ann", "Sabertooth", 1000, 1000)
 	q := put(t, a, "bea", "Triceratops", 1040, 1000)
+	p.angle, q.angle = 0, math.Pi // face to face: neither at the other's tail
 	a.step(0.05)
 	if p.dead != nil || q.dead != nil {
 		t.Fatal("one ate the other")
@@ -666,6 +667,78 @@ func TestCragsKeepBigCreaturesOffAndLetSmallOnesAndFliersOn(t *testing.T) {
 	}
 	if small.hp != small.maxHP() {
 		t.Fatalf("the sabertooth reached the raptor on the rock: %v hp", small.hp)
+	}
+}
+
+func TestBotsGrazeOnlyFoodTheyCanReach(t *testing.T) {
+	a := newTestArena()
+	x, y, ok := a.pointIn(tundra, 600)
+	if !ok {
+		t.Fatal("no room in the tundra")
+	}
+	a.rocks = newCircles([]circle{{X: x + 150, Y: y, R: 100}})
+	grazes := func(species string, fx, fy float64) bool {
+		a.creatures = nil
+		c := put(t, a, "bot", species, x, y)
+		c.bot = &brain{lifespan: 1e9, wary: 1, bold: 0.5}
+		a.food = []*foodItem{{id: a.id(), kind: foodIndex("frostberry"), x: fx, y: fy}}
+		a.grid.build(a.food)
+		a.decide(c)
+		return c.bot.mode == grazing && c.bot.goalX == fx && c.bot.goalY == fy
+	}
+	if grazes("Sabertooth", x+150, y) {
+		t.Fatal("a sabertooth went for food in the middle of a rock it cannot climb")
+	}
+	if !grazes("Sabertooth", x+150-95, y) {
+		t.Fatal("a sabertooth did not go for food at the near edge of a rock, in its reach")
+	}
+	if !grazes("Raptor", x+150, y) {
+		t.Fatal("a raptor did not go for food up a rock it climbs")
+	}
+}
+
+func TestRulesBotsHuntOrForageByRole(t *testing.T) {
+	a := newTestArena()
+	x, y, _ := a.pointIn(meadow, 600)
+	chases := func(role int, hunger, gap float64) bool {
+		a.creatures = nil
+		c := put(t, a, "bot", "Sabertooth", x, y)
+		c.bot = &brain{lifespan: 1e9, wary: 1, bold: 0.5, role: role}
+		c.hunger = hunger
+		put(t, a, "prey", "Raptor", x+gap+c.r()+speciesList[spOf(t, "Raptor")].R, y)
+		a.decide(c)
+		return c.bot.mode == chasing
+	}
+	if !chases(hunter, 80, 400) || chases(mixed, 80, 400) {
+		t.Fatal("only a hunter should start after prey 400 px off")
+	}
+	if !chases(mixed, 80, 200) || chases(forager, 80, 200) {
+		t.Fatal("a mixed bot should start after prey 200 px off, and a forager not")
+	}
+	if !chases(forager, 80, 100) || chases(forager, 30, 100) {
+		t.Fatal("a forager should chase prey close by, but not when hungry")
+	}
+	if !chases(hunter, 10, 100) {
+		t.Fatal("a hungry hunter should still hunt")
+	}
+}
+
+func TestAWanderingBotTurnsBeforeTheEdgeOfTheMap(t *testing.T) {
+	a := newTestArena()
+	x := 2000.0
+	for ; a.biomeAt(x, worldH-200) != tundra || !a.fits(land, x, worldH-200); x += 200 {
+		if x > worldW {
+			t.Fatal("no tundra along the south edge")
+		}
+	}
+	c := put(t, a, "bot", "Woolly Rhino", x, worldH-200)
+	c.bot = &brain{lifespan: 1e9, wary: 1, bold: 0.5, heading: math.Pi / 2} // straight for the edge
+	x0, y0 := c.x, c.y
+	for range 200 {
+		a.step(0.05)
+	}
+	if d := math.Hypot(c.x-x0, c.y-y0); d < 300 {
+		t.Fatalf("a woolly rhino wandering south got only %.0f px in 10 s", d)
 	}
 }
 
@@ -1575,5 +1648,26 @@ func TestEveryStatCanBeRaised(t *testing.T) {
 	}
 	if c.points != 0 || c.biteLv+c.abilityLv+c.hpLv+c.regenLv+c.speedLv != len(stats) {
 		t.Fatalf("points left %d", c.points)
+	}
+}
+
+func TestOneOfTheSameTierBitesATailAndCannotBeBittenThere(t *testing.T) {
+	a := newTestArena()
+	front := put(t, a, "ann", "Raptor", 3000, 3000)
+	back := put(t, a, "bea", "Raptor", 3000-front.r()*1.5, 3000) // behind it, at its tail
+	front.angle, back.angle = 0, 0
+	hp, bhp := front.hp, back.hp
+	a.contact()
+	if front.hp >= hp || back.hp != bhp || front.tailBit == 0 {
+		t.Fatalf("the raptor at the tail took %v and gave %v", bhp-back.hp, hp-front.hp)
+	}
+	// side by side, neither at the other's tail, and with no boost: no bite
+	a2 := newTestArena()
+	p := put(t, a2, "ann", "Raptor", 3000, 3000)
+	q := put(t, a2, "bea", "Raptor", 3000, 3000+p.r()*1.5)
+	p.angle, q.angle = 0, 0
+	a2.contact()
+	if p.hp != p.maxHP() || q.hp != q.maxHP() {
+		t.Fatal("same-tier creatures side by side bit each other without a boost")
 	}
 }

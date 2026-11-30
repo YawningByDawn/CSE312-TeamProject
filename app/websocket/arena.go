@@ -16,9 +16,9 @@ import (
 //
 // Fights are hp against bites. A creature bites any smaller creature it touches, every preyBiteCd, except behind it:
 // there its teeth cannot reach, and at its tail the smaller one bites its weak spot (tailBonus). One of its own tier
-// it bites only with a boost. No one hit takes more than maxHitShare of a creature's health, so nothing is eaten in one
-// bite: a bitten creature is thrown clear, gets a burst of speed to run with, and bites back as it goes (unless bitten
-// from behind), and a boost
+// it bites only with a boost, or at its tail, as a smaller one would. No one hit takes more than maxHitShare of a
+// creature's health, so nothing is eaten in one bite: a bitten creature is thrown clear, gets a burst of speed to run
+// with, and bites back as it goes (unless bitten from behind), and a boost
 // into a bigger creature bites it too, the harder the closer in size they are. A hurt that empties a creature's hp
 // eats it, whichever of the two is bigger. Health grows back only once a creature has not been hurt for a while.
 // Small creatures hide in bushes and kelp, where nothing can bite them. Hunger falls all the time, faster the bigger
@@ -118,6 +118,7 @@ type creature struct {
 	dx, dy                 float64 // where it is steering; |d| <= 1 is the share of full speed
 	xp                     float64 // all it has gained: its score
 	progress               float64 // xp gained toward its next evolution
+	grazed                 float64 // of its xp, what it gained from food (the rest is from creatures it ate)
 	hp, hunger             float64
 	cooldown, dash, guard  float64         // seconds
 	abilityCd              float64         // seconds until its ability is ready
@@ -143,6 +144,8 @@ type creature struct {
 	hpLv, speedLv, regenLv int
 	hidden, wet            bool
 	kills                  int
+	killWorth              float64 // its kills, each counted at what it was worth (preyWorth): for the gym's reward
+	dealt                  float64 // the hurt it has done others, as shares of their max health times what they were worth
 	born                   float64 // arena clock
 	dead                   *death  // set the tick it dies
 }
@@ -562,7 +565,7 @@ func (a *arena) graze() {
 			if f.src != nil {
 				f.src.count--
 			}
-			a.gain(c, k.XP*share)
+			c.grazed += a.gain(c, k.XP*share)
 			c.hunger = min(maxHunger, c.hunger+k.Hunger*share)
 			a.eaten = append(a.eaten, eaten{food: true, id: f.id, by: c.id})
 			f.gone, ate = true, true
@@ -573,13 +576,14 @@ func (a *arena) graze() {
 	}
 }
 
-// gain adds xp, a bot's more slowly.
-func (a *arena) gain(c *creature, xp float64) {
+// gain adds xp, a bot's more slowly, and says how much.
+func (a *arena) gain(c *creature, xp float64) float64 {
 	if c.bot != nil {
 		xp *= botXP
 	}
 	c.xp += xp
 	c.progress += xp
+	return xp
 }
 
 func biteDamage(c *creature) float64 {
@@ -684,6 +688,14 @@ func (a *arena) contact() {
 					push(big, small, d, rb+rs)
 				}
 			default:
+				// one of its own tier at its tail bites its weak spot too, without a boost, out of reach of its teeth
+				a.sameTierTail(p, q)
+				if p.dead == nil && q.dead == nil {
+					a.sameTierTail(q, p)
+				}
+				if p.dead != nil || q.dead != nil {
+					continue
+				}
 				if p.dash > 0 && !p.bit && q.guard == 0 {
 					p.bit = true
 					a.hurt(p, q, biteDamage(p)*sameTierBite, 320)
@@ -698,6 +710,22 @@ func (a *arena) contact() {
 			}
 		}
 	}
+}
+
+// sameTierTail lets biter bite the weak spot of bitten, one of its own tier, if it is at bitten's tail (and bitten
+// not at its): every preyBiteCd, harder with a boost.
+func (a *arena) sameTierTail(biter, bitten *creature) {
+	if bitten.guard > 0 || biter.stopped() || !atTail(bitten, biter) || atTail(biter, bitten) || biter.biteCd > 0 && !(biter.dash > 0 && !biter.bit) {
+		return
+	}
+	dmg := biteDamage(biter) * tailBonus
+	if biter.dash > 0 && !biter.bit {
+		biter.bit = true
+		dmg *= tailBoostBonus
+	}
+	biter.biteCd = preyBiteCd
+	a.hurt(biter, bitten, dmg, 260)
+	bitten.tailBit = abilityShow
 }
 
 // push moves two overlapping creatures apart, the smaller further.
@@ -722,7 +750,11 @@ func (c *creature) wound(now float64) {
 // hurt takes dmg, worth what `by`'s might makes it, from the victim, never more than maxHitShare of its health, and
 // knocks it away from `by` (toward it, for a negative knock); a hurt that empties its hp eats it.
 func (a *arena) hurt(by, victim *creature, dmg, knock float64) {
-	victim.hp -= min(dmg*a.might(by), maxHitShare*victim.maxHP())
+	dmg = min(dmg*a.might(by), maxHitShare*victim.maxHP())
+	if by != victim {
+		by.dealt += min(dmg, max(0, victim.hp)) / victim.maxHP() * preyWorth(by.tier()-victim.tier())
+	}
+	victim.hp -= dmg
 	victim.wound(a.clock)
 	if d := math.Hypot(victim.x-by.x, victim.y-by.y); d > 0.001 {
 		victim.vx += (victim.x - by.x) / d * knock
@@ -745,6 +777,7 @@ func (a *arena) eat(eater, prey *creature) {
 	eater.hunger = min(maxHunger, eater.hunger+(25+5*float64(prey.tier()))*min(1, worth))
 	eater.hp = min(eater.maxHP(), eater.hp+0.15*eater.maxHP())
 	eater.kills++
+	eater.killWorth += worth
 	a.eaten = append(a.eaten, eaten{id: prey.id, by: eater.id})
 }
 
@@ -783,7 +816,9 @@ func (a *arena) metabolise(dt float64) {
 		}
 		if c.hp <= 0 || c.bot != nil && a.clock-c.born > c.bot.lifespan {
 			cause := "starved"
-			if burned {
+			if c.hp > 0 {
+				cause = "age" // a bot at the end of its lifespan
+			} else if burned {
 				cause = "lava"
 			} else if homesick && c.hunger > 0 {
 				cause = "away"
@@ -857,7 +892,8 @@ func (a *arena) spawnBot() {
 // addBot brings in a bot of species sp somewhere in a biome, part of the way through its tier.
 func (a *arena) addBot(sp int, biome string) *creature {
 	t := speciesList[sp].Tier
-	b := &brain{heading: a.rng.Float64() * 2 * math.Pi, wary: 0.6 + a.rng.Float64()*0.5, bold: 0.2 + a.rng.Float64()*0.5, lifespan: 90 + a.rng.Float64()*180}
+	b := &brain{heading: a.rng.Float64() * 2 * math.Pi, wary: 0.6 + a.rng.Float64()*0.5, bold: 0.2 + a.rng.Float64()*0.5, lifespan: 90 + a.rng.Float64()*180,
+		role: a.rng.IntN(nRoles)}
 	if a.learnedShare > 0 && botPolicy != nil {
 		b.learned = a.rng.Float64() < a.learnedShare
 	}

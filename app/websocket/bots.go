@@ -10,12 +10,47 @@ const (
 	botTopTier    = 6     // the biggest a bot grows
 	botXP         = 0.35  // bots gain xp at this share of the rate players do
 	botChaseRange = 280.0 // px between bodies at which a bot starts after prey
-	botChaseFor   = 3.5   // seconds a bot keeps after prey before it gives up
 	botRestFor    = 2.5   // seconds before it chases again
+	borderGap     = 150.0 // px from the map's edge a bot keeps
 )
+
+// A bot's role: what it lives by. Hunters start after prey from further off and keep after it longer, and graze only
+// food right by them unless hungry; foragers graze, run and hide, chase only what is close, and when hungry nothing
+// at all; mixed bots do some of both. Each counts as hungry below its own share of a full hunger bar, and then eats
+// before it does anything but run. A learned bot sees its role and was trained with rewards to match (gym.go).
+const (
+	mixed = iota
+	hunter
+	forager
+	nRoles
+)
+
+var roleNames = [nRoles]string{"mixed", "hunter", "forager"}
+
+type roleTraits struct {
+	chase    float64 // how far off it starts after prey, as a share of botChaseRange
+	chaseFor float64 // seconds it keeps after prey before it gives up
+	hungry   float64 // the share of a full hunger bar under which it is hungry
+}
+
+var roles = [nRoles]roleTraits{
+	mixed:   {chase: 1, chaseFor: 3.5, hungry: 0.35},
+	hunter:  {chase: 1.6, chaseFor: 5, hungry: 0.2},
+	forager: {chase: 0.5, chaseFor: 2, hungry: 0.5},
+}
+
+// hungry says whether c is below its role's share of a full hunger bar (players count as mixed).
+func (c *creature) hungry() bool {
+	role := mixed
+	if c.bot != nil {
+		role = c.bot.role
+	}
+	return c.hunger < roles[role].hungry*maxHunger
+}
 
 type brain struct {
 	mode         int // what it is doing: wandering, grazing, chasing or fleeing
+	role         int // hunter, forager or mixed
 	target       *creature
 	goalX, goalY float64
 	heading      float64
@@ -66,7 +101,7 @@ func (a *arena) think(c *creature, dt float64) {
 		a.dive(c)
 	}
 	if b.mode == chasing {
-		if b.chased += dt; b.chased > botChaseFor {
+		if b.chased += dt; b.chased > roles[b.role].chaseFor {
 			b.mode, b.target, b.rest, b.rethink = wandering, nil, botRestFor, 0
 		}
 	} else {
@@ -131,20 +166,25 @@ func (a *arena) think(c *creature, dt float64) {
 	default:
 		ahead := 160 + sp.R
 		hx, hy := c.x+math.Cos(b.heading)*ahead, c.y+math.Sin(b.heading)*ahead
-		if here := a.biomeAt(hx, hy); !a.fits(sp.Habitat, hx, hy) || (b.apex && here != rift) || (!b.apex && here != sp.Home) {
-			b.heading += math.Pi/2 + a.rng.Float64()*math.Pi
+		offMap := hx < borderGap || hy < borderGap || hx > worldW-borderGap || hy > worldH-borderGap // or it would wander into the edge for good
+		if here := a.biomeAt(hx, hy); offMap || !a.fits(sp.Habitat, hx, hy) || (b.apex && here != rift) || (!b.apex && here != sp.Home) {
+			if x, y, ok := a.pointIn(sp.Home, 300); ok && !b.apex {
+				b.heading = math.Atan2(y-c.y, x-c.x) // toward somewhere else at home, so a corner of it does not trap it
+			} else {
+				b.heading += math.Pi/2 + a.rng.Float64()*math.Pi
+			}
 		}
 		tx, ty = math.Cos(b.heading), math.Sin(b.heading)
 	}
 	// keep off the border
-	if c.x < 150 {
+	if c.x < borderGap {
 		tx += 2
-	} else if c.x > worldW-150 {
+	} else if c.x > worldW-borderGap {
 		tx -= 2
 	}
-	if c.y < 150 {
+	if c.y < borderGap {
 		ty += 2
-	} else if c.y > worldH-150 {
+	} else if c.y > worldH-borderGap {
 		ty -= 2
 	}
 	if m := math.Hypot(tx, ty); m > 0.001 {
@@ -153,7 +193,7 @@ func (a *arena) think(c *creature, dt float64) {
 		c.dx, c.dy = 0, 0
 	}
 	a.avoidLava(c)
-	if b.mode == wandering {
+	if b.mode == wandering && (b.role != hunter || b.apex) { // a hunter roams at full speed, looking for prey
 		c.dx, c.dy = c.dx*0.55, c.dy*0.55
 	}
 }
@@ -229,8 +269,9 @@ func (a *arena) decide(c *creature) {
 	b := c.bot
 	sp := c.kind()
 	var threat, prey *creature
-	td, pd := 320*b.wary, botChaseRange
-	if b.rest > 0 || c.away > botAwayFor {
+	hungry := c.hungry()
+	td, pd := 320*b.wary, botChaseRange*roles[b.role].chase
+	if b.rest > 0 || c.away > botAwayFor || hungry && b.role != hunter { // a hungry forager or mixed bot eats first
 		pd = 0
 	}
 	if c.has(blinded) { // it sees only what it bumps into
@@ -304,10 +345,14 @@ func (a *arena) decide(c *creature) {
 		}
 	default:
 		best := 420.0
+		if b.role == hunter && !hungry && !b.apex {
+			best = 150 // a hunter that is not hungry roams for prey, grazing only what is right by it
+		}
 		b.mode = wandering
+		crags := a.cragsNear(c, best)
 		a.grid.near(c.x, c.y, best, func(f *foodItem) {
 			if d := math.Hypot(f.x-c.x, f.y-c.y); d < best && !f.gone && a.fits(sp.Habitat, f.x, f.y) && (!foodKinds[f.kind].Mythic || c.tier() >= mythicTier) &&
-				(!b.apex || math.Hypot(f.x-a.rift.X, f.y-a.rift.Y) < a.rift.R-c.r()) {
+				(!b.apex || math.Hypot(f.x-a.rift.X, f.y-a.rift.Y) < a.rift.R-c.r()) && reaches(c, crags, f.x, f.y) {
 				best, b.goalX, b.goalY, b.mode = d, f.x, f.y, grazing
 			}
 		})

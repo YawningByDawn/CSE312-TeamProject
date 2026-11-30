@@ -29,16 +29,22 @@ The socket at `/ws` accepts only a valid login. Its JSON messages are defined in
 
 ## Learned bots
 
-`BOT_LEARNED` (0 to 1, default 0.3) is the share of bots steered by a small network trained with PPO in a headless
-copy of the arena; the rest use rule-based brains. To retrain and ship a new policy:
+`BOT_LEARNED` (0 to 1, default 1: every bot) is the share of bots steered by small networks trained with PPO in a
+headless copy of the arena (`app/websocket/policy.json`, and `policy_small.json` while a bot is small); the rest use
+rule-based brains. Every bot is a hunter, a forager or mixed, and learned bots were trained to play their role. How
+they were trained, and how they fare against the rule-based bots: `app/training/README.md`. To retrain and ship a new
+policy:
 
 ```bash
 cd app
 python3 -m venv .venv && .venv/bin/pip install -r training/requirements.txt
 go build -o training/gym ./cmd/gym
-.venv/bin/python training/train.py --minutes 30
+./training/gym -demos demos.bin -samples 600000
+.venv/bin/python training/clone.py demos.bin --epochs 40 --out training/clone
+.venv/bin/python training/train.py --minutes 30 --init training/clone/checkpoint.pt --demos demos.bin
 ./training/gym -eval -policy training/runs/policy.json -secs 600
 cp training/runs/policy.json training/runs/policy_check.json websocket/
+# a small creatures' policy: train with --maxtier 3 into another --out, then copy its policy.json and policy_check.json to websocket/policy_small.json and policy_small_check.json
 ```
 
 CPU-only PyTorch is enough: `pip install torch --index-url https://download.pytorch.org/whl/cpu`.

@@ -26,18 +26,18 @@ import numpy as np
 import torch
 from torch import nn
 
-MOVE, BOOST, SKILL = 9, 2, 2  # the three choices, as policy.go makes them
-HEADS = (MOVE, BOOST, SKILL)
+MOVE, BOOST, SKILL, DIVE, AIM = 9, 2, 2, 2, 5  # the five choices, as policy.go makes them
+HEADS = (MOVE, BOOST, SKILL, DIVE, AIM)
 
 
 class Gym:
     """One gym process: send it the agents' actions, then read what came of them."""
 
-    def __init__(self, path, agents, seed, max_steps):
-        self.proc = subprocess.Popen([path, '-agents', str(agents), '-seed', str(seed), '-max', str(max_steps)],
+    def __init__(self, path, agents, seed, extra):
+        self.proc = subprocess.Popen([path, '-agents', str(agents), '-seed', str(seed)] + extra,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        if self._read(4) != b'GYM1':
-            raise RuntimeError('not a gym')
+        if self._read(4) != b'GYM2':
+            raise RuntimeError('not a gym, or one from another version: rebuild it')
         self.n, self.obs_size = struct.unpack('<ii', self._read(8))
 
     def _read(self, size):
@@ -52,8 +52,8 @@ class Gym:
         reward = np.frombuffer(self._read(n * 4), dtype='<f4')
         done = np.frombuffer(self._read(n), dtype='u1')
         xp = np.frombuffer(self._read(n * 4), dtype='<f4')
-        tier = np.frombuffer(self._read(n), dtype='u1')
-        return obs, reward, done, xp, tier
+        tiers = np.frombuffer(self._read(n), dtype='u1')  # gained this life
+        return obs, reward, done, xp, tiers
 
     def send(self, actions):
         self.proc.stdin.write(actions.astype('u1').tobytes())
@@ -74,6 +74,23 @@ def mlp(sizes, last_gain):
         if i < len(sizes) - 2:
             layers.append(nn.Tanh())
     return nn.Sequential(*layers)
+
+
+def widen(model, saved):
+    """Loads a checkpoint into a network that may be wider than it was: one with more observation numbers (added at
+    the end, so the first layer gains input columns, which start at zero and so change nothing) or more choices (added
+    at the end, so the last layer gains output rows, which keep their small new weights). What was learned is kept."""
+    state = model.state_dict()
+    for name, old in saved.items():
+        new = state[name]
+        if new.shape == old.shape:
+            new.copy_(old)
+            continue
+        if new.dim() == 2 and new.shape[1] > old.shape[1]:  # more inputs: the new ones count for nothing yet
+            new[:, old.shape[1]:] = 0
+        block = tuple(slice(0, min(a, b)) for a, b in zip(new.shape, old.shape))
+        new[block] = old[block]
+    model.load_state_dict(state)
 
 
 def heads(logits):
@@ -117,7 +134,22 @@ def main():
     p.add_argument('--epochs', type=int, default=4)
     p.add_argument('--minibatch', type=int, default=4096)
     p.add_argument('--entropy', type=float, default=0.01)
-    p.add_argument('--max-steps', type=int, default=1500, help="steps before an agent's life is cut short")
+    p.add_argument('--max-steps', type=int, help="steps before an agent's life is cut short (the gym's default if not given)")
+    p.add_argument('--death', type=float, help="the penalty for dying (the gym's default if not given)")
+    p.add_argument('--hurt', type=float, help="the penalty for losing all its health (the gym's default if not given)")
+    p.add_argument('--tier', type=float, help="the reward for each tier evolved up (the gym's default if not given)")
+    p.add_argument('--kill', type=float, help="the reward for each creature eaten, times what it was worth (the gym's default if not given)")
+    p.add_argument('--hit', type=float, help="the reward for each whole max health of others' taken away (the gym's default if not given)")
+    p.add_argument('--still', type=float, help="the penalty for each step hardly moving without hiding (the gym's default if not given)")
+    p.add_argument('--hide', type=float, help="the reward for each step out of reach of every predator near it (the gym's default if not given)")
+    p.add_argument('--hunger', type=float, help="the penalty for each step with an empty hunger bar and no predator near (the gym's default if not given)")
+    p.add_argument('--mintier', type=int, help='the lowest tier agents are born at, counting from 0')
+    p.add_argument('--maxtier', type=int, help='the highest: an agent that evolves past it ends its life (3 trains the small creatures\' policy)')
+    p.add_argument('--init', help='a checkpoint.pt to train on from, rather than starting afresh')
+    p.add_argument('--demos', help="rule bots' demonstrations (gym -demos) to keep imitating while PPO goes on (see clone.py)")
+    p.add_argument('--bc-coef', type=float, default=0.5, help='how much imitating the demonstrations counts at first')
+    p.add_argument('--bc-end', type=float, default=0.05, help='and at the end: it fades between the two over the run')
+    p.add_argument('--bc-batch', type=int, default=2048)
     p.add_argument('--out', default=os.path.join(here, 'runs'), help='where to write policies and the log')
     p.add_argument('--seed', type=int, default=1)
     p.add_argument('--threads', type=int, default=1, help="PyTorch's threads (leave the rest of the CPU to the gyms)")
@@ -126,10 +158,19 @@ def main():
     torch.set_num_threads(args.threads)
     os.makedirs(args.out, exist_ok=True)
 
-    gyms = [Gym(args.gym, args.agents, args.seed * 100 + i, args.max_steps) for i in range(args.envs)]
+    extra = []
+    for flag, v in (('-max', args.max_steps), ('-death', args.death), ('-hurt', args.hurt), ('-tier', args.tier), ('-hide', args.hide), ('-kill', args.kill), ('-hit', args.hit), ('-still', args.still), ('-hunger', args.hunger),
+                    ('-mintier', args.mintier), ('-maxtier', args.maxtier)):
+        if v is not None:
+            extra += [flag, str(v)]
+    gyms = [Gym(args.gym, args.agents, args.seed * 100 + i, extra) for i in range(args.envs)]
     n, d = sum(g.n for g in gyms), gyms[0].obs_size
     policy = mlp([d, 64, 64, sum(HEADS)], 0.01)
     value = mlp([d, 64, 64, 1], 1.0)
+    if args.init:
+        saved = torch.load(args.init)
+        widen(policy, saved['policy'])
+        widen(value, saved['value'])  # its scale may be for other rewards: it relearns quickly
     opt = torch.optim.Adam(list(policy.parameters()) + list(value.parameters()), lr=args.lr, eps=1e-5)
 
     def recv_all():
@@ -139,21 +180,29 @@ def main():
     obs, _, _, _, _ = recv_all()
     T = args.rollout
     buf_obs = np.zeros((T, n, d), np.float32)
-    buf_act = np.zeros((T, n, 3), np.int64)
+    buf_act = np.zeros((T, n, len(HEADS)), np.int64)
     buf_logp = np.zeros((T, n), np.float32)
     buf_val = np.zeros((T, n), np.float32)
     buf_rew = np.zeros((T, n), np.float32)
     buf_done = np.zeros((T, n), np.float32)
     ep_ret = np.zeros(n)
     ep_len = np.zeros(n)
-    finished = []  # (return, length, xp, tier) of lives that ended
+    finished = []  # (return, length, xp, tiers gained) of lives that ended
     log = open(os.path.join(args.out, 'log.csv'), 'w', newline='')
     out = csv.writer(log)
-    out.writerow(['update', 'steps', 'minutes', 'ep_return', 'ep_length', 'ep_xp', 'entropy', 'approx_kl', 'clip_frac', 'value_loss', 'samples_per_s'])
+    out.writerow(['update', 'steps', 'minutes', 'ep_return', 'ep_length', 'ep_xp', 'ep_tiers', 'entropy', 'approx_kl', 'clip_frac', 'value_loss', 'samples_per_s'])
     start = time.time()
     steps, update = 0, 0
     sample_obs = obs[:8].copy()
+    demos = None
+    if args.demos:
+        import clone  # beside this file
+        _, rows = clone.load(args.demos)
+        demos = (torch.as_tensor(np.ascontiguousarray(rows['obs'])), torch.as_tensor(rows['act'].astype(np.int64)),
+                 1 + 3 * torch.as_tensor(rows['threat'].astype(np.float32)))  # moments a predator was near count 4 times
     while time.time() - start < args.minutes * 60:
+        done_share = min(1.0, (time.time() - start) / (args.minutes * 60))
+        bc_coef = args.bc_coef + (args.bc_end - args.bc_coef) * done_share
         update += 1
         t0 = time.time()
         for t in range(T):
@@ -189,12 +238,12 @@ def main():
             adv[t] = gae
         ret = adv + buf_val
         b_obs = torch.as_tensor(buf_obs.reshape(-1, d))
-        b_act = torch.as_tensor(buf_act.reshape(-1, 3))
+        b_act = torch.as_tensor(buf_act.reshape(-1, len(HEADS)))
         b_logp = torch.as_tensor(buf_logp.reshape(-1))
         b_adv = torch.as_tensor(adv.reshape(-1))
         b_ret = torch.as_tensor(ret.reshape(-1))
         b_adv = (b_adv - b_adv.mean()) / (b_adv.std() + 1e-8)
-        stats = {'entropy': [], 'kl': [], 'clip': [], 'vloss': []}
+        stats = {'entropy': [], 'kl': [], 'clip': [], 'vloss': [], 'bc': []}
         for _ in range(args.epochs):
             order = torch.randperm(len(b_obs))
             for s in range(0, len(order), args.minibatch):
@@ -207,6 +256,11 @@ def main():
                 pg = -torch.min(ratio * a, torch.clamp(ratio, 1 - args.clip, 1 + args.clip) * a).mean()
                 vloss = ((value(b_obs[idx]).squeeze(1) - b_ret[idx]) ** 2).mean()
                 loss = pg + 0.5 * vloss - args.entropy * entropy
+                if demos is not None:  # and keep close to what the rule bots would do, less so as it goes
+                    j = torch.randint(len(demos[0]), (args.bc_batch,))
+                    bc = (clone.losses(policy, demos[0][j], demos[1][j]) * demos[2][j]).sum() / demos[2][j].sum()
+                    loss = loss + bc_coef * bc
+                    stats['bc'].append(bc.item())
                 opt.zero_grad()
                 loss.backward()
                 nn.utils.clip_grad_norm_(list(policy.parameters()) + list(value.parameters()), 0.5)
@@ -218,13 +272,13 @@ def main():
                     stats['vloss'].append(vloss.item())
         recent = finished[-500:]
         mean = lambda k: float(np.mean([f[k] for f in recent])) if recent else 0.0
-        row = [update, steps, round((time.time() - start) / 60, 2), round(mean(0), 3), round(mean(1), 1), round(mean(2), 1),
+        row = [update, steps, round((time.time() - start) / 60, 2), round(mean(0), 3), round(mean(1), 1), round(mean(2), 1), round(mean(3), 3),
                round(np.mean(stats['entropy']), 3), round(np.mean(stats['kl']), 4), round(np.mean(stats['clip']), 3),
                round(np.mean(stats['vloss']), 3), int(T * n / (time.time() - t0))]
         out.writerow(row)
         log.flush()
         if update % 5 == 1:
-            print(f'update {update} steps {steps} min {row[2]} return {row[3]} length {row[4]} xp {row[5]} entropy {row[6]} kl {row[7]} sps {row[10]}', flush=True)
+            print(f'update {update} steps {steps} min {row[2]} return {row[3]} length {row[4]} xp {row[5]} tiers {row[6]} entropy {row[7]} kl {row[8]} sps {row[11]}' + (f" imitation {np.mean(stats['bc']):.3f} x {bc_coef:.2f}" if stats['bc'] else ''), flush=True)
         if update % 20 == 0:
             export(policy, d, steps, os.path.join(args.out, 'policy.json'), sample_obs)
     export(policy, d, steps, os.path.join(args.out, 'policy.json'), sample_obs)

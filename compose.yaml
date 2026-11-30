@@ -31,7 +31,7 @@ services:
       - auth
     environment:
       TICK_RATE: ${TICK_RATE:-20}
-      BOT_LEARNED: ${BOT_LEARNED:-0.3}
+      BOT_LEARNED: ${BOT_LEARNED:-1.0}
     volumes:
       - jwt_public:/keys/public:ro
   nginx:
