@@ -67,7 +67,7 @@ cp training/runs/policy.json training/runs/policy_check.json websocket/
 
 `-eval` runs the arena with half its bots learned (with `-policy` and `-small` to try policies not yet built in, and `-temp` to sample their choices at another temperature) and prints, for learned and rule bots alike and for each role of them, xp a minute, how long a life lasts, the share eaten, kills a minute, tiers gained a life, how much of a life a predator is near and how much of that time it is out of reach, how much it stands still, how straight it goes while prey is near (each second, the distance it made over the path it took), the share of lives that end in starving (bots at the end of their lifespan die of age, not hunger), its hunger bar on average, and how much of its life the bar is below a fifth. PyTorch for the CPU only is enough: `pip install torch --index-url https://download.pytorch.org/whl/cpu`.
 
-The built-in policies came from ten rounds of training on 4 CPU cores (about 19,000 decisions a second), each going on from the last:
+The built-in policies came from eleven rounds of training on 4 CPU cores (about 19,000 decisions a second), each going on from the last:
 
 1. 35 minutes (39.5 million decisions) with a light death penalty (3) and no tier bonus: the bots fed as fast as the rule-driven ones but died far more, since the reward paid much more for eating than it cost to die.
 2. 30 minutes (32.8 million) with the rewards now in `gym.go`: dying costs 25, losing all its health 2, each tier evolved up earns 15, and lives last up to 300 s. Longer lives and fewer deaths for a little xp.
@@ -80,6 +80,7 @@ The built-in policies came from ten rounds of training on 4 CPU cores (about 19,
 8. 35 minutes each (29 million decisions each) from run 7, with kills paying 60 and a new reward of 10 for each whole max health taken from others (so every bite on the way to a kill counts). They hunted hard, two and a half times as often as the rule-driven bots, but died far more: 45% of their lives ended eaten, and with every bot learned 53%. Built in.
 9. The same from run 7, with kills paying 35 and damage 5: about as many kills as the rule-driven bots, and lives nearly as long as run 7's. Not built in (`-kill 35 -hit 5` to train it again).
 10. 35 minutes each (22 million decisions each) from run 8, with roles, the aim choice and the hunger penalty added, imitating new recordings of rule-driven bots of every role (weight 0.5 fading to nothing). Run 8 went only 0.72 as straight as it could with prey near (rule-driven bots 0.86) and starved in 1.1% of its lives. Aiming made the small creatures hide far better (out of reach 45-51% of the time a predator was near, against 13%), and with the server taking the best aim, they go 0.82-0.83 as straight with prey near and 0.90 while chasing (rule-driven bots 0.94). The roles came out as meant: hunters kill most and forage least, foragers the other way round.
+11. 90 minutes each (60 million decisions for the main network, 64 million for the small creatures') from run 10, with no imitation and half the entropy bonus (`--entropy 0.005 --lr 2e-4 --init`). Both networks' reward a life rose for the first half and then levelled off (the main one's 190, 208, 224, 213, 217 by fifths of the run; the small creatures' 150, 158, 162, 165, 164), so more of the same training would now add little. Its bots kill a quarter to a third more often than run 10's (hunters 0.51-0.58 a minute, against 0.35-0.37), gain 12-16% more xp a minute, climb more tiers, stand still half as much and chase as straight, and in games with rule-driven bots are eaten no more often; it is the rule-driven bots around them that are eaten more. With every bot learned, the harder hunting falls on the learned bots themselves: 53% of lives end eaten (run 10: 46%), lives are shorter (87 s, against 95 s) and small creatures are out of reach less often (45%, against 51%). Starving stays rare (1-2% of lives). Built in.
 
 ![learning curve, main network](app/training/learning_curve.png)
 
@@ -103,23 +104,25 @@ Against the rule-driven bots, in two 10-minute games with half the bots learned 
 | rule-driven | 400, 388 | 104, 107 | 44%, 48% | 0.16, 0.17 | 1.13, 1.19 | 8.5%, 8.7% | 36%, 34% |
 | learned, run 9: kills 35, damage 5 | 513, 509 | 111, 115 | 25%, 24% | 0.14, 0.15 | 1.39, 1.39 | 5.5%, 5.5% | 15%, 15% |
 | rule-driven | 382, 380 | 118, 114 | 35%, 32% | 0.18, 0.14 | 1.18, 1.21 | 10.4%, 11.1% | 36%, 35% |
-| learned, run 10 (built in): roles, aim, hunger | 573, 566 | 98, 102 | 42%, 42% | 0.30, 0.30 | 1.34, 1.33 | 1.7%, 1.9% | 45%, 51% |
+| learned, run 10: roles, aim, hunger | 573, 566 | 98, 102 | 42%, 42% | 0.30, 0.30 | 1.34, 1.33 | 1.7%, 1.9% | 45%, 51% |
 | rule-driven (with roles; rocks and edges fixed) | 388, 374 | 108, 108 | 38%, 38% | 0.18, 0.16 | 1.10, 1.02 | 1.9%, 2.0% | 35%, 35% |
+| learned, run 11 (built in): run 10 trained 90 minutes more | 651, 632 | 101, 101 | 41%, 39% | 0.39, 0.37 | 1.49, 1.44 | 0.8%, 1.1% | 46%, 51% |
+| rule-driven | 372, 374 | 103, 101 | 45%, 45% | 0.13, 0.13 | 0.98, 0.94 | 1.8%, 1.9% | 32%, 35% |
 
-Run 10 by role, in the same two games (the rule-driven bots' roles beside them):
+Run 11 by role, in the same two games (the rule-driven bots' roles beside them):
 
 | | xp a minute | life (s) | lives that end eaten | kills a minute | starved | hunger bar, on average |
 |---|---|---|---|---|---|---|
-| learned hunters | 519, 500 | 91, 101 | 48%, 45% | 0.37, 0.35 | 0.8%, 3.4% | 94%, 93% |
-| learned mixed | 591, 586 | 101, 104 | 42%, 39% | 0.32, 0.35 | 1.0%, 0% | 97%, 96% |
-| learned foragers | 608, 618 | 103, 101 | 36%, 41% | 0.22, 0.20 | 0%, 1.0% | 98%, 97% |
-| rule-driven hunters | 337, 317 | 110, 113 | 36%, 38% | 0.26, 0.21 | 0%, 0% | 97%, 96% |
-| rule-driven mixed | 408, 400 | 110, 101 | 41%, 40% | 0.18, 0.16 | 0%, 0% | 98%, 97% |
-| rule-driven foragers | 420, 407 | 104, 111 | 38%, 36% | 0.10, 0.09 | 0%, 0% | 98%, 98% |
+| learned hunters | 606, 594 | 89, 97 | 48%, 41% | 0.51, 0.58 | 2.9%, 1.3% | 93%, 90% |
+| learned mixed | 648, 626 | 98, 99 | 40%, 40% | 0.38, 0.36 | 0.5%, 0% | 96%, 94% |
+| learned foragers | 690, 672 | 115, 107 | 36%, 37% | 0.31, 0.19 | 0%, 0.4% | 97%, 97% |
+| rule-driven hunters | 301, 307 | 103, 101 | 48%, 46% | 0.18, 0.12 | 0%, 0% | 96%, 96% |
+| rule-driven mixed | 401, 398 | 101, 98 | 46%, 50% | 0.12, 0.16 | 0%, 0% | 98%, 97% |
+| rule-driven foragers | 407, 415 | 105, 105 | 40%, 39% | 0.09, 0.11 | 0%, 0% | 98%, 98% |
 
-Starting from a copy of the rule-driven bots and then improving on it (run 6) did what five rounds of reinforcement learning alone could not, and run 7's rewards for tiers and kills and against standing about pushed further: the learned bots now gain a third more xp a minute than the rule-driven ones, climb more tiers, stand about half as much, and end eaten less often. They kill two to three times as often as run 6 did, though still less than the rule-driven bots, and hide less than run 6. Paying more for kills (runs 8 and 9) made them hunt: run 8, the one built in, kills more than twice as often as the rule-driven bots and gains the most xp a minute of any round, at the cost of shorter lives and dying nearly as often as the rule-driven bots, while run 9 kills about as often as the rule-driven bots and is eaten less. Run 10, with roles and aiming, gains the most xp of any round, is eaten less than run 8, hides better than the rule-driven bots, and kills less than run 8 overall, since only its hunters are paid as run 8 was. Its hunters still starve now and then (up to 3% of their lives), since they are paid only half for food and their hunger mark is low.
+Starting from a copy of the rule-driven bots and then improving on it (run 6) did what five rounds of reinforcement learning alone could not, and run 7's rewards for tiers and kills and against standing about pushed further: the learned bots now gain a third more xp a minute than the rule-driven ones, climb more tiers, stand about half as much, and end eaten less often. They kill two to three times as often as run 6 did, though still less than the rule-driven bots, and hide less than run 6. Paying more for kills (runs 8 and 9) made them hunt: run 8 kills more than twice as often as the rule-driven bots and gains the most xp a minute of any round, at the cost of shorter lives and dying nearly as often as the rule-driven bots, while run 9 kills about as often as the rule-driven bots and is eaten less. Run 10, with roles and aiming, gained more xp than any round before it, is eaten less than run 8, hides better than the rule-driven bots, and kills less than run 8 overall, since only its hunters are paid as run 8 was. Its hunters still starve now and then (up to 3% of their lives), since they are paid only half for food and their hunger mark is low. Run 11, run 10 trained three times as long, hunts about as often as run 8 while being eaten less, and gains the most xp of any round.
 
-With every bot learned (the default), a 10-minute game gives 555 xp a minute, 95 s lives, 46% of lives eaten, 0.30 kills a minute, 1.27 tiers a life and 2% standing still (run 7: 484, 121 s, 17%, 0.09, 1.45, 5%; run 8: 541, 92 s, 53%, 0.35, 1.33, 3%; run 9: 486, 117 s, 24%, 0.13, 1.41, 5%); with every bot rule-driven (before the fixes for rocks and the map's edge, and before roles), 366, 115 s, 35%, 0.18, 1.09 and 14%.
+With every bot learned (the default), a 10-minute game gives 618 xp a minute, 87 s lives, 53% of lives eaten, 0.37 kills a minute, 1.23 tiers a life and 1% standing still (run 7: 484, 121 s, 17%, 0.09, 1.45, 5%; run 8: 541, 92 s, 53%, 0.35, 1.33, 3%; run 9: 486, 117 s, 24%, 0.13, 1.41, 5%; run 10: 555, 95 s, 46%, 0.30, 1.27, 2%); with every bot rule-driven (before the fixes for rocks and the map's edge, and before roles), 366, 115 s, 35%, 0.18, 1.09 and 14%.
 
 The hub steps the arena `TICK_RATE` times a second (20 by default); the client draws a little in the past, between two states, so movement stays smooth.
 
