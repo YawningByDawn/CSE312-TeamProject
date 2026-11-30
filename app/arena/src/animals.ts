@@ -6,7 +6,7 @@
 // and the one nearest the light's direction there is laid over it. A creature that can eat mine, or that mine can eat,
 // is ringed: under its parts lie their silhouettes, grown and in the ring's colour.
 
-import { bitmap } from './art';
+import { image } from './art';
 import { along, blinking, LIGHTS, onBody, plant, type Rig, serpentLine, TAU } from './rig';
 import atlasUrl from './creatures/creatures.png';
 import manifest from './creatures/creatures.json';
@@ -62,7 +62,7 @@ const LIGHT = Math.atan2(-0.8, -0.55);
 
 const M = manifest as unknown as Manifest;
 // decoded off the main thread, before the page shows a creature: everything that draws one imports this module
-const atlas = await bitmap(atlasUrl);
+const atlas = await image(atlasUrl);
 
 /** The main colour of each species, for its sparks when it is eaten. */
 export const BODY_COLOR: Record<string, string> = Object.fromEntries(Object.entries(M.species).map(([k, v]) => [k, v.color]));
@@ -343,6 +343,8 @@ export function drawAnimal(c: CanvasRenderingContext2D, name: string, x: number,
   count = 0;
   body = null;
   walk((M.species[name] ?? DEFAULT).parts);
+  // mipmapped, so cells drawn far smaller than baked stay smooth; a context keeps it until its canvas is resized
+  if (c.imageSmoothingQuality !== 'medium') c.imageSmoothingQuality = 'medium';
   lay(c, stone);
   c.setTransform(wk, wb, wc, wd, we, wf);
 }
