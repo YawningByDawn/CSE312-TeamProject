@@ -161,7 +161,7 @@ class Species implements Recorder {
       const p = pic(o.cell, this.k, half - o.ox * this.k, half);
       if (!p) return;
       this.pics.set(o.name, p);
-      if (o.mask && this.light(o)) node.l = 1;
+      if (o.mask) this.light(o);
     }
     this.lists.at(-1)!.push(node);
   }
@@ -316,9 +316,9 @@ class Species implements Recorder {
     }
   }
 
-  /** The cell's overlays: false when it has no solid fill to light. */
-  private light(o: Open): boolean {
-    if (!bounds(o.mask!)) return false;
+  /** The cell's overlays: none when it has no solid fill to light. */
+  private light(o: Open): void {
+    if (!bounds(o.mask!)) return;
     const kl = this.k * LIGHT_RES;
     const sl = o.mask!.width;
     for (let d = 0; d < LIGHTS; d++) {
@@ -342,7 +342,6 @@ class Species implements Recorder {
       const p = pic(cv, kl, sl / 2, sl / 2);
       if (p) this.pics.set(`${o.name}/l${d}`, p);
     }
-    return true;
   }
 
   private makeProxy(): Ctx {

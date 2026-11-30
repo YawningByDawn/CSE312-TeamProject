@@ -320,7 +320,6 @@ export class View {
     wt.e = dpr * (w / 2 - cx * scale);
     wt.f = dpr * (h / 2 - cy * scale);
     c.setTransform(wt.k, 0, 0, wt.k, wt.e, wt.f);
-    if (c.imageSmoothingQuality !== 'medium') c.imageSmoothingQuality = 'medium'; // mipmapped: atlas cells drawn small stay smooth
     const v = { x0: cx - w / 2 / scale, y0: cy - h / 2 / scale, x1: cx + w / 2 / scale, y1: cy + h / 2 / scale, k: dpr * scale };
     drawGround(c, world, v, t);
     return v;
@@ -329,7 +328,7 @@ export class View {
   /** Draws a creature, ringed by `ring` ('r' red: it can eat me; 'g' green: I can eat it) and flashing red when just hurt. */
   private creature(c: CanvasRenderingContext2D, d: Drawn, t: number, alpha: number, ring: string, scale: number): void {
     const r = d.s.r;
-    c.globalAlpha = alpha;
+    if (alpha !== 1) c.globalAlpha = alpha; // it is 1 between creatures
     if (d.flags & CHARGING) { // afterimages: more, the higher the skill
       const trail = this.echoes.get(d.id) ?? [];
       trail.push({ x: d.x, y: d.y, a: d.a });
@@ -391,7 +390,7 @@ export class View {
       c.arc(d.x, d.y, r + 8, 0, TAU);
       c.stroke();
     }
-    c.globalAlpha = 1;
+    if (alpha !== 1) c.globalAlpha = 1;
   }
 
   /** What a creature suffers, drawn on it: fire, poison, bleeding, ink, frost, ice, stone, lightning, stars, fear. */

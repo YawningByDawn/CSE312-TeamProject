@@ -32,9 +32,9 @@ export interface Move {
 
 /** A species' part tree, in the order its parts are laid. */
 export type Node =
-  /** A cell, in the frame of the nodes round it; l: it has LIGHTS overlays `c/l<d>`; b: the cell laid over it while
-   * the creature blinks. Its silhouettes for the rings are `c/r` and `c/g`. */
-  | { c: string; l?: 1; b?: string }
+  /** A cell, in the frame of the nodes round it; b: the cell laid over it while the creature blinks. A lit cell has
+   * LIGHTS overlays `c/l<d>`; its silhouettes for the rings are `c/r` and `c/g`. */
+  | { c: string; b?: string }
   /** A part moving on a sine; fy: mirrored across y = 0. */
   | { m: Move; n: Node[]; fy?: 1 }
   /** Moments of a loop of w rad/s at phase ph, picked by the creature's clock; with rest, n[0] is shown standing. */
@@ -87,7 +87,7 @@ function push(): void {
 /** The top of the stack times (a b c d e f). */
 function mul(a: number, b: number, c: number, d: number, e: number, f: number): void {
   const o = top * 6;
-  const [A, B, C, D, E, F] = [stack[o]!, stack[o + 1]!, stack[o + 2]!, stack[o + 3]!, stack[o + 4]!, stack[o + 5]!];
+  const A = stack[o]!, B = stack[o + 1]!, C = stack[o + 2]!, D = stack[o + 3]!, E = stack[o + 4]!, F = stack[o + 5]!;
   stack[o] = A * a + C * b;
   stack[o + 1] = B * a + D * b;
   stack[o + 2] = A * c + C * d;
@@ -99,29 +99,54 @@ function mul(a: number, b: number, c: number, d: number, e: number, f: number): 
 const move = (x: number, y: number): void => mul(1, 0, 0, 1, x, y);
 const turn = (r: number): void => mul(Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0);
 
-/** The overlay of a lit cell for the light's direction in the frame on top of the stack. */
-function lightCell(name: string): Cell | undefined {
-  const o = top * 6;
-  const [a, b, c, d] = [stack[o]!, stack[o + 1]!, stack[o + 2]!, stack[o + 3]!];
-  const lx = Math.cos(LIGHT);
-  const ly = Math.sin(LIGHT);
-  const det = a * d - b * c;
-  const dir = Math.atan2((-b * lx + a * ly) / det, (d * lx - c * ly) / det); // the light, in the frame
-  const k = ((Math.round((dir / TAU) * LIGHTS) % LIGHTS) + LIGHTS) % LIGHTS;
-  return M.cells[`${name}/l${k}`];
+/** A cell's pictures: itself, its light overlays by direction (a lit cell's) and its silhouettes for the rings. */
+interface Art {
+  c: Cell;
+  l: (Cell | undefined)[] | null;
+  r: Cell | undefined;
+  g: Cell | undefined;
+}
+const ART = new Map<string, Art>();
+for (const [name, c] of Object.entries(M.cells)) {
+  if (name.includes('/')) continue;
+  const l = Array.from({ length: LIGHTS }, (_, d) => M.cells[`${name}/l${d}`]);
+  ART.set(name, { c, l: l.some(Boolean) ? l : null, r: M.cells[`${name}/r`], g: M.cells[`${name}/g`] });
 }
 
-let ring = ''; // the rings' colour key this creature, or ''
+const LX = Math.cos(LIGHT);
+const LY = Math.sin(LIGHT);
+
+/** The overlay of a lit cell for the light's direction in the frame on top of the stack. */
+function lightCell(l: (Cell | undefined)[]): Cell | undefined {
+  const o = top * 6;
+  const a = stack[o]!, b = stack[o + 1]!, c = stack[o + 2]!, d = stack[o + 3]!;
+  const det = a * d - b * c;
+  const dir = Math.atan2((-b * LX + a * LY) / det, (d * LX - c * LY) / det); // the light, in the frame
+  return l[((Math.round((dir / TAU) * LIGHTS) % LIGHTS) + LIGHTS) % LIGHTS];
+}
+
+let ring = ''; // the rings' colour key this creature ('r' or 'g'), or ''
 let lit = false; // whether this creature takes its light: not when too small to see it
 let alpha = 1;
 
-function place(cell: Cell | undefined, outline: boolean, ringName?: string): void {
+/** Places a cell at the top of the stack; `art` rings it. */
+function place(cell: Cell | undefined, art?: Art): void {
   if (!cell || count === MAX) return;
   cells[count] = cell;
-  rings[count] = outline && ring ? M.cells[`${ringName}/${ring}`] : undefined;
-  mats.set(stack.subarray(top * 6, top * 6 + 6), count * 6);
+  rings[count] = art && ring ? (ring === 'r' ? art.r : art.g) : undefined;
+  const o = top * 6;
+  const m = count * 6;
+  for (let i = 0; i < 6; i++) mats[m + i] = stack[o + i]!;
   alphas[count] = alpha;
   count++;
+}
+
+/** Places a cell and, with the creature lit, its light. */
+function placeArt(name: string, lights: boolean): void {
+  const art = ART.get(name);
+  if (!art) return;
+  place(art.c, art);
+  if (lights && lit && art.l) place(lightCell(art.l));
 }
 
 /** Where the creature being placed is, and its clock. */
@@ -138,9 +163,8 @@ const osc = (w: number, ph = 0): number => Math.sin(T * w + ph);
 function walk(nodes: Node[]): void {
   for (const n of nodes) {
     if ('c' in n && !('feet' in n)) {
-      place(M.cells[n.c], true, n.c);
-      if (n.l && lit) place(lightCell(n.c), false);
-      if (n.b && blinking(T)) place(M.cells[n.b], false);
+      placeArt(n.c, true);
+      if (n.b && blinking(T)) place(M.cells[n.b]);
     } else if ('m' in n) {
       const m = n.m;
       const s = osc(m.w, m.ph) * ((m.base ?? 1) + (m.mvk ?? 0) * MV);
@@ -174,7 +198,6 @@ function walk(nodes: Node[]): void {
     } else if ('feet' in n) {
       const f = n.feet;
       const base = RIG ? RIG.next : 0;
-      const cell = M.cells[n.c];
       for (let j = 0; j < f.wait.length; j++) {
         const ix = f.at[j * 2]!;
         const iy = f.at[j * 2 + 1]!;
@@ -187,7 +210,7 @@ function walk(nodes: Node[]): void {
         const g = 1 + foot.lift * 0.3;
         push();
         mul(g, 0, 0, g, foot.x, foot.y);
-        place(cell, true, n.c);
+        placeArt(n.c, false);
         top--;
       }
     } else if ('snake' in n) {
@@ -195,8 +218,6 @@ function walk(nodes: Node[]): void {
       const segs = n.segs.length;
       serpentLine(RIG, T, MV, from, to, amp, segs, line);
       const nominal = (to - from) / segs;
-      const lx = Math.cos(LIGHT);
-      const ly = Math.sin(LIGHT);
       for (let i = 0; i < segs; i++) {
         const x0 = line[i * 2]!;
         const y0 = line[i * 2 + 1]!;
@@ -208,9 +229,8 @@ function walk(nodes: Node[]): void {
         mul(dx / nominal, dy / nominal, -dy / len, dx / len, 0, 0);
         // the light across the segment, as the world sees it: its sheen on that side
         const o = top * 6;
-        const side = (stack[o + 2]! * lx + stack[o + 3]! * ly) / Math.hypot(stack[o + 2]!, stack[o + 3]!);
-        const name = n.segs[i]![side < -0.5 ? 0 : side > 0.5 ? 2 : 1]!;
-        place(M.cells[name], true, name);
+        const side = (stack[o + 2]! * LX + stack[o + 3]! * LY) / Math.hypot(stack[o + 2]!, stack[o + 3]!);
+        placeArt(n.segs[i]![side < -0.5 ? 0 : side > 0.5 ? 2 : 1]!, false);
         top--;
       }
       const hx = line[segs * 2]!;
@@ -295,12 +315,22 @@ export function drawAnimal(c: CanvasRenderingContext2D, name: string, x: number,
     [wk, wb, wc, wd, we, wf] = [m.a, m.b, m.c, m.d, m.e, m.f];
   }
   top = 0;
-  stack.set([wk, wb, wc, wd, we, wf], 0);
+  stack[0] = wk;
+  stack[1] = wb;
+  stack[2] = wc;
+  stack[3] = wd;
+  stack[4] = we;
+  stack[5] = wf;
   move(x, y);
   turn(a);
   mul(kx, 0, 0, ky, 0, 0);
   if (rig) {
-    Object.assign(rig, { x, y, a, r, kx, ky });
+    rig.x = x;
+    rig.y = y;
+    rig.a = a;
+    rig.r = r;
+    rig.kx = kx;
+    rig.ky = ky;
     rig.next = 0;
   }
   T = t;
@@ -312,6 +342,8 @@ export function drawAnimal(c: CanvasRenderingContext2D, name: string, x: number,
   count = 0;
   body = null;
   walk((M.species[name] ?? DEFAULT).parts);
+  // mipmapped, so cells drawn far smaller than baked stay smooth; a context keeps it until its canvas is resized
+  if (c.imageSmoothingQuality !== 'medium') c.imageSmoothingQuality = 'medium';
   lay(c, stone);
   c.setTransform(wk, wb, wc, wd, we, wf);
 }
