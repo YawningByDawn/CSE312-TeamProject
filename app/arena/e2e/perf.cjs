@@ -25,18 +25,33 @@ const TRACE = ['toplevel', 'devtools.timeline', 'blink.user_timing', 'gpu', 'viz
 /** The user-timing mark that puts the page's clock on the trace's. */
 const SYNC = 'gg-sync';
 
-/** All CPUs' busy and total ms so far. */
+/** The game VM's CPU ticks so far (Linux, where every job runs): all CPUs' busy, stolen by its host and total, and each process's (name, ticks). */
 function cpuTimes() {
-  let busy = 0, all = 0;
-  for (const c of os.cpus()) {
-    const t = c.times;
-    busy += t.user + t.nice + t.sys + t.irq;
-    all += t.user + t.nice + t.sys + t.irq + t.idle;
+  const [, ...t] = fs.readFileSync('/proc/stat', 'utf8').split('\n')[0].trim().split(/\s+/).map(Number);
+  // user nice system idle iowait irq softirq steal
+  const cpu = { busy: t[0] + t[1] + t[2] + t[5] + t[6], steal: t[7], all: t.slice(0, 8).reduce((s, v) => s + v, 0) };
+  const procs = new Map();
+  for (const pid of fs.readdirSync('/proc')) {
+    if (!/^\d+$/.test(pid)) continue;
+    try {
+      const s = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'), close = s.lastIndexOf(')');
+      const f = s.slice(close + 2).split(' ');
+      procs.set(pid, { name: s.slice(s.indexOf('(') + 1, close), ticks: Number(f[11]) + Number(f[12]) });
+    } catch { /* gone since the listing */ }
   }
-  return { busy, all };
+  return { cpu, procs };
 }
-/** The share of the VM's CPU time that was busy between two readings, %. */
-const cpuBusy = (a, b) => Math.round((1000 * (b.busy - a.busy)) / Math.max(1, b.all - a.all)) / 10;
+/** Between two readings: the share of the VM's CPU time busy and stolen, %, and the processes that ran most, CPU ms by name. */
+function cpuUse(a, b) {
+  const all = Math.max(1, b.cpu.all - a.cpu.all), pct = (v) => Math.round((1000 * v) / all) / 10;
+  const by = new Map(), tick = 1000 / 100; // USER_HZ
+  for (const [pid, p] of b.procs) {
+    const d = p.ticks - (a.procs.get(pid)?.ticks ?? 0);
+    if (d > 0) by.set(p.name, (by.get(p.name) ?? 0) + d * tick);
+  }
+  return { cpuBusy: pct(b.cpu.busy - a.cpu.busy), cpuSteal: pct(b.cpu.steal - a.cpu.steal), cpus: os.cpus().length,
+    procs: [...by].sort((x, y) => y[1] - x[1]).slice(0, 10) };
+}
 
 const OUT = path.join(ROOT, process.env.OUT || 'screenshots');
 const W = 1600, H = 900;
@@ -127,11 +142,12 @@ async function play(page, ms) {
     await play(plain, WARM_MS);
     await browser.startTracing(plain, { categories: TRACE });
     const cpu0 = cpuTimes();
-    const syncMs = await plain.evaluate((m) => {
+    // the mark's time on the page's clock and on the wall clock (a stall that keeps the wall clock's phase is not the page's)
+    const [syncMs, wallMs] = await plain.evaluate((m) => {
       window.__frames.on = true;
-      const t = performance.mark(m).startTime;
+      const t = performance.mark(m).startTime, wall = Date.now();
       performance.clearMarks(m);
-      return t;
+      return [t, wall];
     }, SYNC);
     const deaths = await play(plain, PLAY_MS);
     const frames = await plain.evaluate(() => {
@@ -139,11 +155,11 @@ async function play(page, ms) {
       w.on = false;
       return { t: Array.from(w.t.subarray(0, w.n)), c0: Array.from(w.c0.subarray(0, w.n)), cb: Array.from(w.cb.subarray(0, w.n)) };
     });
-    vm.cpuBusy = cpuBusy(cpu0, cpuTimes());
+    Object.assign(vm, cpuUse(cpu0, cpuTimes()));
     const raw = await browser.stopTracing();
     fs.writeFileSync(path.join(OUT, 'trace.json.gz'), zlib.gzipSync(raw));
     const parsed = JSON.parse(raw.toString());
-    const traced = spikesOf(Array.isArray(parsed) ? parsed : parsed.traceEvents, frames, syncMs, { sync: SYNC });
+    const traced = spikesOf(Array.isArray(parsed) ? parsed : parsed.traceEvents, frames, syncMs, { sync: SYNC, wallMs });
     const res = await fetch(`${srv.url}/api/tick`);
     if (!res.ok) throw new Error(`/api/tick answered ${res.status}`);
     const server = await res.json();
@@ -161,7 +177,8 @@ async function play(page, ms) {
     const s = traced;
     console.log(`spike ${s.spikes.length} long windows (callback over 4 ms, interval over 20 ms), ${s.ms.toFixed(1)} ms, ${s.attributed.toFixed(1)}% attributed: `
       + Object.entries(s.classes).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ')
-      + `; busy ms/f ${Object.entries(s.threads).map(([k, v]) => `${k} ${v.busyMsPerFrame.toFixed(2)}`).join(', ')}; VM CPU busy ${vm.cpuBusy}%`);
+      + `; busy ms/f ${Object.entries(s.threads).map(([k, v]) => `${k} ${v.busyMsPerFrame.toFixed(2)}`).join(', ')}; VM CPU busy ${vm.cpuBusy}% of ${vm.cpus}, stolen ${vm.cpuSteal}%; `
+      + vm.procs.map(([k, v]) => `${k} ${Math.round(v)}`).join(', ') + ' CPU ms');
 
     const prof = await open('?prof=1');
     await play(prof, WARM_MS);

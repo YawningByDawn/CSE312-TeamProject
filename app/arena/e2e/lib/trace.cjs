@@ -5,13 +5,22 @@
 // proxy for the GPU, not the GPU's own execution time), the GPU process's display compositor (VizCompositorThread) and the browser's main
 // thread. Every instant of a window goes to one cause: the main thread's class when it is busy, else the first busy
 // thread in THREADS order, else `unattributed`: no traced thread ran then (the frame source waited, or the VM did not
-// schedule the browser).
+// schedule the browser). A window in which the machine itself ran slow goes to MACHINE whole (REF, below).
 
 /** The traced threads in the order an instant goes to them: [role, process's main-thread name, thread name]. */
 const THREADS = [['main', 'CrRendererMain'], ['gpu', 'CrGpuMain'], ['viz', 'VizCompositorThread'], ['compositor', 'Compositor'], ['browser', 'CrBrowserMain']];
 /** The cause classes of the threads without classes of their own. */
 const THREAD_CLASS = { viz: 'viz compositor', compositor: 'renderer compositor', browser: 'browser main' };
 const UNATTRIBUTED = 'unattributed (no traced thread busy)';
+/**
+ * The machine's own pace: the display compositor's begin-frame tick, the same small work every vsync in the GPU
+ * process. A long window where it ran STALL times its median or more is a machine stall: work of fixed cost ran that
+ * much slower on threads the frame does not touch, so the window goes to MACHINE whole (its threads' busy ms and
+ * events are kept): the VM or its host ran slow, not the page's code.
+ */
+const REF = 'DelayBasedBeginFrameSource::OnTimerTick';
+const STALL = 3;
+const MACHINE = 'machine stall (VM or host: fixed work ran slow on every thread)';
 /** A bin of a window, ms. */
 const BIN = 0.05;
 
@@ -136,20 +145,33 @@ function windowOf(threads, longest, a, b) {
  * long window], classes: ms by cause over them all, ms, attributed: % not unattributed, threads: each traced thread's busy
  * ms a frame over the window and its events with the most time }.
  */
-function spikesOf(events, frames, syncMs, { sync = 'gg-sync', longCb = 4, longIv = 20 } = {}) {
+function spikesOf(events, frames, syncMs, { sync = 'gg-sync', longCb = 4, longIv = 20, wallMs = syncMs } = {}) {
   const { threads, syncUs } = threadsOf(events, sync);
   const us = (ms) => syncUs + (ms - syncMs) * 1000;
+  const wall = (ms) => Math.round(wallMs + ms - syncMs) % 1000;
   const longest = {};
   for (const [role] of THREADS) longest[role] = threads[role].reduce((m, e) => Math.max(m, e.end - e.ts), 0);
   const { t, c0, cb } = frames, n = t.length;
   const ivs = [];
   for (let i = 1; i < n; i++) ivs.push(t[i] - t[i - 1]);
   const period = ivs.slice().sort((x, y) => x - y)[ivs.length >> 1] ?? 16.7;
+  const ref = threads.viz.filter((e) => e.name === REF);
+  const refMed = ref.map((e) => e.end - e.ts).sort((x, y) => x - y)[ref.length >> 1] ?? 0;
+  /** The slowest the reference tick ran from a vsync before the window to just after it, times its median. */
+  const pace = (a, b) => {
+    let m = 0;
+    for (let j = from(ref, a - 17000, longest.viz); j < ref.length && ref[j].ts < b + 5000; j++) if (ref[j].ts >= a - 17000) m = Math.max(m, ref[j].end - ref[j].ts);
+    return refMed > 0 ? m / refMed : 0;
+  };
   const spikes = [];
+  const add = (kind, at, wallAt, frameMs, a, b) => {
+    const w = windowOf(threads, longest, a, b), stall = pace(a, b);
+    spikes.push({ kind, at, wall: wallAt, frameMs, stall, ...w, causes: stall >= STALL ? { [MACHINE]: w.ms } : w.causes });
+  };
   for (let i = 0; i < n; i++) {
     const at = (t[i] - t[0]) / 1000;
-    if (cb[i] > longCb) spikes.push({ kind: 'callback', at, frameMs: cb[i], ...windowOf(threads, longest, us(c0[i]), us(c0[i] + cb[i])) });
-    if (i > 0 && t[i] - t[i - 1] > longIv) spikes.push({ kind: 'interval', at, frameMs: t[i] - t[i - 1], ...windowOf(threads, longest, us(t[i - 1] + period), us(t[i])) });
+    if (cb[i] > longCb) add('callback', at, wall(c0[i]), cb[i], us(c0[i]), us(c0[i] + cb[i]));
+    if (i > 0 && t[i] - t[i - 1] > longIv) add('interval', at, wall(t[i - 1] + period), t[i] - t[i - 1], us(t[i - 1] + period), us(t[i]));
   }
   const classes = {};
   let ms = 0;
@@ -172,9 +194,9 @@ function spikesText(s) {
     `SPIKES TRACED the game's own page: ${s.spikes.length} long windows, ${f(s.ms)} ms, ${f(s.attributed)}% attributed (period ${f(s.period, 2)} ms)`,
     `  by cause ms: ${kv(s.classes)}`,
     ...Object.entries(s.threads).map(([k, v]) => `  ${k.padEnd(10)} busy ${f(v.busyMsPerFrame, 2)} ms/f; ${v.top.map(([n, ms]) => `${n} ${f(ms)}`).join(', ')}`),
-    '   at s  kind      frame ms  window ms  causes | held by',
-    ...s.spikes.map((x) => `  ${f(x.at, 2).padStart(6)}  ${x.kind.padEnd(8)} ${f(x.frameMs).padStart(9)} ${f(x.ms).padStart(10)}  ${kv(x.causes)} | ${x.top.map(([n, ms]) => `${n} ${f(ms)}`).join(', ')}`),
+    `   at s  wall ms  kind      frame ms  window ms  pace (${REF} times its median)  causes | held by`,
+    ...s.spikes.map((x) => `  ${f(x.at, 2).padStart(6)}  ${String(x.wall).padStart(7)}  ${x.kind.padEnd(8)} ${f(x.frameMs).padStart(9)} ${f(x.ms).padStart(10)}  ${f(x.stall).padStart(5)}  ${kv(x.causes)} | ${x.top.map(([n, ms]) => `${n} ${f(ms)}`).join(', ')}`),
   ];
 }
 
-module.exports = { spikesOf, spikesText, UNATTRIBUTED };
+module.exports = { spikesOf, spikesText, UNATTRIBUTED, MACHINE };

@@ -43,6 +43,7 @@ def metrics(rep: dict) -> dict[str, float]:
     spikes = {"traced long windows": len(tr["spikes"]), "traced long ms": tr["ms"], "traced attributed %": tr["attributed"],
               **{f"traced ms {k}": v for k, v in tr["classes"].items()},
               **{f"{k} busy ms/f": v["busyMsPerFrame"] for k, v in tr["threads"].items()}, "VM CPU busy %": rep["vm"]["cpuBusy"],
+              "VM CPU stolen %": rep["vm"]["cpuSteal"],
               "profiled long frames": sp["long"], "profiled long ms": sp["ms"], "profiled long named %": sp["attributed"]}
     return {"cb ms": g["cb"], "cb p95 ms": g["cbP95"], "cb p99 ms": g["cbP99"], "cb worst ms": g["cbWorst"], "cb over 16.7 ms": g["cbLong"],
             "interval ms": g["interval"], "interval p95 ms": g["intervalP95"], "interval p99 ms": g["intervalP99"],
