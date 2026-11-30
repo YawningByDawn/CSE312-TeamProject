@@ -5,7 +5,7 @@ import { type Rig, stepRig } from './shapes';
 import { biomeAt } from './geo';
 import type { Net } from './net';
 import type { Apex } from './types';
-import { drawCover, drawFood, drawGround, drawPonds, drawTerrain, type Rect, setRiftTheme } from './scene';
+import { drawCover, drawFood, drawKelp, drawGround, drawPonds, drawTerrain, type Rect, setRiftTheme } from './scene';
 import { BLEEDING, BLINDED, BOOSTING, BOT, BURNING, CHARGING, CHILLED, DAZED, DIVING, FEARED, FROZEN, GUARDED, HIDDEN, HURT, POISONED, SHOCKED, STONE, STUNNED, TAIL_BIT, USING, WET, type Biome, type BoardRow, type Creature, type MeAlive, type MeDead, type Snap, type Species, type World } from './types';
 
 // The world as one frame sees it: a little in the past, between the two snapshots either side of that moment, so
@@ -251,6 +251,7 @@ export class View {
     }
     for (const id of this.echoes.keys()) if (!byId.get(id) || !(byId.get(id)!.flags & CHARGING)) this.echoes.delete(id);
     drawCover(c, world, v, t);
+    drawKelp(c, world, v, t);
     if (mine && mine.flags & HIDDEN) {
       this.creature(c, mine, t, 0.6, null, scale);
       c.beginPath();

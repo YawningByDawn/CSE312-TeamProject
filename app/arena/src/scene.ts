@@ -1402,6 +1402,10 @@ export function drawCover(c: Ctx, w: World, v: Rect, t: number): void {
     if (at) drawEmbers(c, b, at, t);
   }
   coverStills.done();
+}
+
+/** Kelp clumps: over the creatures, as ferns are, so whatever hides in them is out of sight. */
+export function drawKelp(c: Ctx, w: World, v: Rect, t: number): void {
   const kelp = inView(w.kelp, v, 30);
   if (kelp.length === 0) return; // no frond sheet baked, or rebaked on a zoom, while no kelp shows
   const fronds = frondSheet(w, v.k);
