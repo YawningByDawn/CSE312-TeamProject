@@ -120,14 +120,12 @@ export class View {
   private fx = new Fx();
   private echoes = new Map<number, { x: number; y: number; a: number }[]>(); // where charging creatures just were
   private rigs = new Map<number, Rig>(); // each creature's spine and planted feet
-  private frameDt = 0;
   private last: MeAlive | MeDead | null = null;
   private drift = 0; // the menu's slow pan with no server
 
   constructor(private hooks: Hooks) {}
 
   frame(c: CanvasRenderingContext2D, w: number, h: number, dpr: number, net: Net, now: number, dt: number): Frame {
-    this.frameDt = dt;
     const world = net.world;
     const snaps = net.snaps;
     const t = now;
@@ -162,6 +160,9 @@ export class View {
       const d: Drawn = ca
         ? { ...cb, s, x: lerp(ca.x, cb.x, k), y: lerp(ca.y, cb.y, k), a: lerpAngle(ca.a, cb.a, k), mv: Math.min(1, Math.hypot(cb.x - ca.x, cb.y - ca.y) / span / s.speed) }
         : { ...cb, s, mv: 0 };
+      const rig = stepRig(this.rigs.get(d.id), d.x, d.y, d.a, s.r, dt);
+      this.rigs.set(d.id, rig);
+      d.a = rig.a; // drawn turning smoothly toward where it steers
       drawn.push(d);
       byId.set(d.id, d);
     }
@@ -346,7 +347,7 @@ export class View {
     const stone = d.flags & STONE ? 'grayscale(1) brightness(0.82) contrast(1.2)' : '';
     const g = ring ? beginSprite(c, d.x + shake, d.y, r, scale) : c;
     if (stone && !ring) c.filter = stone;
-    drawAnimal(g, d.s.name, d.x + shake, d.y, r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, this.rig(d));
+    drawAnimal(g, d.s.name, d.x + shake, d.y, r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, this.rigs.get(d.id));
     if (ring) endSprite(c, ring, scale, stone);
     else if (stone) c.filter = 'none';
     this.statuses(c, d, t, scale);
@@ -544,13 +545,6 @@ export class View {
       c.arc(sx + Math.cos(a) * d, sy + Math.sin(a) * d, clear * (0.3 + (i % 3) * 0.05), 0, TAU);
       c.fill();
     }
-  }
-
-  /** A creature's rig, moved on to where it is now. */
-  private rig(d: Drawn): Rig {
-    const rig = stepRig(this.rigs.get(d.id), d.x, d.y, d.a, d.s.r, this.frameDt);
-    this.rigs.set(d.id, rig);
-    return rig;
   }
 
   /** Where a diver is, seen from the surface: rings spreading on the water and a few bubbles. */

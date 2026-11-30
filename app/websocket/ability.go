@@ -42,17 +42,22 @@ type volley struct{ hit []int }
 // drags its targets in.
 var abilityShare = map[string]float64{charge: 0.95, stomp: 0.75, spit: 0.6, pull: 0.45}
 
-const skillHitShare = 0.35 // the most of a creature's health one skill hit can take
+const (
+	skillHitShare = 0.35 // the most of a creature's health one skill hit can take
+	skillHold     = 0.5  // seconds past its hitter's next skill before a struck creature heals
+)
 
 func abilityDamage(c *creature) float64 {
 	return c.kind().ATK * abilityShare[c.kind().Ability.Kind] * (1 + abilityBonus*float64(c.abilityLv))
 }
 
 // strike is a skill hitting o for dmg (before o's size is reckoned with): it hurts, capped at skillHitShare, and has
-// its effect.
+// its effect. o heals only once by's skill is ready again and skillHold has passed, so a skill used as often as it can
+// be always outpaces health growing back, at any tier.
 func (a *arena) strike(by, o *creature, ab ability, lv int, dmg, knock float64) {
 	dmg = min(dmg*against(by, o), skillHitShare*o.maxHP())
 	a.hurt(by, o, dmg, knock)
+	o.healAt = max(o.healAt, a.clock+by.abilityCd+skillHold)
 	a.inflict(by, o, ab, lv, dmg)
 }
 

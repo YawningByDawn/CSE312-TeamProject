@@ -92,7 +92,7 @@ func (a *arena) tarPaceOf(c *creature) float64 {
 		return 1
 	}
 	if a.tar.at(c.x, c.y) == nil {
-		if a.theme == bog && c.kind().Home != swamp && a.inRift(c) {
+		if a.theme == bog && c.kind().Home != swamp && a.grounded(c) {
 			return bogPace // a Mirewood apex makes the Rift a bog
 		}
 		return 1

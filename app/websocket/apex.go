@@ -10,13 +10,15 @@ import (
 // after apexRespawn. A player who outgrows it takes the crown.
 //
 // The Rift takes on its apex's nature (its theme), each to its apex's advantage:
-//   - inferno (a fire-born or volcano apex): the ground burns anything that walks it and is not fireproof;
+//   - inferno (a fire-born or volcano apex): the fire types hurt harder there (infernoMight);
 //   - blizzard (a Frostmarch apex): the Rift is ice, and all but Frostmarch's own slide;
-//   - flood (a sea apex): the Rift is under water, so sea creatures swim it and land ones wade;
+//   - flood (a sea apex): the Rift is under water; sea creatures hurt a little harder there (floodMight), and land
+//     ones wade, though less slowly than in other water (riftPace);
 //   - bog (a Mirewood apex): the Rift is a bog that slows all but Mirewood's own;
 //   - storm (a Fernlands apex, of the sky): a gale drags everything on the ground round the Rift;
 //   - calm, with no apex.
-// Fliers are above all of it.
+// Fliers are above the ice, the bog and the gale. Whatever the theme, a creature on the wrong ground in the Rift (a sea
+// creature on its land, a land one in its water) is only a little slowed (riftPace), so every mythic can live there.
 
 // The Rift's themes.
 const (
@@ -29,11 +31,13 @@ const (
 )
 
 const (
-	apexRespawn = 90.0 // seconds after the apex bot dies before another comes
-	apexXP      = 800  // xp the apex bot has beyond what reaching its tier takes
-	riftScorch  = 0.02 // the share of its health the Inferno takes a second from what is not fireproof
-	bogPace     = 0.6  // the share of its speed the bog leaves
-	stormWind   = 90.0 // px a second the storm drags things round the Rift
+	apexRespawn  = 90.0 // seconds after the apex bot dies before another comes
+	apexXP       = 800  // xp the apex bot has beyond what reaching its tier takes
+	infernoMight = 1.25 // what a fire type's hurts are worth in the Inferno, times
+	floodMight   = 1.1  // and a sea creature's in the flood
+	riftPace     = 0.85 // the share of its speed a creature keeps on the wrong ground in the Rift
+	bogPace      = 0.6  // the share of its speed the bog leaves
+	stormWind    = 90.0 // px a second the storm drags things round the Rift
 )
 
 // apexNames are the apex bots' names, by species.
@@ -128,14 +132,21 @@ func (a *arena) inRift(c *creature) bool {
 	return math.Abs(c.x-a.rift.X) < a.rift.R && math.Hypot(c.x-a.rift.X, c.y-a.rift.Y) < a.rift.R
 }
 
-// grounded says whether the Rift's theme reaches a creature: it is in the Rift, and does not fly.
+// grounded says whether the Rift's ice, bog and gale reach a creature: it is in the Rift, and does not fly.
 func (a *arena) grounded(c *creature) bool {
 	return c.kind().Habitat != air && a.inRift(c)
 }
 
-// scorched says whether the Inferno burns a creature.
-func (a *arena) scorched(c *creature) bool {
-	return a.theme == inferno && !c.kind().Fireproof && a.grounded(c)
+// might is what a creature's hurts are worth where it is, times: more in the Rift for the apex's own kind.
+func (a *arena) might(c *creature) float64 {
+	sp := c.kind()
+	switch {
+	case a.theme == inferno && (sp.Fireproof || sp.Home == volcano) && a.inRift(c):
+		return infernoMight
+	case a.theme == flood && sp.Home == oceanBiome && a.inRift(c):
+		return floodMight
+	}
+	return 1
 }
 
 // gale drags a creature in a stormy Rift round its middle.
