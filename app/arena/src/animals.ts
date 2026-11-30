@@ -921,7 +921,6 @@ export const BODY_COLOR: Record<string, string> = {
   ...BEAST_COLOR,
 };
 
-/** Draws the species named `name` at x, y with radius r, facing angle a. */
 /** Draws the species named `name` at x, y with radius r, facing angle a. With a rig (kept by the view), its tail and
  * body follow where it has been and its feet stay planted; it breathes, blinks, and is lit from the top left. */
 export function drawAnimal(c: Ctx, name: string, x: number, y: number, r: number, a: number, t: number, mv: number, stretch = 1, rig: Rig | null = null): void {
@@ -929,11 +928,13 @@ export function drawAnimal(c: Ctx, name: string, x: number, y: number, r: number
   c.translate(x, y);
   c.rotate(a);
   const breath = rig ? Math.sin(t * 2.4) * 0.02 * (1 - mv * 0.6) : 0;
-  c.scale(r * stretch * (1 + breath * 0.4), (r / Math.sqrt(stretch)) * (1 + breath));
+  const kx = r * stretch * (1 + breath * 0.4);
+  const ky = (r / Math.sqrt(stretch)) * (1 + breath);
+  c.scale(kx, ky);
   c.lineJoin = 'round';
   c.lineCap = 'butt';
   const m = c.getTransform();
-  if (rig) Object.assign(rig, { x, y, a, r });
+  if (rig) Object.assign(rig, { x, y, a, r, kx, ky });
   setPose(a, Math.hypot(m.a, m.b), rig, t);
   (draws[name] ?? millipede)(c, t, mv);
   clearPose();
