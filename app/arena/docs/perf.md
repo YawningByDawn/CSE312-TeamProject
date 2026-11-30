@@ -37,6 +37,25 @@ This page holds the measured state of Gobble Grove's frame and the arena's tick.
 | allocated a frame, profiled | 578 KB | 149 KB |
 | canvases and bitmaps alive, MB | 37.8, 12.1 MB | 24.3, 26.9 MB (the creature atlas 18.3 MB of it) |
 
+## What the long frames are (game VM, `e2e/perf.cjs` traced; crowd `CROWD=40` N=10 through `tools/perf_pairs.py`, VM CPUs 9-36% busy with other jobs; empty N=3, 6-7% busy)
+
+A long window is a callback over 4 ms or a frame over 20 ms late (`e2e/lib/trace.cjs`). Ms a 20 s run, share of all long-window ms:
+
+| cause | crowd | empty |
+|---|---|---|
+| long windows a run (intervals over 20 ms) | 38.6 (11.4) | 7.7 (1.7) |
+| machine stall: the GPU process's begin-frame tick 3 to 21 times its median at once | 488 ms, 85.5% | 54.6 ms, 89.7% |
+| script in the rAF callback | 32.6 ms, 5.7% | 4.4 ms, 7.2% |
+| no traced thread busy | 25.4 ms, 4.4% | 0 |
+| the canvas's flush to the GPU process | 10.3 ms, 1.8% | 1.8 ms, 2.9% |
+| the GPU process: display frame, canvas raster, other | 10.0 ms, 1.7% | 0 |
+| GC on the main thread | 1.5 ms, 0.3% | 0 |
+| attributed | 95.6% | 100% |
+
+- **Machine stalls** are most of every run's long frames. In them, work of fixed cost on threads the frame does not touch (the display compositor's tick, the renderer compositor's draw) runs 5 to 20 times slower at the same instant as the page's script, and the slow script's CPU samples have the same functions in the same shares as a normal frame. No VM process uses the CPU in step with them (`vm.procs`: Chrome, the perf script and the server alone) and the VM reports no stolen time. Within a run they keep a phase of about 1 s; across runs the wall-clock phase differs. They are the VM or its host, not the page.
+- **The page's own long callbacks** in a crowd are its heavy frames (5 to 15 ms profiled, 5,000 to 11,000 canvas calls and 1,100 to 1,800 draw calls): by function over the profiled page's long frames a run, `draw` (a creature part's `setTransform` and `drawImage`, `animals.ts`) 21.7 ms, `Fx.draw` 18.3, `View.frame` 17.8, scene `place` 9.0, `drawFood` 8.5, `walk` 7.0, `paintBush` 5.3 with `bake` 4.2 (bushes baked in one frame when many enter or the zoom crosses a bucket: frames to 26 ms profiled), `Hud.paintBoard` 4.9. A major GC's incremental marking with embedder tracing landed in one callback (9.2 ms of a 23.9 ms frame); the major GCs (12 to 13.5 ms) otherwise run between frames.
+- **The GPU process** alone: Vulkan pipeline compiles (`VulkanCreateGraphicsPipelines`, 24 to 34 ms, a fresh browser profile each run) and display frames of 15 to 30 ms, which come in the stalls.
+
 ## The tick while playing (game VM, N=2 runs of `e2e/perf.cjs`, VM 1-minute load 0.33 before the second)
 
 | measure | run 1 | run 2 |
