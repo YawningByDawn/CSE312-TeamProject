@@ -193,7 +193,6 @@ export const HURT = 128; // just now
 export const TAIL_BIT = 256; // its tail, just now
 export const BURNING = 512; // in lava, or set alight
 export const DAZED = 1024;
-export const SLIDING = 2048; // on ice
 export const POISONED = 1 << 12;
 export const BLEEDING = 1 << 13;
 export const BLINDED = 1 << 14;
@@ -203,7 +202,6 @@ export const STUNNED = 1 << 17; // turned to stone, shocked or squeezed: the nex
 export const STONE = 1 << 18;
 export const SHOCKED = 1 << 19;
 export const FEARED = 1 << 20;
-export const AWAY = 1 << 21; // out of its home biome
 export const DIVING = 1 << 22; // under the water
 
 export interface Creature {

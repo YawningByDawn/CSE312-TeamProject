@@ -1,16 +1,17 @@
 // The shapes creatures are painted from: bodies, feet, tails, wings, fins, eyes. Each paints at a radius of 1, facing +x,
-// at rest and flat (the light is baked apart, bake.ts). They run only in the bake: a painter's raw canvas calls go into
+// at rest and flat (the light is baked apart, creatures.ts). They run only in the bake: a painter's raw canvas calls go into
 // the cell being recorded, and each part that moves on its own (a tail bending, planted feet, a wing flapping, a
 // serpent's coils) is a node of the species' part tree, its pictures cells of their own, which src/animals.ts places.
 
 import type { Move, Node } from '../../src/animals';
 import { HIP, JOINTS, LINK, type Rig, spine as rigSpine, TAU } from '../../src/rig';
+import { curve, fillWith, ink } from './sheet';
 
 export { TAU };
 export type Ctx = CanvasRenderingContext2D;
 export type Draw = (c: Ctx) => void;
 
-/** What the recorder (bake.ts) gives the shapes. */
+/** What the recorder (creatures.ts) gives the shapes. */
 export interface Recorder {
   /** Ends the cell being recorded, if any, into the open node list. */
   cut(): void;
@@ -38,27 +39,26 @@ function setEll(x: number, y: number, rx: number, ry: number, rot: number): void
   Object.assign(lastEll, { on: true, x, y, rx, ry, rot });
 }
 
-export function ell(c: Ctx, x: number, y: number, rx: number, ry: number, rot = 0): void {
+/** An ellipse as the current path; given a fill, painted at once (paint). */
+export function ell(c: Ctx, x: number, y: number, rx: number, ry: number, rot = 0, fill?: string, stroke?: string): void {
   c.beginPath();
   c.ellipse(x, y, rx, ry, rot, 0, TAU);
   setEll(x, y, rx, ry, rot);
+  if (fill !== undefined) paint(c, fill, stroke);
 }
 
-/** Fills the current path and strokes it. A big solid ellipse takes a gloss toward the light (bake.ts). */
+/** Fills the current path and strokes it. A big solid ellipse takes a gloss toward the light (creatures.ts). */
 export function paint(c: Ctx, fill: string, stroke?: string): void {
-  c.fillStyle = fill;
-  c.fill();
-  if (stroke) {
-    c.strokeStyle = stroke;
-    c.stroke();
-  }
+  fillWith(c, fill);
+  if (stroke) ink(c, stroke);
   const e = lastEll;
   const glossy = e.on && fill.length === 7 && fill[0] === '#' && e.rx * e.ry >= 0.06;
   e.on = false;
   if (glossy) rec().gloss(e.x, e.y, e.rx, e.ry, e.rot);
 }
 
-export function poly(c: Ctx, pts: readonly (readonly [number, number])[]): void {
+/** A polygon as the current path; given a fill, painted at once (paint). */
+export function poly(c: Ctx, pts: readonly (readonly [number, number])[], fill?: string, stroke?: string): void {
   c.beginPath();
   for (const [i, [x, y]] of pts.entries()) {
     if (i === 0) c.moveTo(x, y);
@@ -66,6 +66,7 @@ export function poly(c: Ctx, pts: readonly (readonly [number, number])[]): void 
   }
   c.closePath();
   lastEll.on = false;
+  if (fill !== undefined) paint(c, fill, stroke);
 }
 
 /** A row of teeth down each side of a jaw, from x0 to before x1, each `w` wide every `step`, roots at ±root and tips
@@ -230,18 +231,14 @@ export function eyes(c: Ctx, x: number, y: number, r: number, fill = '#24170e'):
       c.beginPath();
       c.moveTo(x - r, s * y);
       c.lineTo(x + r, s * y);
-      c.strokeStyle = fill;
-      c.lineWidth = r * 0.5;
-      c.stroke();
+      ink(c, fill, r * 0.5);
       continue;
     }
     ell(c, x, s * y, r, r);
-    c.fillStyle = fill;
-    c.fill();
+    fillWith(c, fill);
     lastEll.on = false;
     ell(c, x + r * 0.35, s * y - r * 0.35, r * 0.35, r * 0.35);
-    c.fillStyle = 'rgba(255,255,255,0.85)';
-    c.fill();
+    fillWith(c, 'rgba(255,255,255,0.85)');
     lastEll.on = false;
   }
 }
@@ -253,8 +250,7 @@ export function glowEyes(c: Ctx, x: number, y: number, r: number, color: string)
   c.shadowBlur = 8;
   for (const s of [-1, 1]) {
     ell(c, x, s * y, r, bake.shut ? r * 0.15 : r * 0.8);
-    c.fillStyle = color;
-    c.fill();
+    fillWith(c, color);
     lastEll.on = false;
   }
   c.restore();
@@ -274,9 +270,7 @@ export function wings(c: Ctx, x: number, span: number, fill: string, stroke: str
       const n = feathered ? 6 : 3;
       const edge: [number, number][] = [];
       for (let k = 1; k <= n; k++) edge.push([tipX + (rootX - tipX) * (k / n), tipY + (rootY - tipY) * (k / n)]);
-      c.beginPath();
-      c.moveTo(x + 0.2, 0.22);
-      c.quadraticCurveTo(x + 0.5, tipY * 0.55, tipX, tipY);
+      curve(c, x + 0.2, 0.22, x + 0.5, tipY * 0.55, tipX, tipY);
       let [px, py] = [tipX, tipY];
       for (const [ex, ey] of edge) {
         // feathers bulge out; a membrane sags in between its bones
@@ -292,8 +286,7 @@ export function wings(c: Ctx, x: number, span: number, fill: string, stroke: str
         c.moveTo(x + 0.15, 0.25);
         c.lineTo(ex, ey);
       }
-      c.strokeStyle = stroke;
-      c.stroke();
+      ink(c, stroke);
       extra?.();
     }, fy);
   }
@@ -313,11 +306,7 @@ export function flippers(c: Ctx, x: number, y: number, len: number, fill: string
 
 /** A crescent tail fin at x. */
 export function tailFin(c: Ctx, x: number, h: number, fill: string, stroke: string): void {
-  c.beginPath();
-  c.moveTo(x + 0.1, 0);
-  c.quadraticCurveTo(x - 0.1, -h * 0.4, x - 0.35, -h);
-  c.quadraticCurveTo(x - 0.15, 0, x - 0.35, h);
-  c.quadraticCurveTo(x - 0.1, h * 0.4, x + 0.1, 0);
+  curve(c, x + 0.1, 0, x - 0.1, -h * 0.4, x - 0.35, -h, x - 0.15, 0, x - 0.35, h, x - 0.1, h * 0.4, x + 0.1, 0);
   lastEll.on = false;
   paint(c, fill, stroke);
 }
@@ -355,8 +344,7 @@ export function serpent(c: Ctx, from: number, to: number, w: number, fill: strin
     band(0, 1);
     paint(c, fill, stroke);
     band(0.45 * sheen, 0.22);
-    c.fillStyle = 'rgba(255,255,255,0.16)';
-    c.fill();
+    fillWith(c, 'rgba(255,255,255,0.16)');
     marks?.(line);
   };
   const segs: string[][] = [];

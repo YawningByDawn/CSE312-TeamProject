@@ -95,6 +95,8 @@ def main(argv: list[str]) -> int:
     a = ap.parse_args(argv)
     if a.pairs < 1 or not (a.before / "e2e" / "perf.cjs").is_file():
         ap.error("--pairs is at least 1 and --before an app/arena with e2e/perf.cjs")
+    if any(not (a.before / f.relative_to(ROOT)).is_file() or (a.before / f.relative_to(ROOT)).read_bytes() != f.read_bytes() for f in (ROOT / "e2e").rglob("*.cjs")):
+        ap.error("--before runs another e2e/: copy this folder's e2e/ into it, so both arms measure the same way")
     if not all("=" in e for e in a.env):
         ap.error("each environment entry is NAME=VALUE")
     trees = {"before": a.before.resolve(), "after": ROOT}

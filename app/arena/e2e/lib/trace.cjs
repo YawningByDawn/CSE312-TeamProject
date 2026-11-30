@@ -199,4 +199,26 @@ function spikesText(s) {
   ];
 }
 
-module.exports = { spikesOf, spikesText, UNATTRIBUTED, MACHINE };
+/** Starts a trace of every process of `browser` (a Playwright chromium) in `categories`; returns stop(), which resolves
+ * to the trace as gzipped JSON. Chrome hands it over gzipped, so the stream is binary (base64) end to end: its text
+ * stream (Playwright's stopTracing) has dropped a byte of the JSON. */
+async function startTrace(browser, categories) {
+  const cdp = await browser.newBrowserCDPSession();
+  await cdp.send('Tracing.start', { categories: categories.join(','), transferMode: 'ReturnAsStream', streamFormat: 'json', streamCompression: 'gzip' });
+  return async () => {
+    const complete = new Promise((resolve) => cdp.once('Tracing.tracingComplete', resolve));
+    await cdp.send('Tracing.end');
+    const { stream } = await complete;
+    const chunks = [];
+    for (let eof = false; !eof;) {
+      const r = await cdp.send('IO.read', { handle: stream });
+      chunks.push(Buffer.from(r.data, r.base64Encoded ? 'base64' : 'utf8'));
+      eof = r.eof;
+    }
+    await cdp.send('IO.close', { handle: stream });
+    await cdp.detach();
+    return Buffer.concat(chunks);
+  };
+}
+
+module.exports = { spikesOf, spikesText, startTrace, UNATTRIBUTED, MACHINE };

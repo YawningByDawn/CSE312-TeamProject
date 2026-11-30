@@ -1,11 +1,12 @@
 // The creatures: baked parts placed along their rigs. Every picture is a cell of the creature atlas
-// (src/creatures/, written by scripts/bake/creatures.cjs from the painters in scripts/bake/); each species is a tree of
+// (src/creatures/, written by scripts/bake/bake.cjs from the painters in scripts/bake/); each species is a tree of
 // parts (Node) its bake recorded, and a frame only places cells: a setTransform and a drawImage each, no path.
 // The light comes from the top left of the screen whichever way a creature faces: a lit cell has an overlay for each of
 // LIGHTS directions in its own frame, white toward the light and dark away from it with a gloss on its big round parts,
 // and the one nearest the light's direction there is laid over it. A creature that can eat mine, or that mine can eat,
 // is ringed: under its parts lie their silhouettes, grown and in the ring's colour.
 
+import { bitmap } from './art';
 import { along, blinking, LIGHTS, onBody, plant, type Rig, serpentLine, TAU } from './rig';
 import atlasUrl from './creatures/creatures.png';
 import manifest from './creatures/creatures.json';
@@ -61,7 +62,7 @@ const LIGHT = Math.atan2(-0.8, -0.55);
 
 const M = manifest as unknown as Manifest;
 // decoded off the main thread, before the page shows a creature: everything that draws one imports this module
-const atlas = await createImageBitmap(await (await fetch(atlasUrl)).blob());
+const atlas = await bitmap(atlasUrl);
 
 /** The main colour of each species, for its sparks when it is eaten. */
 export const BODY_COLOR: Record<string, string> = Object.fromEntries(Object.entries(M.species).map(([k, v]) => [k, v.color]));

@@ -1,9 +1,10 @@
-// The creatures' painters, for the bake (bake.ts): each paints at a radius of 1, facing +x, at rest; what moves on its
+// The creatures' painters, for the bake (creatures.ts): each paints at a radius of 1, facing +x, at rest; what moves on its
 // own is a part (shapes.ts: bend, swing, frames, feet, wings, a serpent's body). Painters are found by species name, so
 // the server's species list can change order freely.
 
 import { BEAST_COLOR, BEASTS } from './beasts';
 import { bend, type Draw, ell, eyes, feet, flippers, frames, glowEyes, paint, poly, serpent, shag, spine, stride, swing, tail, tailFin, TAU, teeth, wings, across, bodyLine } from './shapes';
+import { curve, ink } from './sheet';
 
 // ---- tier 0 to 2
 
@@ -35,24 +36,19 @@ const millipede: Draw = (c) => {
     c.lineWidth = 0.06;
     for (let i = n - 1; i >= 0; i--) {
       const g = segs[i]!;
-      ell(c, g.x, g.y, 0.25, 0.38, g.a);
-      paint(c, i % 2 ? '#8b4a2f' : '#9c5636', '#5a2e1c');
-      ell(c, g.x + Math.cos(g.a) * 0.02, g.y + Math.sin(g.a) * 0.02, 0.07, 0.3, g.a);
-      paint(c, '#b97a52');
+      ell(c, g.x, g.y, 0.25, 0.38, g.a, i % 2 ? '#8b4a2f' : '#9c5636', '#5a2e1c');
+      ell(c, g.x + Math.cos(g.a) * 0.02, g.y + Math.sin(g.a) * 0.02, 0.07, 0.3, g.a, '#b97a52');
     }
   }), 0, true);
   swing(c, { at: [1.12, 0], w: 6, ph: 0.8, base: 0.3, mvk: 1, dy: 0.06 }, () => {
     c.lineCap = 'round';
     c.lineWidth = 0.06;
     c.strokeStyle = '#3a1e12';
-    c.beginPath();
-    c.moveTo(1.15, -0.1);
-    c.quadraticCurveTo(1.45, -0.2, 1.55, -0.45);
+    curve(c, 1.15, -0.1, 1.45, -0.2, 1.55, -0.45);
     c.moveTo(1.15, 0.1);
     c.quadraticCurveTo(1.45, 0.2, 1.55, 0.45);
     c.stroke();
-    ell(c, 1.12, 0, 0.2, 0.26);
-    paint(c, '#5a2e1c');
+    ell(c, 1.12, 0, 0.2, 0.26, 0, '#5a2e1c');
   });
 };
 
@@ -60,31 +56,21 @@ const devilFrog: Draw = (c) => {
   c.lineWidth = 0.07;
   swing(c, { at: [0, 0], w: 8, base: 0, mvk: 1, dx: -0.12 }, () => { // the hind legs kick back as it hops
     for (const s of [-1, 1]) {
-      ell(c, -0.5, s * 0.7, 0.45, 0.2, s * 0.5);
-      paint(c, '#b7733a', '#7a4a22');
-      ell(c, -0.92, s * 0.95, 0.18, 0.12, s * 0.2);
-      paint(c, '#b7733a', '#7a4a22');
+      ell(c, -0.5, s * 0.7, 0.45, 0.2, s * 0.5, '#b7733a', '#7a4a22');
+      ell(c, -0.92, s * 0.95, 0.18, 0.12, s * 0.2, '#b7733a', '#7a4a22');
     }
   });
   swing(c, { at: [0, 0], w: 8, base: 0, mvk: 1, dx: 0.12 }, () => {
-    for (const s of [-1, 1]) {
-      ell(c, 0.55, s * 0.8, 0.15, 0.12);
-      paint(c, '#b7733a', '#7a4a22');
-    }
+    for (const s of [-1, 1]) ell(c, 0.55, s * 0.8, 0.15, 0.12, 0, '#b7733a', '#7a4a22');
   });
-  ell(c, 0, 0, 1, 0.9);
-  paint(c, '#c9853f', '#7a4a22');
+  ell(c, 0, 0, 1, 0.9, 0, '#c9853f', '#7a4a22');
   for (const [x, y, r] of [[-0.4, -0.3, 0.15], [-0.15, 0.4, 0.12], [-0.62, 0.2, 0.1], [0.05, -0.05, 0.09]] as const) {
-    ell(c, x, y, r, r);
-    paint(c, '#8e5426');
+    ell(c, x, y, r, r, 0, '#8e5426');
   }
   for (const s of [-1, 1]) {
-    poly(c, [[0.32, s * 0.62], [0.2, s * 0.95], [0.5, s * 0.72]]);
-    paint(c, '#9a5a2a', '#7a4a22');
-    ell(c, 0.5, s * 0.48, 0.27, 0.27);
-    paint(c, '#f2d24a', '#7a4a22');
-    ell(c, 0.58, s * 0.48, 0.07, 0.17);
-    paint(c, '#1d1209');
+    poly(c, [[0.32, s * 0.62], [0.2, s * 0.95], [0.5, s * 0.72]], '#9a5a2a', '#7a4a22');
+    ell(c, 0.5, s * 0.48, 0.27, 0.27, 0, '#f2d24a', '#7a4a22');
+    ell(c, 0.58, s * 0.48, 0.07, 0.17, 0, '#1d1209');
   }
 };
 
@@ -92,23 +78,15 @@ const compy: Draw = (c) => {
   c.lineWidth = 0.07;
   tail(c, -0.35, 1.2, 0.36, '#7fa650', '#4e6e2c');
   stride(c, -0.05, 0.36, 0.2, 0.11, '#5f8a3a', '#4e6e2c');
-  ell(c, 0, 0, 0.55, 0.42);
-  paint(c, '#7fa650', '#4e6e2c');
+  ell(c, 0, 0, 0.55, 0.42, 0, '#7fa650', '#4e6e2c');
   c.strokeStyle = '#5a7f36';
   for (const x of [-0.3, -0.1, 0.1]) {
-    c.beginPath();
-    c.moveTo(x, -0.38);
-    c.quadraticCurveTo(x - 0.06, 0, x, 0.38);
+    curve(c, x, -0.38, x - 0.06, 0, x, 0.38);
     c.stroke();
   }
-  for (const s of [-1, 1]) {
-    ell(c, 0.38, s * 0.33, 0.12, 0.06, s * 0.6);
-    paint(c, '#6a9442', '#4e6e2c');
-  }
-  ell(c, 0.6, 0, 0.26, 0.16);
-  paint(c, '#7fa650', '#4e6e2c');
-  ell(c, 0.93, 0, 0.26, 0.19);
-  paint(c, '#8db35c', '#4e6e2c');
+  for (const s of [-1, 1]) ell(c, 0.38, s * 0.33, 0.12, 0.06, s * 0.6, '#6a9442', '#4e6e2c');
+  ell(c, 0.6, 0, 0.26, 0.16, 0, '#7fa650', '#4e6e2c');
+  ell(c, 0.93, 0, 0.26, 0.19, 0, '#8db35c', '#4e6e2c');
   eyes(c, 0.98, 0.11, 0.05);
 };
 
@@ -120,17 +98,13 @@ const ammonite: Draw = (c) => {
     for (let i = 0; i < 6; i++) {
       const y0 = -0.25 + i * 0.1;
       const w = Math.sin(t * 6 + i) * 0.08 * 0.9;
-      c.beginPath();
-      c.moveTo(0.6, y0);
-      c.quadraticCurveTo(0.9, y0 * 1.4 + w, 1.2, y0 * 1.8 - w);
+      curve(c, 0.6, y0, 0.9, y0 * 1.4 + w, 1.2, y0 * 1.8 - w);
       c.stroke();
     }
   });
   c.lineWidth = 0.08;
-  ell(c, 0.6, 0, 0.28, 0.32);
-  paint(c, '#d98a6a', '#a35a3e');
-  ell(c, -0.15, 0, 0.82, 0.82);
-  paint(c, '#ead6a8', '#a8875a');
+  ell(c, 0.6, 0, 0.28, 0.32, 0, '#d98a6a', '#a35a3e');
+  ell(c, -0.15, 0, 0.82, 0.82, 0, '#ead6a8', '#a8875a');
   c.strokeStyle = '#b8955f';
   c.lineWidth = 0.05;
   c.beginPath();
@@ -151,12 +125,10 @@ const ammonite: Draw = (c) => {
 const raptor: Draw = (c) => {
   c.lineWidth = 0.07;
   tail(c, -0.35, 1.3, 0.4, '#c48a4a', '#6b4423', (tip) => {
-    ell(c, tip.x, tip.y, 0.14, 0.08, tip.a);
-    paint(c, '#8a5a2c');
+    ell(c, tip.x, tip.y, 0.14, 0.08, tip.a, '#8a5a2c');
   });
   stride(c, -0.05, 0.4, 0.24, 0.12, '#a8743c', '#6b4423');
-  ell(c, 0, 0, 0.6, 0.45);
-  paint(c, '#c48a4a', '#6b4423');
+  ell(c, 0, 0, 0.6, 0.45, 0, '#c48a4a', '#6b4423');
   c.strokeStyle = '#7a4c24';
   c.lineWidth = 0.08;
   for (const x of [-0.35, -0.12, 0.1]) {
@@ -170,10 +142,8 @@ const raptor: Draw = (c) => {
     shag(c, 0.32, s * 0.42, 0.22, 0.1, 4, 0.4);
     paint(c, '#d9a464', '#6b4423');
   }
-  ell(c, 0.62, 0, 0.27, 0.18);
-  paint(c, '#c48a4a', '#6b4423');
-  ell(c, 1, 0, 0.32, 0.2);
-  paint(c, '#d09a58', '#6b4423');
+  ell(c, 0.62, 0, 0.27, 0.18, 0, '#c48a4a', '#6b4423');
+  ell(c, 1, 0, 0.32, 0.2, 0, '#d09a58', '#6b4423');
   shag(c, 0.82, 0, 0.12, 0.16, 4, 0.4);
   paint(c, '#a33b2a');
   eyes(c, 1.02, 0.12, 0.055, '#2a1a08');
@@ -181,18 +151,12 @@ const raptor: Draw = (c) => {
 
 const glyptodon: Draw = (c) => {
   c.lineWidth = 0.06;
-  for (let i = 0; i < 4; i++) {
-    ell(c, -1 - i * 0.16, 0, 0.12 - i * 0.02, 0.12 - i * 0.02);
-    paint(c, '#7a6a50', '#4f4330');
-  }
+  for (let i = 0; i < 4; i++) ell(c, -1 - i * 0.16, 0, 0.12 - i * 0.02, 0.12 - i * 0.02, 0, '#7a6a50', '#4f4330');
   feet(c, 0.55, 0.72, 0.16, 0.12, '#7a6a50', '#4f4330', 7);
-  ell(c, 1, 0, 0.26, 0.22);
-  paint(c, '#8a7552', '#4f4330');
-  ell(c, 0.95, 0, 0.16, 0.16);
-  paint(c, '#6b5a3c');
+  ell(c, 1, 0, 0.26, 0.22, 0, '#8a7552', '#4f4330');
+  ell(c, 0.95, 0, 0.16, 0.16, 0, '#6b5a3c');
   eyes(c, 1.12, 0.12, 0.045);
-  ell(c, -0.05, 0, 1, 0.88);
-  paint(c, '#a08a62', '#5f5034');
+  ell(c, -0.05, 0, 1, 0.88, 0, '#a08a62', '#5f5034');
   c.save();
   ell(c, -0.05, 0, 0.95, 0.83);
   c.clip();
@@ -207,8 +171,7 @@ const glyptodon: Draw = (c) => {
   }
   c.stroke();
   c.restore();
-  ell(c, -0.2, -0.3, 0.4, 0.18, -0.2);
-  paint(c, 'rgba(255,255,255,0.15)');
+  ell(c, -0.2, -0.3, 0.4, 0.18, -0.2, 'rgba(255,255,255,0.15)');
 };
 
 // ---- tier 3
@@ -222,24 +185,16 @@ const dunkleosteus: Draw = (c) => {
     c.restore();
   });
   flippers(c, 0.2, 0.42, 0.55, '#56697a', '#2f3b44');
-  ell(c, -0.1, 0, 1, 0.48);
-  paint(c, '#6a7f8c', '#2f3b44');
-  ell(c, -0.3, 0, 0.6, 0.12);
-  paint(c, '#57697a');
-  ell(c, 0.55, 0, 0.52, 0.47);
-  paint(c, '#3e4a52', '#232c32');
+  ell(c, -0.1, 0, 1, 0.48, 0, '#6a7f8c', '#2f3b44');
+  ell(c, -0.3, 0, 0.6, 0.12, 0, '#57697a');
+  ell(c, 0.55, 0, 0.52, 0.47, 0, '#3e4a52', '#232c32');
   c.strokeStyle = '#59666e';
-  c.beginPath();
-  c.moveTo(0.35, -0.42);
-  c.quadraticCurveTo(0.55, 0, 0.35, 0.42);
+  curve(c, 0.35, -0.42, 0.55, 0, 0.35, 0.42);
   c.moveTo(0.7, -0.3);
   c.lineTo(0.85, 0);
   c.lineTo(0.7, 0.3);
   c.stroke();
-  for (const s of [-1, 1]) {
-    poly(c, [[0.95, s * 0.08], [1.1, s * 0.02], [1.02, s * 0.2]]);
-    paint(c, '#d9d4c4');
-  }
+  for (const s of [-1, 1]) poly(c, [[0.95, s * 0.08], [1.1, s * 0.02], [1.02, s * 0.2]], '#d9d4c4');
   eyes(c, 0.68, 0.28, 0.07, '#e6dba8');
 };
 
@@ -260,27 +215,17 @@ const terrorBird: Draw = (c) => {
   c.lineWidth = 0.06;
   shag(c, -0.95, 0, 0.35, 0.3, 5, 0.3, Math.PI * 0.55, Math.PI * 1.45);
   paint(c, '#2b364a', '#1c2433');
-  ell(c, -0.15, 0, 0.78, 0.62);
-  paint(c, '#3f4f68', '#1c2433');
-  for (const s of [-1, 1]) {
-    ell(c, -0.2, s * 0.5, 0.42, 0.16, s * 0.15);
-    paint(c, '#2e3b50', '#1c2433');
-  }
+  ell(c, -0.15, 0, 0.78, 0.62, 0, '#3f4f68', '#1c2433');
+  for (const s of [-1, 1]) ell(c, -0.2, s * 0.5, 0.42, 0.16, s * 0.15, '#2e3b50', '#1c2433');
   c.strokeStyle = '#536583';
   for (let i = 0; i < 5; i++) {
     c.beginPath();
     c.arc(-0.5 + i * 0.18, 0, 0.18, -1, 1);
     c.stroke();
   }
-  ell(c, 0.5, 0, 0.32, 0.2);
-  paint(c, '#3f4f68', '#1c2433');
-  ell(c, 0.85, 0, 0.28, 0.25);
-  paint(c, '#4c5e7a', '#1c2433');
-  c.beginPath();
-  c.moveTo(0.95, -0.18);
-  c.quadraticCurveTo(1.4, -0.2, 1.55, 0.02);
-  c.quadraticCurveTo(1.5, 0.12, 1.42, 0.06);
-  c.quadraticCurveTo(1.3, 0.18, 0.95, 0.18);
+  ell(c, 0.5, 0, 0.32, 0.2, 0, '#3f4f68', '#1c2433');
+  ell(c, 0.85, 0, 0.28, 0.25, 0, '#4c5e7a', '#1c2433');
+  curve(c, 0.95, -0.18, 1.4, -0.2, 1.55, 0.02, 1.5, 0.12, 1.42, 0.06, 1.3, 0.18, 0.95, 0.18);
   paint(c, '#e8b23c', '#a8761c');
   eyes(c, 0.88, 0.15, 0.055, '#f2e08a');
 };
@@ -295,23 +240,14 @@ const ankylosaurus: Draw = (c) => {
   for (let a = 0.6; a < TAU - 0.5; a += 0.32) {
     const cx = -0.05 + Math.cos(a) * 0.98;
     const cy = Math.sin(a) * 0.8;
-    poly(c, [[cx - Math.sin(a) * 0.08, cy + Math.cos(a) * 0.08], [cx + Math.cos(a) * 0.22, cy + Math.sin(a) * 0.22], [cx + Math.sin(a) * 0.08, cy - Math.cos(a) * 0.08]]);
-    paint(c, '#e2d4a8', '#8a7a4a');
+    poly(c, [[cx - Math.sin(a) * 0.08, cy + Math.cos(a) * 0.08], [cx + Math.cos(a) * 0.22, cy + Math.sin(a) * 0.22], [cx + Math.sin(a) * 0.08, cy - Math.cos(a) * 0.08]], '#e2d4a8', '#8a7a4a');
   }
-  ell(c, -0.05, 0, 0.98, 0.8);
-  paint(c, '#9b8a55', '#5f5330');
+  ell(c, -0.05, 0, 0.98, 0.8, 0, '#9b8a55', '#5f5330');
   for (const [y, n] of [[-0.45, 5], [0, 6], [0.45, 5]] as const) {
-    for (let i = 0; i < n; i++) {
-      ell(c, -0.7 + i * 0.28 + (n === 5 ? 0.14 : 0), y, 0.09, 0.09);
-      paint(c, '#7d6e40', '#5f5330');
-    }
+    for (let i = 0; i < n; i++) ell(c, -0.7 + i * 0.28 + (n === 5 ? 0.14 : 0), y, 0.09, 0.09, 0, '#7d6e40', '#5f5330');
   }
-  ell(c, 0.98, 0, 0.3, 0.33);
-  paint(c, '#8a7a4a', '#5f5330');
-  for (const s of [-1, 1]) {
-    poly(c, [[0.85, s * 0.25], [0.78, s * 0.5], [0.98, s * 0.3]]);
-    paint(c, '#e2d4a8', '#8a7a4a');
-  }
+  ell(c, 0.98, 0, 0.3, 0.33, 0, '#8a7a4a', '#5f5330');
+  for (const s of [-1, 1]) poly(c, [[0.85, s * 0.25], [0.78, s * 0.5], [0.98, s * 0.3]], '#e2d4a8', '#8a7a4a');
   eyes(c, 1.08, 0.18, 0.05);
 };
 
@@ -322,23 +258,18 @@ const plesiosaur: Draw = (c) => {
   tail(c, -0.75, 0.55, 0.32, '#4f8a8f', '#2c5559');
   flippers(c, 0.3, 0.45, 0.6, '#3f7378', '#2c5559');
   flippers(c, -0.45, 0.4, 0.5, '#3f7378', '#2c5559', 1.5);
-  ell(c, -0.1, 0, 0.85, 0.62);
-  paint(c, '#4f8a8f', '#2c5559');
-  ell(c, -0.2, 0, 0.5, 0.3);
-  paint(c, '#5f9ea3');
+  ell(c, -0.1, 0, 0.85, 0.62, 0, '#4f8a8f', '#2c5559');
+  ell(c, -0.2, 0, 0.5, 0.3, 0, '#5f9ea3');
   swing(c, { at: [0.6, 0], w: 2.5, rot: 0.15 }, () => { // the long neck sways
     c.lineCap = 'round';
     for (const [color, w] of [['#2c5559', 0.32], ['#4f8a8f', 0.24]] as const) {
       c.strokeStyle = color;
       c.lineWidth = w;
-      c.beginPath();
-      c.moveTo(0.6, 0);
-      c.quadraticCurveTo(1.15, 0, 1.55, 0);
+      curve(c, 0.6, 0, 1.15, 0, 1.55, 0);
       c.stroke();
     }
     c.lineWidth = 0.06;
-    ell(c, 1.68, 0, 0.2, 0.15);
-    paint(c, '#5f9ea3', '#2c5559');
+    ell(c, 1.68, 0, 0.2, 0.15, 0, '#5f9ea3', '#2c5559');
     eyes(c, 1.72, 0.08, 0.035);
   });
 };
@@ -346,53 +277,37 @@ const plesiosaur: Draw = (c) => {
 const sabertooth: Draw = (c) => {
   c.lineWidth = 0.07;
   feet(c, 0.48, 0.62, 0.18, 0.13, '#b08a58', '#7a5a32', 10);
-  ell(c, -1, 0, 0.18, 0.12);
-  paint(c, '#c9a26b', '#7a5a32');
-  ell(c, -0.1, 0, 0.98, 0.72);
-  paint(c, '#c9a26b', '#7a5a32');
+  ell(c, -1, 0, 0.18, 0.12, 0, '#c9a26b', '#7a5a32');
+  ell(c, -0.1, 0, 0.98, 0.72, 0, '#c9a26b', '#7a5a32');
   c.strokeStyle = '#9c7a48';
   c.lineWidth = 0.06;
   for (const x of [-0.6, -0.35, -0.1, 0.15]) {
-    c.beginPath();
-    c.moveTo(x, -0.6);
-    c.quadraticCurveTo(x + 0.08, -0.3, x, -0.05);
+    curve(c, x, -0.6, x + 0.08, -0.3, x, -0.05);
     c.moveTo(x, 0.6);
     c.quadraticCurveTo(x + 0.08, 0.3, x, 0.05);
     c.stroke();
   }
   c.lineWidth = 0.07;
+  for (const s of [-1, 1]) ell(c, 0.55, s * 0.36, 0.13, 0.12, 0, '#b08a58', '#7a5a32');
+  ell(c, 0.72, 0, 0.48, 0.46, 0, '#d4b07a', '#7a5a32');
+  ell(c, 1.05, 0, 0.18, 0.2, 0, '#ecd8b4');
   for (const s of [-1, 1]) {
-    ell(c, 0.55, s * 0.36, 0.13, 0.12);
-    paint(c, '#b08a58', '#7a5a32');
-  }
-  ell(c, 0.72, 0, 0.48, 0.46);
-  paint(c, '#d4b07a', '#7a5a32');
-  ell(c, 1.05, 0, 0.18, 0.2);
-  paint(c, '#ecd8b4');
-  for (const s of [-1, 1]) {
-    c.beginPath();
-    c.moveTo(1.05, s * 0.06);
-    c.quadraticCurveTo(1.32, s * 0.08, 1.42, s * 0.18);
-    c.quadraticCurveTo(1.25, s * 0.18, 1.08, s * 0.16);
+    curve(c, 1.05, s * 0.06, 1.32, s * 0.08, 1.42, s * 0.18, 1.25, s * 0.18, 1.08, s * 0.16);
     paint(c, '#fbf6e8', '#b8ab90');
   }
   eyes(c, 0.92, 0.22, 0.07, '#6a5a1a');
-  ell(c, 1.2, 0, 0.06, 0.05);
-  paint(c, '#3a2a1a');
+  ell(c, 1.2, 0, 0.06, 0.05, 0, '#3a2a1a');
 };
 
 const triceratops: Draw = (c) => {
   c.lineWidth = 0.06;
   tail(c, -0.85, 0.7, 0.4, '#7f8a5a', '#4f5634');
   feet(c, 0.5, 0.72, 0.2, 0.15, '#6f7a4c', '#4f5634', 7);
-  ell(c, -0.15, 0, 0.9, 0.76);
-  paint(c, '#8d9a62', '#4f5634');
+  ell(c, -0.15, 0, 0.9, 0.76, 0, '#8d9a62', '#4f5634');
   c.strokeStyle = 'rgba(79,86,52,0.45)';
   c.lineWidth = 0.04;
   for (const y of [-0.45, -0.15, 0.15, 0.45]) { // the hide's folds
-    c.beginPath();
-    c.moveTo(-0.85, y);
-    c.quadraticCurveTo(-0.3, y * 1.15, 0.2, y);
+    curve(c, -0.85, y, -0.3, y * 1.15, 0.2, y);
     c.stroke();
   }
   c.lineWidth = 0.06;
@@ -410,21 +325,15 @@ const triceratops: Draw = (c) => {
   c.closePath();
   paint(c, '#d98e50');
   for (let a = Math.PI / 2 + 0.3; a < Math.PI * 1.5; a += 0.4) {
-    ell(c, 0.55 + Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0.07, 0.07);
-    paint(c, '#f0d9a0');
+    ell(c, 0.55 + Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0.07, 0.07, 0, '#f0d9a0');
   }
-  ell(c, 0.84, 0, 0.36, 0.3);
-  paint(c, '#8d9a62', '#4f5634');
+  ell(c, 0.84, 0, 0.36, 0.3, 0, '#8d9a62', '#4f5634');
   for (const s of [-1, 1]) { // the brow horns, long and curving forward
-    c.beginPath();
-    c.moveTo(0.78, s * 0.1);
-    c.quadraticCurveTo(1.15, s * 0.32, 1.5, s * 0.26);
-    c.quadraticCurveTo(1.12, s * 0.2, 0.88, s * 0.24);
+    curve(c, 0.78, s * 0.1, 1.15, s * 0.32, 1.5, s * 0.26, 1.12, s * 0.2, 0.88, s * 0.24);
     c.closePath();
     paint(c, '#f1e6c8', '#a89a78');
   }
-  poly(c, [[1.08, -0.06], [1.3, 0], [1.08, 0.06]]);
-  paint(c, '#f1e6c8', '#a89a78');
+  poly(c, [[1.08, -0.06], [1.3, 0], [1.08, 0.06]], '#f1e6c8', '#a89a78');
   c.beginPath(); // the beak
   c.moveTo(1.12, -0.1);
   c.quadraticCurveTo(1.3, 0, 1.12, 0.1);
@@ -443,19 +352,10 @@ const megalodon: Draw = (c) => {
     tailFin(c, 0, 0.65, '#5c7383', '#33434f');
     c.restore();
   });
-  for (const s of [-1, 1]) {
-    poly(c, [[0.25, s * 0.3], [-0.3, s * 1], [-0.15, s * 0.35]]);
-    paint(c, '#5c7383', '#33434f');
-  }
-  c.beginPath();
-  c.moveTo(1.2, 0);
-  c.quadraticCurveTo(1, -0.5, 0, -0.46);
-  c.quadraticCurveTo(-0.8, -0.36, -1.05, 0);
-  c.quadraticCurveTo(-0.8, 0.36, 0, 0.46);
-  c.quadraticCurveTo(1, 0.5, 1.2, 0);
+  for (const s of [-1, 1]) poly(c, [[0.25, s * 0.3], [-0.3, s * 1], [-0.15, s * 0.35]], '#5c7383', '#33434f');
+  curve(c, 1.2, 0, 1, -0.5, 0, -0.46, -0.8, -0.36, -1.05, 0, -0.8, 0.36, 0, 0.46, 1, 0.5, 1.2, 0);
   paint(c, '#6d8596', '#33434f');
-  poly(c, [[0.15, 0], [-0.5, -0.08], [-0.5, 0.08]]);
-  paint(c, '#4f6575', '#33434f');
+  poly(c, [[0.15, 0], [-0.5, -0.08], [-0.5, 0.08]], '#4f6575', '#33434f');
   c.strokeStyle = '#3f5260';
   for (const s of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
@@ -471,8 +371,7 @@ const spinosaurus: Draw = (c) => {
   c.lineWidth = 0.06;
   tail(c, -0.6, 1.3, 0.45, '#6e7d58', '#3f4a30');
   stride(c, 0, 0.42, 0.26, 0.14, '#5d6b48', '#3f4a30');
-  ell(c, -0.05, 0, 0.85, 0.55);
-  paint(c, '#6e7d58', '#3f4a30');
+  ell(c, -0.05, 0, 0.85, 0.55, 0, '#6e7d58', '#3f4a30');
   c.beginPath();
   c.moveTo(0.6, 0);
   c.bezierCurveTo(0.3, -0.24, -0.6, -0.22, -0.95, 0);
@@ -485,12 +384,8 @@ const spinosaurus: Draw = (c) => {
     c.lineTo(x, 0.14);
   }
   c.stroke();
-  for (const s of [-1, 1]) {
-    ell(c, 0.45, s * 0.42, 0.14, 0.07, s * 0.5);
-    paint(c, '#5d6b48', '#3f4a30');
-  }
-  ell(c, 0.72, 0, 0.26, 0.22);
-  paint(c, '#7d8c66', '#3f4a30');
+  for (const s of [-1, 1]) ell(c, 0.45, s * 0.42, 0.14, 0.07, s * 0.5, '#5d6b48', '#3f4a30');
+  ell(c, 0.72, 0, 0.26, 0.22, 0, '#7d8c66', '#3f4a30');
   c.beginPath();
   c.moveTo(0.82, -0.16);
   c.lineTo(1.5, -0.07);
@@ -509,41 +404,27 @@ const mammoth: Draw = (c) => {
   c.lineWidth = 0.05;
   for (let i = 0; i < 9; i++) {
     const y = -0.6 + i * 0.15;
-    c.beginPath();
-    c.moveTo(-0.8 + Math.abs(y) * 0.4, y);
-    c.quadraticCurveTo(-0.3, y + 0.06, 0.1, y);
+    curve(c, -0.8 + Math.abs(y) * 0.4, y, -0.3, y + 0.06, 0.1, y);
     c.stroke();
   }
   c.lineWidth = 0.06;
-  for (const s of [-1, 1]) {
-    ell(c, 0.55, s * 0.48, 0.22, 0.3, s * 0.3);
-    paint(c, '#7a4329', '#4a2716');
-  }
-  ell(c, 0.78, 0, 0.5, 0.48);
-  paint(c, '#8a4f32', '#5e3520');
+  for (const s of [-1, 1]) ell(c, 0.55, s * 0.48, 0.22, 0.3, s * 0.3, '#7a4329', '#4a2716');
+  ell(c, 0.78, 0, 0.5, 0.48, 0, '#8a4f32', '#5e3520');
   swing(c, { at: [1.1, 0], w: 3, rot: 0.25 }, () => { // the trunk curls
     c.lineCap = 'round';
     c.lineWidth = 0.22;
     c.strokeStyle = '#5e3520';
-    c.beginPath();
-    c.moveTo(1.1, 0);
-    c.quadraticCurveTo(1.45, 0, 1.55, 0.15);
+    curve(c, 1.1, 0, 1.45, 0, 1.55, 0.15);
     c.stroke();
-    c.lineWidth = 0.15;
-    c.strokeStyle = '#8a4f32';
-    c.stroke();
+    ink(c, '#8a4f32', 0.15);
   });
   c.lineCap = 'round';
   for (const s of [-1, 1]) {
     c.beginPath();
     c.moveTo(1.0, s * 0.24);
     c.bezierCurveTo(1.45, s * 0.2, 1.6, s * 0.45, 1.5, s * 0.7);
-    c.lineWidth = 0.17;
-    c.strokeStyle = '#b8a888';
-    c.stroke();
-    c.lineWidth = 0.11;
-    c.strokeStyle = '#f3ead6';
-    c.stroke();
+    ink(c, '#b8a888', 0.17);
+    ink(c, '#f3ead6', 0.11);
   }
   c.lineWidth = 0.06;
   eyes(c, 0.98, 0.25, 0.06);
@@ -562,10 +443,8 @@ const mosasaur: Draw = (c) => {
   });
   flippers(c, 0.3, 0.38, 0.5, '#2f5a72', '#22445a');
   flippers(c, -0.4, 0.34, 0.42, '#2f5a72', '#22445a', 1.2);
-  ell(c, 0, 0, 0.85, 0.5);
-  paint(c, '#3d6f8a', '#22445a');
-  ell(c, -0.1, 0, 0.6, 0.18);
-  paint(c, '#5b8ea8');
+  ell(c, 0, 0, 0.85, 0.5, 0, '#3d6f8a', '#22445a');
+  ell(c, -0.1, 0, 0.6, 0.18, 0, '#5b8ea8');
   c.beginPath();
   c.moveTo(0.7, -0.28);
   c.lineTo(1.5, -0.09);
@@ -579,33 +458,22 @@ const tRex: Draw = (c) => {
   c.lineWidth = 0.06;
   tail(c, -0.5, 1.3, 0.62, '#6b7a43', '#3f4a24');
   stride(c, -0.05, 0.5, 0.32, 0.17, '#5c6a38', '#3f4a24');
-  ell(c, -0.05, 0, 0.75, 0.62);
-  paint(c, '#6b7a43', '#3f4a24');
+  ell(c, -0.05, 0, 0.75, 0.62, 0, '#6b7a43', '#3f4a24');
   c.strokeStyle = '#56633a';
   c.lineWidth = 0.08;
   for (const x of [-0.5, -0.25, 0]) {
-    c.beginPath();
-    c.moveTo(x, -0.5);
-    c.quadraticCurveTo(x - 0.08, 0, x, 0.5);
+    curve(c, x, -0.5, x - 0.08, 0, x, 0.5);
     c.stroke();
   }
   c.lineWidth = 0.05;
-  for (const s of [-1, 1]) {
-    ell(c, 0.5, s * 0.45, 0.12, 0.05, s * 0.7);
-    paint(c, '#5c6a38', '#3f4a24');
-  }
-  ell(c, 0.95, 0, 0.52, 0.42);
-  paint(c, '#77874c', '#3f4a24');
+  for (const s of [-1, 1]) ell(c, 0.5, s * 0.45, 0.12, 0.05, s * 0.7, '#5c6a38', '#3f4a24');
+  ell(c, 0.95, 0, 0.52, 0.42, 0, '#77874c', '#3f4a24');
   teeth(c, 0.75, 1.38, 0.1, 0.1, 0.37, 0.29, '#f4efdf');
-  ell(c, 0.85, -0.26, 0.12, 0.06);
-  paint(c, '#56633a');
-  ell(c, 0.85, 0.26, 0.12, 0.06);
-  paint(c, '#56633a');
+  ell(c, 0.85, -0.26, 0.12, 0.06, 0, '#56633a');
+  ell(c, 0.85, 0.26, 0.12, 0.06, 0, '#56633a');
   eyes(c, 0.85, 0.24, 0.055, '#e0a020');
-  ell(c, 1.38, -0.1, 0.03, 0.03);
-  paint(c, '#2a3016');
-  ell(c, 1.38, 0.1, 0.03, 0.03);
-  paint(c, '#2a3016');
+  ell(c, 1.38, -0.1, 0.03, 0.03, 0, '#2a3016');
+  ell(c, 1.38, 0.1, 0.03, 0.03, 0, '#2a3016');
 };
 
 /** A dashed line along a serpent's body, between its first and last points. */
@@ -636,8 +504,7 @@ const titanoboa: Draw = (c) => {
       c.stroke();
     });
     c.lineWidth = 0.06;
-    ell(c, 0.12, 0, 0.34, 0.27);
-    paint(c, '#5a6b30', '#33401a');
+    ell(c, 0.12, 0, 0.34, 0.27, 0, '#5a6b30', '#33401a');
     eyes(c, 0.22, 0.17, 0.05, '#e8c43a');
   }, (line) => dashes(c, line, 0.2, [0.18, 0.22], '#7d8f45'));
 };
@@ -649,8 +516,7 @@ const seaSerpent: Draw = (c) => {
     c.lineWidth = 0.06;
     shag(c, 0, 0, 0.3, 0.42, 6, 0.35, Math.PI * 0.55, Math.PI * 1.45);
     paint(c, '#e0a94a', '#a87420');
-    ell(c, 0.15, 0, 0.38, 0.28);
-    paint(c, '#3a959c', '#1a4d52');
+    ell(c, 0.15, 0, 0.38, 0.28, 0, '#3a959c', '#1a4d52');
     glowEyes(c, 0.25, 0.16, 0.055, '#c8ff6a');
   }, (line) => dashes(c, line, 0.14, [0.12, 0.12], '#e0a94a'));
 };
@@ -661,25 +527,16 @@ const griffin: Draw = (c) => {
   swing(c, { at: [-0.9, 0], w: 4, ph: 0.5, rot: 0.4 }, () => { // the lion's tail swishes
     c.strokeStyle = '#a77a3e';
     c.lineWidth = 0.06;
-    c.beginPath();
-    c.moveTo(-0.9, 0);
-    c.quadraticCurveTo(-1.25, 0, -1.45, 0);
+    curve(c, -0.9, 0, -1.25, 0, -1.45, 0);
     c.stroke();
-    ell(c, -1.48, 0, 0.1, 0.08);
-    paint(c, '#6e4b1f');
+    ell(c, -1.48, 0, 0.1, 0.08, 0, '#6e4b1f');
   });
   c.lineWidth = 0.06;
   feet(c, 0.45, 0.42, 0.13, 0.1, '#d4a85e', '#8a6a34', 9);
-  ell(c, -0.45, 0, 0.55, 0.43);
-  paint(c, '#d4a85e', '#8a6a34');
-  ell(c, 0.2, 0, 0.5, 0.44);
-  paint(c, '#f3efe4', '#a89f8a');
-  ell(c, 0.68, 0, 0.3, 0.27);
-  paint(c, '#faf7ee', '#a89f8a');
-  c.beginPath();
-  c.moveTo(0.88, -0.12);
-  c.quadraticCurveTo(1.2, -0.1, 1.22, 0.06);
-  c.quadraticCurveTo(1.1, 0.04, 0.88, 0.12);
+  ell(c, -0.45, 0, 0.55, 0.43, 0, '#d4a85e', '#8a6a34');
+  ell(c, 0.2, 0, 0.5, 0.44, 0, '#f3efe4', '#a89f8a');
+  ell(c, 0.68, 0, 0.3, 0.27, 0, '#faf7ee', '#a89f8a');
+  curve(c, 0.88, -0.12, 1.2, -0.1, 1.22, 0.06, 1.1, 0.04, 0.88, 0.12);
   paint(c, '#f0b832', '#a87a18');
   eyes(c, 0.78, 0.13, 0.05, '#c86a10');
 };
@@ -688,24 +545,19 @@ const basilisk: Draw = (c) => {
   c.lineWidth = 0.06;
   tail(c, -0.55, 1.5, 0.5, '#2f5a3a', '#173322');
   feet(c, 0.45, 0.52, 0.15, 0.1, '#264b30', '#173322', 11);
-  ell(c, 0, 0, 0.8, 0.48);
-  paint(c, '#2f5a3a', '#173322');
+  ell(c, 0, 0, 0.8, 0.48, 0, '#2f5a3a', '#173322');
   for (let i = 0; i < 8; i++) {
     const x = -0.65 + i * 0.18;
-    poly(c, [[x - 0.07, 0], [x + 0.03, -0.12], [x + 0.08, 0], [x + 0.03, 0.12]]);
-    paint(c, '#1d3a26');
+    poly(c, [[x - 0.07, 0], [x + 0.03, -0.12], [x + 0.08, 0], [x + 0.03, 0.12]], '#1d3a26');
   }
   for (const [x, y] of [[-0.3, -0.25], [0.1, 0.28], [-0.45, 0.22], [0.25, -0.2]] as const) {
-    ell(c, x, y, 0.08, 0.06);
-    paint(c, '#4f8a5a');
+    ell(c, x, y, 0.08, 0.06, 0, '#4f8a5a');
   }
-  ell(c, 0.85, 0, 0.38, 0.32);
-  paint(c, '#2f5a3a', '#173322');
+  ell(c, 0.85, 0, 0.38, 0.32, 0, '#2f5a3a', '#173322');
   for (let a = Math.PI * 0.6; a <= Math.PI * 1.4; a += Math.PI * 0.2) {
     const x = 0.75 + Math.cos(a) * 0.3;
     const y = Math.sin(a) * 0.3;
-    poly(c, [[x - Math.sin(a) * 0.07, y + Math.cos(a) * 0.07], [x + Math.cos(a) * 0.25, y + Math.sin(a) * 0.25], [x + Math.sin(a) * 0.07, y - Math.cos(a) * 0.07]]);
-    paint(c, '#e0c048', '#8a7218');
+    poly(c, [[x - Math.sin(a) * 0.07, y + Math.cos(a) * 0.07], [x + Math.cos(a) * 0.25, y + Math.sin(a) * 0.25], [x + Math.sin(a) * 0.07, y - Math.cos(a) * 0.07]], '#e0c048', '#8a7218');
   }
   glowEyes(c, 1, 0.16, 0.07, '#ffe45a');
 };
@@ -730,28 +582,19 @@ const kraken: Draw = (c) => {
         py = p.y;
         c.lineTo(px, py);
       }
-      c.lineWidth = 0.2;
-      c.strokeStyle = '#6e2838';
-      c.stroke();
-      c.lineWidth = 0.13;
-      c.strokeStyle = '#9c3d54';
-      c.stroke();
-      ell(c, px, py, 0.05, 0.05);
-      paint(c, '#d97a8e');
+      ink(c, '#6e2838', 0.2);
+      ink(c, '#9c3d54', 0.13);
+      ell(c, px, py, 0.05, 0.05, 0, '#d97a8e');
     }
   }, 0.12, 4);
   c.lineWidth = 0.06;
-  ell(c, 0.2, 0, 0.88, 0.72);
-  paint(c, '#b04a62', '#6e2838');
+  ell(c, 0.2, 0, 0.88, 0.72, 0, '#b04a62', '#6e2838');
   for (const [x, y, r] of [[0.5, -0.3, 0.09], [0.3, 0.35, 0.07], [-0.1, -0.15, 0.1], [-0.3, 0.3, 0.08], [0.7, 0.1, 0.06]] as const) {
-    ell(c, x, y, r, r);
-    paint(c, '#d97a8e');
+    ell(c, x, y, r, r, 0, '#d97a8e');
   }
   for (const s of [-1, 1]) {
-    ell(c, 0.45, s * 0.42, 0.16, 0.14);
-    paint(c, '#f4d24a', '#6e2838');
-    ell(c, 0.47, s * 0.42, 0.04, 0.11);
-    paint(c, '#1a0a10');
+    ell(c, 0.45, s * 0.42, 0.16, 0.14, 0, '#f4d24a', '#6e2838');
+    ell(c, 0.47, s * 0.42, 0.04, 0.11, 0, '#1a0a10');
   }
 };
 
@@ -759,12 +602,8 @@ const hydra: Draw = (c) => {
   c.lineWidth = 0.06;
   tail(c, -0.65, 1, 0.5, '#3f6b4a', '#22402a');
   feet(c, 0.45, 0.62, 0.17, 0.13, '#33583d', '#22402a', 8);
-  ell(c, -0.1, 0, 0.82, 0.68);
-  paint(c, '#3f6b4a', '#22402a');
-  for (let i = 0; i < 6; i++) {
-    ell(c, -0.6 + i * 0.2, 0, 0.07, 0.07);
-    paint(c, '#2b4d34');
-  }
+  ell(c, -0.1, 0, 0.82, 0.68, 0, '#3f6b4a', '#22402a');
+  for (let i = 0; i < 6; i++) ell(c, -0.6 + i * 0.2, 0, 0.07, 0.07, 0, '#2b4d34');
   for (const [k, ang] of [[0, -0.6], [1, 0], [2, 0.6]] as const) { // three heads, each swaying on its neck
     swing(c, { at: [0.35, 0], w: 3, ph: k * 2, rot: 0.15 }, () => {
       c.lineCap = 'round';
@@ -773,21 +612,16 @@ const hydra: Draw = (c) => {
       for (const [color, w] of [['#22402a', 0.26], ['#3f6b4a', 0.18]] as const) {
         c.strokeStyle = color;
         c.lineWidth = w;
-        c.beginPath();
-        c.moveTo(0.35, 0);
-        c.quadraticCurveTo(0.35 + Math.cos(ang) * 0.6, Math.sin(ang) * 0.3, hx, hy);
+        curve(c, 0.35, 0, 0.35 + Math.cos(ang) * 0.6, Math.sin(ang) * 0.3, hx, hy);
         c.stroke();
       }
       c.save();
       c.translate(hx, hy);
       c.rotate(ang);
       c.lineWidth = 0.05;
-      ell(c, 0.08, 0, 0.24, 0.17);
-      paint(c, '#4d8259', '#22402a');
-      poly(c, [[-0.1, -0.1], [-0.22, -0.22], [-0.04, -0.14]]);
-      paint(c, '#c8b060');
-      poly(c, [[-0.1, 0.1], [-0.22, 0.22], [-0.04, 0.14]]);
-      paint(c, '#c8b060');
+      ell(c, 0.08, 0, 0.24, 0.17, 0, '#4d8259', '#22402a');
+      poly(c, [[-0.1, -0.1], [-0.22, -0.22], [-0.04, -0.14]], '#c8b060');
+      poly(c, [[-0.1, 0.1], [-0.22, 0.22], [-0.04, 0.14]], '#c8b060');
       glowEyes(c, 0.12, 0.09, 0.035, '#ff9a3a');
       c.restore();
     });
@@ -796,38 +630,24 @@ const hydra: Draw = (c) => {
 
 const behemoth: Draw = (c) => {
   c.lineWidth = 0.06;
-  ell(c, -1.02, 0, 0.14, 0.1);
-  paint(c, '#4c3e5a', '#2a2134');
+  ell(c, -1.02, 0, 0.14, 0.1, 0, '#4c3e5a', '#2a2134');
   feet(c, 0.52, 0.78, 0.24, 0.18, '#3e3249', '#2a2134', 5);
-  ell(c, -0.05, 0, 1, 0.88);
-  paint(c, '#5a4a6a', '#2a2134');
+  ell(c, -0.05, 0, 1, 0.88, 0, '#5a4a6a', '#2a2134');
   for (const [y, n] of [[-0.5, 4], [0.5, 4], [-0.25, 5], [0.25, 5]] as const) {
-    for (let i = 0; i < n; i++) {
-      ell(c, -0.7 + i * 0.3 + (n === 4 ? 0.15 : 0), y, 0.12, 0.09);
-      paint(c, '#6e5c80', '#3e3249');
-    }
+    for (let i = 0; i < n; i++) ell(c, -0.7 + i * 0.3 + (n === 4 ? 0.15 : 0), y, 0.12, 0.09, 0, '#6e5c80', '#3e3249');
   }
   for (let i = 0; i < 6; i++) {
     const x = -0.8 + i * 0.27;
-    poly(c, [[x - 0.09, 0], [x + 0.05, -0.08], [x + 0.14, 0], [x + 0.05, 0.08]]);
-    paint(c, '#c9b8d8', '#3e3249');
+    poly(c, [[x - 0.09, 0], [x + 0.05, -0.08], [x + 0.14, 0], [x + 0.05, 0.08]], '#c9b8d8', '#3e3249');
   }
-  ell(c, 0.85, 0, 0.42, 0.4);
-  paint(c, '#4c3e5a', '#2a2134');
+  ell(c, 0.85, 0, 0.42, 0.4, 0, '#4c3e5a', '#2a2134');
   for (const s of [-1, 1]) {
-    c.beginPath();
-    c.moveTo(0.85, s * 0.28);
-    c.quadraticCurveTo(1.1, s * 0.62, 1.42, s * 0.5);
-    c.lineWidth = 0.16;
-    c.strokeStyle = '#a89a80';
-    c.stroke();
-    c.lineWidth = 0.1;
-    c.strokeStyle = '#ece0c4';
-    c.stroke();
+    curve(c, 0.85, s * 0.28, 1.1, s * 0.62, 1.42, s * 0.5);
+    ink(c, '#a89a80', 0.16);
+    ink(c, '#ece0c4', 0.1);
   }
   c.lineWidth = 0.06;
-  poly(c, [[1.12, -0.07], [1.4, 0], [1.12, 0.07]]);
-  paint(c, '#ece0c4', '#a89a80');
+  poly(c, [[1.12, -0.07], [1.4, 0], [1.12, 0.07]], '#ece0c4', '#a89a80');
   glowEyes(c, 1, 0.2, 0.06, '#ff6b4a');
 };
 
@@ -837,14 +657,12 @@ const leviathan: Draw = (c) => {
   serpent(c, -2, 0.85, 0.78, '#1f3f73', '#0f2142', 0.34, () => {
     c.lineWidth = 0.06;
     flippers(c, -0.25, 0.3, 0.6, '#2c5490', '#0f2142');
-    ell(c, 0.2, 0, 0.45, 0.36);
-    paint(c, '#264a85', '#0f2142');
+    ell(c, 0.2, 0, 0.45, 0.36, 0, '#264a85', '#0f2142');
     teeth(c, 0.15, 0.6, 0.1, 0.1, 0.3, 0.21, '#e8f4ff');
     glowEyes(c, 0.3, 0.18, 0.06, '#7ff0ff');
   }, (line) => {
     for (const p of line.slice(2, -2)) { // dorsal spikes, each lying along the body
-      poly(c, [across(p, 0, -0.08), across(p, -0.13, 0.02), across(p, 0, 0.1), across(p, 0.13, 0.02)]);
-      paint(c, '#7fb4e0');
+      poly(c, [across(p, 0, -0.08), across(p, -0.13, 0.02), across(p, 0, 0.1), across(p, 0.13, 0.02)], '#7fb4e0');
     }
     c.save();
     c.shadowColor = '#9fe8ff';
@@ -852,8 +670,7 @@ const leviathan: Draw = (c) => {
     for (const p of line.filter((_, i) => i % 3 === 1).slice(0, -1)) {
       for (const s of [-1, 1]) {
         const [x, y] = across(p, s * 0.22);
-        ell(c, x, y, 0.035, 0.035);
-        paint(c, '#9fe8ff');
+        ell(c, x, y, 0.035, 0.035, 0, '#9fe8ff');
       }
     }
     c.restore();
@@ -868,30 +685,20 @@ const dragon: Draw = (c) => {
     c.save();
     c.translate(tip.x, tip.y);
     c.rotate(tip.a);
-    poly(c, [[-0.05, 0], [0.18, -0.16], [0.32, 0], [0.18, 0.16]]);
-    paint(c, '#f0c050', '#6e1d16');
+    poly(c, [[-0.05, 0], [0.18, -0.16], [0.32, 0], [0.18, 0.16]], '#f0c050', '#6e1d16');
     c.restore();
   });
   feet(c, 0.35, 0.45, 0.13, 0.1, '#a8382a', '#6e1d16', 9);
-  ell(c, -0.05, 0, 0.7, 0.5);
-  paint(c, '#c8442f', '#6e1d16');
+  ell(c, -0.05, 0, 0.7, 0.5, 0, '#c8442f', '#6e1d16');
   for (let i = 0; i < 6; i++) {
     const x = -0.6 + i * 0.22;
-    poly(c, [[x - 0.06, 0], [x + 0.04, -0.07], [x + 0.1, 0], [x + 0.04, 0.07]]);
-    paint(c, '#f0c050');
+    poly(c, [[x - 0.06, 0], [x + 0.04, -0.07], [x + 0.1, 0], [x + 0.04, 0.07]], '#f0c050');
   }
-  ell(c, 0.55, 0, 0.28, 0.2);
-  paint(c, '#c8442f', '#6e1d16');
-  for (const s of [-1, 1]) {
-    poly(c, [[0.78, s * 0.14], [0.42, s * 0.42], [0.7, s * 0.2]]);
-    paint(c, '#f0d9a0', '#8a6a3a');
-  }
-  ell(c, 0.9, 0, 0.34, 0.26);
-  paint(c, '#d4503a', '#6e1d16');
-  ell(c, 1.2, -0.08, 0.03, 0.03);
-  paint(c, '#3a0e08');
-  ell(c, 1.2, 0.08, 0.03, 0.03);
-  paint(c, '#3a0e08');
+  ell(c, 0.55, 0, 0.28, 0.2, 0, '#c8442f', '#6e1d16');
+  for (const s of [-1, 1]) poly(c, [[0.78, s * 0.14], [0.42, s * 0.42], [0.7, s * 0.2]], '#f0d9a0', '#8a6a3a');
+  ell(c, 0.9, 0, 0.34, 0.26, 0, '#d4503a', '#6e1d16');
+  ell(c, 1.2, -0.08, 0.03, 0.03, 0, '#3a0e08');
+  ell(c, 1.2, 0.08, 0.03, 0.03, 0, '#3a0e08');
   glowEyes(c, 0.95, 0.15, 0.055, '#ffd23a');
 };
 

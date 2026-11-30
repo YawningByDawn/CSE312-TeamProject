@@ -249,6 +249,7 @@ function frame(now: number): void {
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
+    ctx.imageSmoothingQuality = 'high'; // baked cells are placed shrunk; a resize resets the context's state
   }
   const f = view.frame(ctx, w, h, dpr, net, now / 1000, dt);
   hud.draw(ctx, w, h, dpr, f, net.world, net.name, playing, 0);

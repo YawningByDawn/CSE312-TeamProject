@@ -1,7 +1,7 @@
 import { drawAnimal } from './animals';
 import { BIOME_NAME } from './geo';
-import { HABITAT_COLOR, HABITAT_LABEL } from './hud';
-import { skillText } from './panels';
+import { HABITAT_COLOR, HABITAT_LABEL, rounded } from './hud';
+import { el, skillText } from './panels';
 import type { Biome, Species, World } from './types';
 
 // The evolution tree: tiers left to right, each species a disc tinted by the biome it lives in and ringed by where it
@@ -175,18 +175,6 @@ function flame(c: CanvasRenderingContext2D, x: number, y: number, s: number): vo
   c.quadraticCurveTo(x - s * 0.05, y - s * 0.05, x, y - s * 0.72);
   c.fillStyle = '#f07a2a';
   c.fill();
-}
-
-function roundRect(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  c.beginPath();
-  c.roundRect(x, y, w, h, r);
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
 }
 
 export class Tree {
@@ -385,7 +373,7 @@ export class Tree {
       const x = colX(from) + 3;
       const bw = colX(to) - colX(from) - 6;
       c.save();
-      roundRect(c, x, 4, bw, h - 8, 18);
+      rounded(c, x, 4, bw, h - 8, 18);
       c.fillStyle = fill;
       c.fill();
       c.clip();
@@ -493,7 +481,7 @@ export class Tree {
       c.stroke();
       if (s.fireproof) flame(c, x + R * 0.74, y - R * 0.74, 7.5);
       if (me) {
-        roundRect(c, x - 17, y - R - 8, 34, 15, 7.5);
+        rounded(c, x - 17, y - R - 8, 34, 15, 7.5);
         c.fillStyle = ACCENT;
         c.fill();
         c.fillStyle = '#fff';

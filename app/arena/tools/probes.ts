@@ -8,6 +8,8 @@ import { relative, resolve, dirname } from 'node:path';
 /** The probes' runtime: one instance shared by both graphs, never itself probed. */
 const RUNTIME = '/src/prof/';
 const PROBE = `${RUNTIME}probe.ts`;
+/** The baked art (src/art.ts): decoded once, shared by both graphs, never probed. */
+const ART = '/src/art';
 
 /** A probed module: its code and the names of its probes, in id order from the `first` it was given. */
 export interface Probed { code: string; names: string[] }
@@ -58,7 +60,8 @@ export function instrument(code: string, file: string, first: number): Probed {
     if (!lit || typeOnly === 'type' || typeof lit.value !== 'string') return;
     const v = lit.value;
     if (!v.startsWith('.') || v.includes('?') || /\.(?!ts$)[a-z0-9]+$/i.test(v)) return;
-    if (resolve('/src', dirname(file), v).startsWith(RUNTIME)) return;
+    const to = resolve('/src', dirname(file), v);
+    if (to.startsWith(RUNTIME) || to === ART || to === `${ART}.ts`) return;
     edits.push([lit.end - 1, '?prof']);
   };
 
