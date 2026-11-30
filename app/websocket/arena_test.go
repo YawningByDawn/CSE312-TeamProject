@@ -176,10 +176,11 @@ func TestSpawnProtectionKeepsANewCreatureFromBeingEaten(t *testing.T) {
 	}
 }
 
-func TestCreaturesOfOneTierPushApartAndOnlyBiteWithABoost(t *testing.T) {
+func TestCreaturesOfOneTierPushApartAndOnlyBiteWithABoostOrAtTheTail(t *testing.T) {
 	a := newTestArena()
 	p := put(t, a, "ann", "Sabertooth", 1000, 1000)
 	q := put(t, a, "bea", "Triceratops", 1040, 1000)
+	p.angle, q.angle = 0, math.Pi // face to face: neither at the other's tail
 	a.step(0.05)
 	if p.dead != nil || q.dead != nil {
 		t.Fatal("one ate the other")
@@ -1486,5 +1487,26 @@ func TestEveryStatCanBeRaised(t *testing.T) {
 	}
 	if c.points != 0 || c.biteLv+c.abilityLv+c.hpLv+c.regenLv+c.speedLv != len(stats) {
 		t.Fatalf("points left %d", c.points)
+	}
+}
+
+func TestOneOfTheSameTierBitesATailAndCannotBeBittenThere(t *testing.T) {
+	a := newTestArena()
+	front := put(t, a, "ann", "Raptor", 3000, 3000)
+	back := put(t, a, "bea", "Raptor", 3000-front.r()*1.5, 3000) // behind it, at its tail
+	front.angle, back.angle = 0, 0
+	hp, bhp := front.hp, back.hp
+	a.contact()
+	if front.hp >= hp || back.hp != bhp || front.tailBit == 0 {
+		t.Fatalf("the raptor at the tail took %v and gave %v", bhp-back.hp, hp-front.hp)
+	}
+	// side by side, neither at the other's tail, and with no boost: no bite
+	a2 := newTestArena()
+	p := put(t, a2, "ann", "Raptor", 3000, 3000)
+	q := put(t, a2, "bea", "Raptor", 3000, 3000+p.r()*1.5)
+	p.angle, q.angle = 0, 0
+	a2.contact()
+	if p.hp != p.maxHP() || q.hp != q.maxHP() {
+		t.Fatal("same-tier creatures side by side bit each other without a boost")
 	}
 }

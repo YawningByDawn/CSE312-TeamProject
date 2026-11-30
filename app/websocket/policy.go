@@ -17,7 +17,10 @@ import (
 //   - observe: what a bot knows, as obsSize numbers: itself, the nearest creatures and food within its senses (where
 //     they are from it, how big, whether they could eat it or it them), which ways it should not go, the nearest
 //     refuge it could get to (cover it fits under, a crag it can climb, lava if it is fireproof) and whether it is
-//     safe in one now, and its breath for diving.
+//     safe in one now, and its breath for diving; then, for the same nearest creatures, where their tails are, whether
+//     they are of its own tier, and how much of their health a bite on the tail would take (any tier can be hurt:
+//     the smaller with a bite, its own tier and bigger ones at the tail or with a skill); and its own skill: which
+//     kind, how hard it hits for its size, and how far a stomp or pull reaches.
 //   - act: what it does, four choices made together every decideEvery seconds: one of 8 ways to go or to stop,
 //     whether to boost, whether to use its skill (aimed the way it goes), and whether to be under the water (for
 //     those that dive).
@@ -29,7 +32,7 @@ import (
 // Bots still choose what to evolve into the old way, and learned bots never grow past botTopTier either.
 
 const (
-	obsSize      = 89
+	obsSize      = 119
 	moveChoices  = 9                       // 8 ways, east first and going clockwise on screen, then staying put
 	logitCount   = moveChoices + 2 + 2 + 2 // move, boost, skill, dive
 	refugeRange  = 900.0
@@ -174,6 +177,29 @@ func (a *arena) observe(c *creature) []float32 {
 	put(flag(onCrag), flag(inLava))
 	// diving: whether it ever can, can now, is under, and its breath: 4
 	put(flag(divers(c)), flag(canDive(c)), flag(c.diving), c.oxygen/maxOxygen)
+	// the nearest creatures again, as the ones it could hurt: where their tails are, whether of its own tier, and how
+	// much of their health a tail bite would take: 6 x 4
+	for i := range nearCount {
+		if i >= len(near) {
+			put(0, 0, 0, 0)
+			continue
+		}
+		x := near[i].c
+		tx, ty, _ := tailSpot(x)
+		hit := biteDamage(c) * tailBonus
+		if gap := x.tier() - c.tier(); gap > 0 {
+			hit *= fightBack(gap)
+		}
+		put(max(-1, min(1, (tx-c.x)/senseRange)), max(-1, min(1, (ty-c.y)/senseRange)), flag(x.tier() == c.tier()), min(1, hit/max(1, x.hp)))
+	}
+	// its own skill: which kind, how much of its own health one hit takes (so: of one of its tier), and how far a stomp
+	// or pull reaches: 6
+	ab := sp.Ability
+	far := 0.0
+	if ab.Kind == stomp || ab.Kind == pull {
+		far = reach(c) / senseRange
+	}
+	put(flag(ab.Kind == charge), flag(ab.Kind == stomp), flag(ab.Kind == spit), flag(ab.Kind == pull), min(1, abilityDamage(c)/c.maxHP()), min(1, far))
 	return o
 }
 

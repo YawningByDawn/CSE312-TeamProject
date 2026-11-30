@@ -17,7 +17,7 @@ import (
 //
 // Fights are hp against bites. A creature bites any smaller creature it touches, every preyBiteCd, except at its own
 // tail: there, the smaller one bites its weak spot (tailBonus) and is out of reach of its teeth. One of its own tier
-// it bites only with a boost. No one hit takes more than maxHitShare of a creature's health, so nothing is eaten in one
+// it bites only with a boost, or at its tail, as a smaller one would. No one hit takes more than maxHitShare of a creature's health, so nothing is eaten in one
 // bite: a bitten creature is thrown clear, gets a burst of speed to run with, and bites back as it goes, and a boost
 // into a bigger creature bites it too, the harder the closer in size they are. A hurt that empties a creature's hp
 // eats it, whichever of the two is bigger. Health grows back only once a creature has not been hurt for a while.
@@ -681,6 +681,14 @@ func (a *arena) contact() {
 					push(big, small, d, rb+rs)
 				}
 			default:
+				// one of its own tier at its tail bites its weak spot too, without a boost, out of reach of its teeth
+				a.sameTierTail(p, q)
+				if p.dead == nil && q.dead == nil {
+					a.sameTierTail(q, p)
+				}
+				if p.dead != nil || q.dead != nil {
+					continue
+				}
 				if p.dash > 0 && !p.bit && q.guard == 0 {
 					p.bit = true
 					a.hurt(p, q, biteDamage(p)*sameTierBite, 320)
@@ -695,6 +703,22 @@ func (a *arena) contact() {
 			}
 		}
 	}
+}
+
+// sameTierTail lets biter bite the weak spot of bitten, one of its own tier, if it is at bitten's tail (and bitten
+// not at its): every preyBiteCd, harder with a boost.
+func (a *arena) sameTierTail(biter, bitten *creature) {
+	if bitten.guard > 0 || biter.stopped() || !atTail(bitten, biter) || atTail(biter, bitten) || biter.biteCd > 0 && !(biter.dash > 0 && !biter.bit) {
+		return
+	}
+	dmg := biteDamage(biter) * tailBonus
+	if biter.dash > 0 && !biter.bit {
+		biter.bit = true
+		dmg *= tailBoostBonus
+	}
+	biter.biteCd = preyBiteCd
+	a.hurt(biter, bitten, dmg, 260)
+	bitten.tailBit = abilityShow
 }
 
 // push moves two overlapping creatures apart, the smaller further.
