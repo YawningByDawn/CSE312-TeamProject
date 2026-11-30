@@ -132,11 +132,11 @@ function jwt(privateKey, name) {
 
 /** Into the arena as a logged-in player does (after `login`): the socket opens on load and the first state comes; a
  * player whose creature still lives (the hub keeps it a grace period after a page goes) plays on with it, any other
- * presses Play. */
+ * presses Play until it lives. Play is pressed in the page, as the creature the hub kept can die while the page joins
+ * and its death card then hides the menu; the hub ignores a spawn from a player already alive. */
 async function joinArena(page, timeout = 30000) {
   await page.waitForFunction(() => window.__gg.net.snaps.length > 0, null, { timeout });
-  if (!(await page.evaluate(() => window.__gg.net.snaps.at(-1).me?.alive))) await page.click('#play', { timeout });
-  await page.waitForFunction(() => window.__gg.net.snaps.at(-1)?.me?.alive, null, { timeout });
+  await page.waitForFunction(() => window.__gg.net.snaps.at(-1).me?.alive || void document.getElementById('play').click(), null, { timeout, polling: 500 });
 }
 
 /** Record console errors and uncaught page errors. Returns the live array. */
