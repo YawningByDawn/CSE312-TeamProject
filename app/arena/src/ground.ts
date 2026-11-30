@@ -1,11 +1,10 @@
-import { bakeData, type Cell, cell, cellOrNull, pattern, put, tile } from './art';
+import { bakeData, type Cell, cell, cellOrNull, pattern, put } from './art';
 import { biomeAt, coastX, riverDist } from './geo';
 import type { Biome, Circle, FoodKind, Theme, World } from './types';
 
 // The ground under everything. The server lays its map out at random, so the ground is the baked tiles and cells (art/)
-// placed where this map has them, and nothing is painted: the land is the grass tile; a biome over it is its tile in one
-// band a step of its border, sheared to the border's slope with the tile kept square to the world; the Rift is its
-// theme's tile likewise inside its rim; the sea and the beach are a band a step of the coast; the river is its baked
+// placed where this map has them, and nothing is painted: the land is the grass tile; a biome over it is its tile out to
+// its border; the Rift is its theme's tile inside its rim; the sea and the beach are a band a step of the coast; the river is its baked
 // cross-section along each stretch; ponds, tar, lava, ice, crags, reefs, islands and the lake are cells, a few of each,
 // scaled to each. Each piece in view is one fill or one image. Over it what moves is a cell picked by phase: the surf,
 // the river's current, ripples, the Rift's ring and runes, lava's glow, crust and bubbles, tar's bubbles, a ginkgo's
@@ -15,7 +14,6 @@ import type { Biome, Circle, FoodKind, Theme, World } from './types';
 type Ctx = CanvasRenderingContext2D;
 const TAU = Math.PI * 2;
 const MAP = bakeData.map;
-const TILE = 384; // a ground tile's side, world units
 
 /** A small seeded random, so each feature looks the same every frame and for everyone. */
 function seeded(seed: number): () => number {
@@ -108,7 +106,6 @@ const RIFT_RIM: Record<Theme, [string, string]> = {
   bog: ['rgba(40,40,20,0.6)', '190,210,90'],
   storm: ['rgba(20,24,32,0.65)', '255,236,110'],
 };
-const RIFT_TILE = Object.fromEntries(Object.keys(RIFT_RIM).map((t) => [t, [`tile-rift-${t}`, `${t}+`, `${t}-`]])) as Record<Theme, [string, string, string]>;
 
 /** The Rift's theme as drawn: the last one, the one it is turning into, and when it began to turn. */
 const riftMood: { from: Theme; to: Theme; t0: number } = { from: 'calm', to: 'calm', t0: -10 };
@@ -142,7 +139,6 @@ interface Layout {
   current: Float64Array; // the current's pieces, on the land and off the lake: x, y, angle, length, distance downstream
   riverBox: Rect; // round the river and the lake
   lines: Record<Region, { lo: number; hi: number }>; // each border's reach
-  pats: Map<string, (CanvasPattern | undefined)[]>; // each sheared band's tile, by its border or the Rift's theme and side
   sea: CanvasGradient | null;
 }
 
@@ -252,25 +248,10 @@ function layoutOf(w: World): Layout {
   const e = w.edges;
   const span = (l: number[]): { lo: number; hi: number } => ({ lo: Math.min(...l), hi: Math.max(...l) });
   const lines = { swamp: span(e.swamp), volcano: span(e.volcano), tundra: span(e.tundra) };
-  return (layoutNow = { w, rim, sides, stones: Float64Array.from(st), gap, river: Float64Array.from(river), mouth, current: Float64Array.from(current), riverBox, lines, pats: new Map(), sea: null });
+  return (layoutNow = { w, rim, sides, stones: Float64Array.from(st), gap, river: Float64Array.from(river), mouth, current: Float64Array.from(current), riverBox, lines, sea: null });
 }
 
 // ---- placing
-
-/** The tile for band i of a set of sheared bands (`key`), kept square to the world under the shear `shear` sets, made
- * once. */
-function sheared(c: Ctx, L: Layout, key: string, name: string, i: number, s: number, u0: number, across: boolean): CanvasPattern {
-  let list = L.pats.get(key);
-  if (!list) L.pats.set(key, (list = []));
-  let p = list[i];
-  if (!p) {
-    p = c.createPattern(tile(name), 'repeat')!;
-    const o = (s * u0) % TILE;
-    p.setTransform(across ? new DOMMatrix([1, 0, -s, 1, o, 0]) : new DOMMatrix([1, -s, 0, 1, 0, o]));
-    list[i] = p;
-  }
-  return p;
-}
 
 /** The context's transform: the world's, sheared so that x shifts by s a unit of y from y = u0 (across) or y by s a unit
  * of x from x = u0. */
@@ -323,9 +304,8 @@ function dash(c: Ctx, k: Cell, u: number, len: number): void {
 const REGION_TILE: Record<Region, string> = { swamp: 'tile-swamp', volcano: 'tile-volcano', tundra: 'tile-tundra' };
 const REGION_EDGE: Record<Region, string> = { swamp: 'rgba(50,70,40,0.35)', volcano: 'rgba(40,30,25,0.35)', tundra: 'rgba(255,255,255,0.55)' };
 
-/** A biome over the grass: its tile from the view's (or the world's) edge to its border, a band a step of the border,
- * then the border's soft line along it. The swamp is west of a line down the map; the volcano north and the tundra
- * south of lines across it. */
+/** A biome over the grass: its tile from the world's edge to its border, then the border's soft line along it. The swamp
+ * is west of a line down the map; the volcano north and the tundra south of lines across it. */
 function region(c: Ctx, L: Layout, v: Rect, which: Region): void {
   const w = L.w;
   const line = w.edges[which];
@@ -334,31 +314,20 @@ function region(c: Ctx, L: Layout, v: Rect, which: Region): void {
   const reach = L.lines[which];
   if (across ? v.x0 > reach.hi + 8 : which === 'volcano' ? v.y0 > reach.hi + 8 : v.y1 < reach.lo - 8) return;
   const i0 = Math.max(0, Math.floor((across ? v.y0 : v.x0) / st));
-  const i1 = Math.min(line.length - 2, Math.floor((across ? v.y1 : v.x1) / st));
-  const near = across ? Math.max(0, v.x0) : which === 'volcano' ? Math.max(0, v.y0) : Math.min(w.h, v.y1);
-  for (let i = i0; i <= i1; i++) {
-    const a = line[i]!;
-    const b = line[i + 1]!;
-    const s = (b - a) / st;
-    const u0 = i * st;
-    const d = which === 'tundra' ? near - Math.min(a, b) : Math.max(a, b) - near; // the band's depth, out to the view
-    if (d <= 0) continue;
-    c.fillStyle = sheared(c, L, which, REGION_TILE[which], i, s, u0, across);
-    shear(c, v, s, u0, across);
-    if (across) c.fillRect(a - d, u0, d, st + 1); // one past the stretch so the next sheared fill covers the AA seam
-    else c.fillRect(u0, which === 'volcano' ? a - d : a, st + 1, d);
-  }
-  c.fillStyle = REGION_EDGE[which];
-  for (let i = i0; i <= i1; i++) {
-    const a = line[i]!;
-    const b = line[i + 1]!;
-    const s = (b - a) / st;
-    const half = 8 * Math.sqrt(1 + s * s); // 16 wide square to the line
-    if (across ? Math.max(a, b) + half < v.x0 || Math.min(a, b) - half > v.x1 : Math.max(a, b) + half < v.y0 || Math.min(a, b) - half > v.y1) continue;
-    shear(c, v, s, i * st, across);
-    if (across) c.fillRect(a - half, i * st, half * 2, st + 1);
-    else c.fillRect(i * st, a - half, st + 1, half * 2);
-  }
+  const i1 = Math.min(line.length - 1, Math.floor((across ? v.y1 : v.x1) / st) + 1);
+  const edge = which === 'tundra' ? w.h : 0;
+  world(c, v);
+  c.beginPath();
+  for (let i = i0; i <= i1; i++) (across ? c.lineTo(line[i]!, i * st) : c.lineTo(i * st, line[i]!));
+  if (across) c.lineTo(edge, i1 * st), c.lineTo(edge, i0 * st);
+  else c.lineTo(i1 * st, edge), c.lineTo(i0 * st, edge);
+  c.fillStyle = pattern(c, REGION_TILE[which]);
+  c.fill();
+  c.beginPath();
+  for (let i = i0; i <= i1; i++) (across ? c.lineTo(line[i]!, i * st) : c.lineTo(i * st, line[i]!));
+  c.strokeStyle = REGION_EDGE[which];
+  c.lineWidth = 16;
+  c.stroke();
 }
 
 const RIFT_GLOW = cell('rift:glow');
@@ -368,44 +337,15 @@ const RUNES = Object.fromEntries(Object.keys(RIFT_RIM).map((theme) => [theme, ce
 const RIM_DASH = Object.fromEntries(Object.keys(RIFT_RIM).map((theme) => [theme, cell(`rim:${theme}`)]));
 const PULSE = cell('rift:pulse');
 
-/** The Rift in a theme: its tile inside its rim (a band a side of the rim's polygon: the middle square to the world and a
- * sheared wedge each side), the inferno's glow, the trench round it and its standing stones. */
+/** The Rift in a theme: its tile inside its rim, the inferno's glow, the trench round it and its standing stones. */
 function rift(c: Ctx, L: Layout, v: Rect, theme: Theme, far: number): void {
   const r = L.w.rift;
-  const [name, right, left] = RIFT_TILE[theme];
-  const inner = r.r * Math.cos(Math.PI / (SIDES * 2));
   const rim = L.rim;
-  if (far < inner) { // the view is all Rift
-    world(c, v);
-    c.fillStyle = pattern(c, name);
-    c.fillRect(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0);
-  } else {
-    for (let j = 0; j < SIDES; j++) {
-      const y0 = rim[j * 2 + 1]!;
-      const y1 = rim[j * 2 + 3]!;
-      if (y1 < v.y0 || y0 > v.y1) continue;
-      const w0 = rim[j * 2]! - r.x; // the half widths at the band's top and bottom
-      const w1 = rim[j * 2 + 2]! - r.x;
-      const n = Math.min(w0, w1);
-      const dw = Math.max(w0, w1) - n;
-      if (r.x - n - dw > v.x1 || r.x + n + dw < v.x0) continue;
-      const s = (w1 - w0) / (y1 - y0);
-      world(c, v);
-      c.fillStyle = pattern(c, name);
-      c.fillRect(r.x - n, y0, n * 2, y1 - y0);
-      if (r.x + n < v.x1) {
-        c.fillStyle = sheared(c, L, right, name, j, s, y0, true);
-        shear(c, v, s, y0, true);
-        c.fillRect(r.x + w0 - dw, y0, dw, y1 - y0);
-      }
-      if (r.x - n > v.x0) {
-        c.fillStyle = sheared(c, L, left, name, j, -s, y0, true);
-        shear(c, v, -s, y0, true);
-        c.fillRect(r.x - w0, y0, dw, y1 - y0);
-      }
-    }
-  }
   world(c, v);
+  c.beginPath();
+  for (let j = 0; j < SIDES * 2; j++) c.lineTo(rim[j * 2]!, rim[j * 2 + 1]!);
+  c.fillStyle = pattern(c, `tile-rift-${theme}`);
+  c.fill();
   if (theme === 'inferno') put(c, RIFT_GLOW, r.x, r.y, r.r); // a glow from below, at its dimmest; riftMoving brightens it
   if (far < r.r - 60) return;
   c.fillStyle = RIFT_RIM[theme][0];
