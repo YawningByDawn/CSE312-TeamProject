@@ -27,8 +27,18 @@ const decode = (name: string): Promise<ImageBitmap> => {
 
 const [sheetImage, ...tileImages] = await Promise.all([decode(manifest.file), ...manifest.tiles.map((t) => decode(`${t}.png`))]);
 export const sheet: ImageBitmap = sheetImage!;
+/** A tile copied into a canvas of its own, which is what a pattern repeats: a pattern of an ImageBitmap drops the canvas it
+ * fills out of GPU compositing, and Chrome then reads that whole canvas back on every paint. */
+function asCanvas(b: ImageBitmap): HTMLCanvasElement {
+  const cv = document.createElement('canvas');
+  cv.width = b.width;
+  cv.height = b.height;
+  cv.getContext('2d')!.drawImage(b, 0, 0);
+  b.close();
+  return cv;
+}
 /** The repeating tiles by name (`tile-grass`, `weather-tundra-0`, ...). */
-export const tiles = new Map(manifest.tiles.map((t, i) => [t, tileImages[i]!]));
+export const tiles = new Map(manifest.tiles.map((t, i) => [t, asCanvas(tileImages[i]!)]));
 /** What the bake says of its cells (sizes they were painted at, frame counts). */
 export const bakeData = manifest.data;
 

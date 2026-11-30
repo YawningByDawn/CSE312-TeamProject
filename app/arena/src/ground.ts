@@ -248,7 +248,7 @@ export function layoutOf(w: World): Layout {
 
 // ---- placing
 
-const tile = (name: string): ImageBitmap => {
+const tile = (name: string): HTMLCanvasElement => {
   const t = tiles.get(name);
   if (!t) throw new Error(`no baked tile ${name}`);
   return t;
