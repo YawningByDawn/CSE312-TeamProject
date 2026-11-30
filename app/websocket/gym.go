@@ -32,8 +32,8 @@ const (
 	hurtPenalty  = 2.0  // for losing all its health
 	deathPenalty = 25.0 // for dying: about half what a life of eating earns
 	tierReward   = 40.0 // for each tier it evolves up
-	killReward   = 35.0 // for each creature it eats, times what that was worth (preyWorth: little for the much smaller)
-	hitReward    = 5.0  // for each whole max health of others' it takes away, times what they were worth
+	killReward   = 60.0 // for each creature it eats, times what that was worth (preyWorth: little for the much smaller)
+	hitReward    = 10.0 // for each whole max health of others' it takes away, times what they were worth
 	hideReward   = 0.2  // for each step out of reach of every predator near it
 	stillPenalty = 0.1  // for each step it hardly moves, unless it is out of reach of a predator near it (hiding)
 	stillStep    = 5.0  // px a step under which it hardly moved
