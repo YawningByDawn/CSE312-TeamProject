@@ -5,7 +5,8 @@
 //   the lit side, and big round parts get a soft gloss. Lines never get thinner than about a pixel on screen.
 // - A rig, when the view keeps one: a chain of joints that trails the creature's hip, each a fixed distance behind
 //   the last and bending no more than a set angle from it (after argonaut's animal-proc-anim and its distance and
-//   angle constraints). Tails, serpent bodies and tentacles are drawn along it, so they swing and curl through turns.
+//   angle constraints). Tails and tentacles are drawn along it, so they swing and curl through turns. And a trail of
+//   crumbs its head drops as it goes: a serpent's body lies on it, every part passing where the head went.
 // - Planted feet, with a rig: a foot stays where it stood until its resting spot has moved too far, then steps,
 //   lifting as it goes, in a diagonal gait (the two diagonals take turns) or, for two feet, one at a time.
 // Without a rig (icons, the tree) tails sway on a sine and feet patter in place.
@@ -37,8 +38,11 @@ export interface Rig {
   a: number; // the way it is drawn facing
   spin: number; // how fast a turns, radians a second
   r: number;
+  kx: number; // px a unit of its own space, along it and across it, as drawn (its radius, stretched and breathing)
+  ky: number;
   dt: number;
-  travel: number; // how far its hip has gone, in its radii: a serpent's waves stay put on the ground as it goes
+  trail: [number, number, number][]; // where its head has been: crumbs a CRUMB apart, oldest first, each [x, y, travel]
+  travel: number; // how far its head has gone along the trail, in its radii
 }
 
 interface Pose {
@@ -84,9 +88,16 @@ export function clearPose(): void {
  * a long body folds over in one frame. */
 const TURN = 18;
 
+/** The local x of the head, where the trail is laid. */
+const HEAD = 0.9;
+/** The trail: a crumb each time the head has gone CRUMB radii from the last, kept KEEP radii back (the longest body). */
+const CRUMB = 0.1;
+const KEEP = 3.4;
+
 /** Moves a rig on to a creature at x, y steering toward `want` (making one if it has none, or it has grown or jumped):
- * its heading `a` turns toward `want` (TURN), the chain's first joint at its hip, each next joint a link behind the
- * one before, turned from it no more than a set angle. The creature is drawn facing the rig's `a`. */
+ * its heading `a` turns toward `want` (TURN); its head lays the trail a serpent's body lies along; the chain's first
+ * joint is at its hip, each next joint a link behind the one before, turned from it no more than a set angle (tails).
+ * The creature is drawn facing the rig's `a`. */
 export function stepRig(rig: Rig | undefined, x: number, y: number, want: number, r: number, dt: number): Rig {
   const link = r * 0.24;
   if (rig && rig.link === link && Math.hypot(rig.x - x, rig.y - y) <= r * 4) {
@@ -97,17 +108,27 @@ export function stepRig(rig: Rig | undefined, x: number, y: number, want: number
     rig.a = want + (off + b * dt) * e;
     rig.spin = (rig.spin - TURN * b * dt) * e;
   } else {
-    rig = { chain: [], link, feet: [], next: 0, x, y, a: want, spin: 0, r, dt: 0, travel: 0 };
+    rig = { chain: [], link, feet: [], next: 0, x, y, a: want, spin: 0, r, kx: r, ky: r, dt: 0, trail: [], travel: 0 };
   }
   rig.x = x;
   rig.y = y;
   rig.dt = dt;
   const a = rig.a;
-  const hx = x + Math.cos(a) * HIP * r;
-  const hy = y + Math.sin(a) * HIP * r;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  const tr = rig.trail;
+  const headX = x + cos * HEAD * r;
+  const headY = y + sin * HEAD * r;
+  if (!tr.length) for (let i = Math.ceil(KEEP / CRUMB); i > 0; i--) tr.push([headX - cos * CRUMB * r * i, headY - sin * CRUMB * r * i, -CRUMB * i]);
+  const [lx, ly, ld] = tr[tr.length - 1]!;
+  const gap = Math.hypot(headX - lx, headY - ly) / r;
+  rig.travel = ld + gap;
+  if (gap >= CRUMB) tr.push([headX, headY, rig.travel]);
+  while (tr[1]![2] < rig.travel - KEEP) tr.shift();
+  const hx = x + cos * HIP * r;
+  const hy = y + sin * HIP * r;
   const ch = rig.chain;
-  if (!ch.length) for (let i = 0; i < 13; i++) ch.push([hx - Math.cos(a) * link * i, hy - Math.sin(a) * link * i]);
-  rig.travel += Math.hypot(hx - ch[0]![0], hy - ch[0]![1]) / r;
+  if (!ch.length) for (let i = 0; i < 9; i++) ch.push([hx - cos * link * i, hy - sin * link * i]); // 1.9 radii: the longest tail
   ch[0] = [hx, hy];
   let anchor = a;
   const limit = Math.PI / 9;
@@ -267,13 +288,13 @@ function toLocal(r: Rig, wx: number, wy: number): [number, number] {
   const dy = wy - r.y;
   const cos = Math.cos(r.a);
   const sin = Math.sin(r.a);
-  return [(dx * cos + dy * sin) / r.r, (-dx * sin + dy * cos) / r.r];
+  return [(dx * cos + dy * sin) / r.kx, (-dx * sin + dy * cos) / r.ky];
 }
 
 function toWorld(r: Rig, lx: number, ly: number): [number, number] {
   const cos = Math.cos(r.a);
   const sin = Math.sin(r.a);
-  return [r.x + (lx * cos - ly * sin) * r.r, r.y + (lx * sin + ly * cos) * r.r];
+  return [r.x + (lx * r.kx * cos - ly * r.ky * sin), r.y + (lx * r.kx * sin + ly * r.ky * cos)];
 }
 
 /** The point u units behind the hip along the rig, in the creature's own space, and the way back along it there. */
@@ -335,44 +356,111 @@ export function tail(c: Ctx, t: number, mv: number, x0: number, len: number, w: 
 
 const SLITHER = TAU / 1.6; // a full S every 1.6 radii along the body
 
+/** The place `back` radii behind the head along a rig's trail, in world px, and the way the trail runs there (toward
+ * the head). */
+function crumb(r: Rig, back: number): [number, number, number] {
+  const tr = r.trail;
+  const at = r.travel - back;
+  let [bx, by] = toWorld(r, HEAD, 0); // the head's own segment: from the newest crumb to the head
+  let bd = r.travel;
+  let i = tr.length - 1;
+  while (i > 0 && tr[i]![2] > at) {
+    [bx, by, bd] = tr[i]!;
+    i--;
+  }
+  const [ax, ay, ad] = tr[i]!;
+  const k = bd > ad ? (at - ad) / (bd - ad) : 0;
+  return [ax + (bx - ax) * k, ay + (by - ay) * k, Math.atan2(by - ay, bx - ax)];
+}
+
+/** Continues the current path through pts, smoothly: a curve through each midpoint, bent at each point. */
+function smooth(c: Ctx, pts: [number, number][]): void {
+  const n = pts.length - 1;
+  c.lineTo(pts[0]![0], pts[0]![1]);
+  for (let i = 1; i < n; i++) c.quadraticCurveTo(pts[i]![0], pts[i]![1], (pts[i]![0] + pts[i + 1]![0]) / 2, (pts[i]![1] + pts[i + 1]![1]) / 2);
+  c.lineTo(pts[n]![0], pts[n]![1]);
+}
+
+/** A ribbon along a body line, `half(i)` either side of a middle pushed `mid(i)` across it, its tail end rounded: one
+ * path. */
+function ribbon(c: Ctx, line: { x: number; y: number; a: number }[], mid: (i: number) => number, half: (i: number) => number): void {
+  c.beginPath();
+  smooth(c, line.map((p, i) => across(p, mid(i) + half(i))));
+  smooth(c, line.map((p, i) => across(p, mid(i) - half(i))).reverse());
+  const [tx, ty] = across(line[0]!, mid(0));
+  c.arc(tx, ty, half(0), line[0]!.a - Math.PI / 2, line[0]!.a + Math.PI / 2, true);
+  c.closePath();
+  lastEll.on = false;
+}
+
 /** A long body from `from` (its tail end, behind) to `to` (its head), thick at the front and thin at the tail:
- * snakes and serpents. With a rig the body lies along the creature's own path and slithers: S-shaped waves along it,
- * fixed to the ground, so as it goes forward each bend runs back down the body and every part follows the head's
- * track (lateral undulation). The head swings least, the middle most. Returns the head's place and the body's
- * points. */
+ * snakes and serpents. With a rig the body lies on its head's trail, so every part passes where the head went, and
+ * slithers on it: S-shaped waves fixed to the ground, so as it goes forward each bend runs back down the body
+ * (lateral undulation); stopped, it lies still. The head swings least, the middle most. Drawn as one path, lit, with a
+ * sheen toward the light. Returns the head's place and the body's points. */
 export function serpent(c: Ctx, t: number, mv: number, from: number, to: number, w: number, fill: string, stroke: string, amp = 0.32): { x: number; y: number; a: number; pts: [number, number][] } {
   const n = 18;
   const pts: [number, number][] = [];
+  const r = pose.rig;
   for (let i = 0; i <= n; i++) {
     const x = from + ((to - from) * i) / n;
-    const fade = 0.3 + (0.7 * (n - i)) / n;
-    if (pose.rig) {
+    if (r) {
       const u = (to - x) / (to - from); // 0 at the head, 1 at the tail's tip
       const swing = Math.min(1, 0.25 + u * 2.4) * (1 - u * 0.35);
-      const wave = Math.sin(SLITHER * (pose.rig.travel + x)) * amp * 0.62 * swing + Math.sin(t * 2.4 - x * 3) * 0.03 * u;
-      const p = spine(-x, wave);
-      pts.push([p.x, p.y]);
+      const [px, py, a] = crumb(r, to - x);
+      const side = (Math.sin(SLITHER * (r.travel + x - to)) * amp * 0.62 * swing + Math.sin(t * 2.4 - x * 3) * 0.03 * u) * r.r;
+      pts.push(toLocal(r, px - Math.sin(a) * side, py + Math.cos(a) * side));
     } else {
-      pts.push([x, Math.sin(t * 5 - x * 2.2) * amp * (0.45 + mv * 0.55) * fade]);
+      pts.push([x, Math.sin(t * 5 - x * 2.2) * amp * (0.45 + mv * 0.55) * (0.3 + (0.7 * (n - i)) / n)]);
     }
   }
+  const line = bodyLine(pts);
+  const half = (i: number): number => w * (0.19 + (0.31 * i) / n);
   c.lineCap = 'round';
-  lastEll.on = false;
-  const width = (i: number): number => w * (0.35 + (0.65 * (i + 1)) / n);
-  const strokes: [string | CanvasGradient, number][] = [[stroke, 0.08], [pose.shade && fill.length === 7 ? lit(c, fill) : fill, 0], ['rgba(255,255,255,0.16)', -0.62]];
-  for (const [color, extra] of strokes) {
-    c.strokeStyle = color;
-    for (let i = 0; i < n; i++) {
-      c.lineWidth = Math.max(0.01, extra < 0 ? width(i) * 0.25 : width(i) + extra);
-      c.beginPath();
-      c.moveTo(pts[i]![0], pts[i]![1] + (extra < 0 ? -width(i) * 0.18 : 0));
-      c.lineTo(pts[i + 1]![0], pts[i + 1]![1] + (extra < 0 ? -width(i) * 0.18 : 0));
-      c.stroke();
-    }
-  }
+  c.lineWidth = 0.08;
+  ribbon(c, line, () => 0, half);
+  paint(c, fill, stroke);
+  const lx = pose.lx;
+  const ly = pose.ly;
+  ribbon(c, line, (i) => (Math.cos(line[i]!.a) * ly - Math.sin(line[i]!.a) * lx) * half(i) * 0.45, (i) => half(i) * 0.22);
+  c.fillStyle = 'rgba(255,255,255,0.16)';
+  c.fill();
   const [hx, hy] = pts[n]!;
   const [px, py] = pts[n - 1]!;
   return { x: hx, y: hy, a: Math.atan2(hy - py, hx - px), pts };
+}
+
+/** While a part is drawn `onBody`: the local x it is set at, and where and which way that x lies on the trail. */
+const bent = { on: false, x: 0, px: 0, py: 0, cos: 1, sin: 0 };
+
+function fromBody(ix: number, iy: number): [number, number] {
+  if (!bent.on) return [ix, iy];
+  const dx = ix - bent.x;
+  return [bent.px + dx * bent.cos - iy * bent.sin, bent.py + dx * bent.sin + iy * bent.cos];
+}
+
+function toBody(lx: number, ly: number): [number, number] {
+  if (!bent.on) return [lx, ly];
+  const dx = lx - bent.px;
+  const dy = ly - bent.py;
+  return [bent.x + dx * bent.cos + dy * bent.sin, -dx * bent.sin + dy * bent.cos];
+}
+
+/** Draws `part` (legs, wings) as set at local x on a serpent: moved and turned to where x lies on its head's trail,
+ * so it stays on the body as the body bends; its planted feet too. Without a rig, as it is. */
+export function onBody(c: Ctx, x: number, part: () => void): void {
+  const r = pose.rig;
+  if (!r) return part();
+  const [wx, wy, a] = crumb(r, HEAD - x);
+  const [px, py] = toLocal(r, wx, wy);
+  Object.assign(bent, { on: true, x, px, py, cos: Math.cos(a - r.a), sin: Math.sin(a - r.a) });
+  c.save();
+  c.translate(px, py);
+  c.rotate(a - r.a);
+  c.translate(-x, 0);
+  part();
+  c.restore();
+  bent.on = false;
 }
 
 /** A serpent's points with the way each faces (toward the head), for laying patterns along its body. */
@@ -398,7 +486,7 @@ function plant(ix: number, iy: number, reach: number, group: number[], partner: 
   const r = pose.rig;
   if (!r) return null;
   const k = r.next++;
-  const [wx, wy] = toWorld(r, ix, iy);
+  const [wx, wy] = toWorld(r, ...fromBody(ix, iy));
   let f = r.feet[k];
   if (!f) {
     f = { x: wx, y: wy, fromX: wx, fromY: wy, step: 1 };
@@ -418,11 +506,11 @@ function plant(ix: number, iy: number, reach: number, group: number[], partner: 
     f.step = Math.min(1, f.step + r.dt / STEP_TIME);
     // step to a little past the resting spot, ahead of where the body is going
     const e = 1 - (1 - f.step) * (1 - f.step);
-    const [ax, ay] = toWorld(r, ix + 0.18, iy);
+    const [ax, ay] = toWorld(r, ...fromBody(ix + 0.18, iy));
     f.x = f.fromX + (ax - f.fromX) * e;
     f.y = f.fromY + (ay - f.fromY) * e;
   }
-  const [lx, ly] = toLocal(r, f.x, f.y);
+  const [lx, ly] = toBody(...toLocal(r, f.x, f.y));
   return { x: lx, y: ly, lift: f.step < 1 ? Math.sin(f.step * Math.PI) : 0 };
 }
 

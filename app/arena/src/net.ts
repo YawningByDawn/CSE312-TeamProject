@@ -57,9 +57,9 @@ export class Net {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(m));
   }
 
-  /** The server's clock now, as best this side can tell. */
-  serverNow(): number {
-    return performance.now() / 1000 - this.offset;
+  /** The server's clock at `at` (local seconds on performance.now()'s timeline), as best this side can tell. */
+  serverNow(at: number): number {
+    return at - this.offset;
   }
 
   private receive(m: { type: string }): void {

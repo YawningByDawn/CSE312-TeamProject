@@ -311,13 +311,17 @@ func TestEnoughXPOffersTheSpeciesItLeadsTo(t *testing.T) {
 	}
 }
 
-func TestStayingGivesAStatPointAndStartsTheBarAgain(t *testing.T) {
+func TestEvolvingGivesAStatPointAndStartsTheBarAgain(t *testing.T) {
 	a := newTestArena()
 	c := put(t, a, "ann", "Raptor", 1000, 1000)
 	c.progress, c.offer = tierNeed[2], true
-	a.evolve(c, -1)
-	if c.offer || c.points != 1 || c.sp != spOf(t, "Raptor") || c.progress != 0 {
-		t.Fatalf("after staying: offer %v, points %d, %s, progress %v", c.offer, c.points, c.kind().Name, c.progress)
+	a.evolve(c, -1) // no staying: only a species answers the offer
+	if !c.offer || c.points != 0 {
+		t.Fatalf("stayed: offer %v, points %d", c.offer, c.points)
+	}
+	a.evolve(c, spOf(t, "Terror Bird"))
+	if c.offer || c.points != 1 || c.sp != spOf(t, "Terror Bird") || c.progress != 0 {
+		t.Fatalf("after evolving: offer %v, points %d, %s, progress %v", c.offer, c.points, c.kind().Name, c.progress)
 	}
 	bite := biteDamage(c)
 	a.upgrade(c, "bite")
@@ -335,36 +339,6 @@ func TestStayingGivesAStatPointAndStartsTheBarAgain(t *testing.T) {
 	}
 }
 
-func TestATierGivesOneStayAndTheNextOfferIsOnlyToEvolve(t *testing.T) {
-	a := newTestArena()
-	c := put(t, a, "ann", "Raptor", 1000, 1000)
-	me := func() meAlive {
-		var m meAlive
-		if err := json.Unmarshal(encodeMe(nil, viewer{cr: c}), &m); err != nil {
-			t.Fatal(err)
-		}
-		return m
-	}
-	if !me().Stay {
-		t.Fatal("a raptor that has not stayed may not stay")
-	}
-	c.progress, c.offer = tierNeed[2], true
-	a.evolve(c, -1)
-	c.progress = tierNeed[2]
-	a.step(0.05)
-	if m := me(); !c.offer || m.Stay || len(m.Offer) == 0 {
-		t.Fatalf("after a stay and enough xp again: offer %v, may stay %v, choices %v", c.offer, m.Stay, m.Offer)
-	}
-	a.evolve(c, -1)
-	if !c.offer || c.points != 1 || c.sp != spOf(t, "Raptor") {
-		t.Fatalf("stayed twice at one tier: offer %v, points %d, %s", c.offer, c.points, c.kind().Name)
-	}
-	a.evolve(c, spOf(t, "Terror Bird"))
-	if c.offer || !me().Stay {
-		t.Fatalf("a new tier gives no stay: offer %v", c.offer)
-	}
-}
-
 func TestTheTopOfTheChainEarnsNoStatPoints(t *testing.T) {
 	a := newTestArena()
 	c := put(t, a, "ann", "Phoenix", 1000, 1000)
@@ -378,24 +352,26 @@ func TestTheTopOfTheChainEarnsNoStatPoints(t *testing.T) {
 	if err := json.Unmarshal(encodeMe(nil, viewer{cr: c}), &m); err != nil {
 		t.Fatal(err)
 	}
-	if c.offer || c.points != 0 || m.Stay || m.Offer != nil {
-		t.Fatalf("offer %v, points %d, may stay %v, choices %v", c.offer, c.points, m.Stay, m.Offer)
+	if c.offer || c.points != 0 || m.Offer != nil {
+		t.Fatalf("offer %v, points %d, choices %v", c.offer, c.points, m.Offer)
 	}
 }
 
-func TestABotAtItsCapStaysOnce(t *testing.T) {
+func TestABotSpendsItsEvolutionsPointAndWaitsAtItsCap(t *testing.T) {
 	a := newTestArena()
-	c := put(t, a, "bot", "T-Rex", 1000, 1000)
+	c := put(t, a, "bot", "Raptor", 1000, 1000)
 	c.bot = &brain{lifespan: 1e9}
 	c.progress, c.offer = tierNeed[c.tier()], true
 	a.botEvolve(c)
-	if c.stayed != true || c.points != 0 || c.biteLv+c.abilityLv+c.hpLv+c.regenLv+c.speedLv != 1 {
-		t.Fatalf("stayed %v, points %d", c.stayed, c.points)
+	if c.offer || c.points != 0 || c.biteLv+c.abilityLv+c.hpLv+c.regenLv+c.speedLv != 1 {
+		t.Fatalf("after evolving: offer %v, points %d", c.offer, c.points)
 	}
-	c.progress, c.offer = tierNeed[c.tier()], true
-	a.botEvolve(c)
-	if c.biteLv+c.abilityLv+c.hpLv+c.regenLv+c.speedLv != 1 || c.sp != spOf(t, "T-Rex") {
-		t.Fatal("a bot stayed twice at its cap")
+	rex := put(t, a, "bot2", "T-Rex", 1000, 1000)
+	rex.bot = &brain{lifespan: 1e9}
+	rex.progress, rex.offer = tierNeed[rex.tier()], true
+	a.botEvolve(rex)
+	if !rex.offer || rex.sp != spOf(t, "T-Rex") || rex.biteLv+rex.abilityLv+rex.hpLv+rex.regenLv+rex.speedLv != 0 {
+		t.Fatal("a bot at its cap evolved or gained a stat")
 	}
 }
 
