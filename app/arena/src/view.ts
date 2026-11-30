@@ -1,6 +1,6 @@
 import { BODY_COLOR, drawAnimal, drawShadow } from './animals';
 import { Fx, STYLE_COLOR } from './fx';
-import { bakeOutlines, outlineCell, placeOutlined, startOutlines } from './outline';
+import { bakeCells, cell, placeCell, startCells } from './outline';
 import { type Rig, stepRig } from './shapes';
 import { biomeAt } from './geo';
 import type { Net } from './net';
@@ -108,7 +108,7 @@ function lerpAngle(a: number, b: number, k: number): number {
 interface Drawn extends Creature {
   mv: number; // 0 to 1, for the legs
   s: Species;
-  cell: number; // its outline's cell this frame (outline.ts), or -1
+  cell: number; // its picture's cell this frame when outlined or stone (outline.ts), or -1
   rig: Rig | undefined; // its spine and planted feet
 }
 
@@ -225,16 +225,18 @@ export class View {
     }
     this.fx.drawGround(c, t, this.at); // shockwaves, cracks and vortices, under the creatures
     const myTier = mySpecies ? mySpecies.tier : -1;
-    // the outlined, each drawn into its cell before any is placed: red for what can eat me, green for what I can eat
-    startOutlines();
+    // the outlined (red for what can eat me, green for what I can eat) and the stone, each drawn into its cell before any is placed
+    startCells();
     for (const d of drawn) {
-      if (myTier < 0 || d === mine || d.s.tier === myTier || !visible(d) || d.flags & (HIDDEN | DIVING)) continue;
-      const [i, g] = outlineCell(c, d.x, d.y, d.s.r, scale, d.s.tier > myTier ? PREDATOR : PREY);
+      if (!visible(d) || unseen(d)) continue;
+      const ring = myTier < 0 || d === mine || d.s.tier === myTier || d.flags & (HIDDEN | DIVING) ? null : d.s.tier > myTier ? PREDATOR : PREY;
+      if (!ring && !(d.flags & STONE)) continue;
+      const [i, g] = cell(c, d.x, d.y, d.s.r, scale, ring, !!(d.flags & STONE));
       this.body(g, d, t);
       g.restore();
       d.cell = i;
     }
-    bakeOutlines();
+    bakeCells();
     for (const d of drawn) {
       if (!visible(d) || d === mine && d.flags & HIDDEN) continue;
       if (unseen(d)) {
@@ -324,7 +326,7 @@ export class View {
     return v;
   }
 
-  /** Draws a creature, placing its outlined picture if it has one, and flashing red when just hurt. */
+  /** Draws a creature, placing its picture if it has a cell (outlined or stone), and flashing red when just hurt. */
   private creature(c: CanvasRenderingContext2D, d: Drawn, t: number, alpha: number, scale: number): void {
     const r = d.s.r;
     c.globalAlpha = alpha;
@@ -365,13 +367,8 @@ export class View {
       c.arc(d.x, d.y, r * (1.15 + Math.sin(t * 4 + d.id) * 0.08), 0, TAU);
       c.stroke();
     }
-    const stone = d.flags & STONE ? 'grayscale(1) brightness(0.82) contrast(1.2)' : '';
-    if (d.cell >= 0) placeOutlined(c, d.cell, stone);
-    else {
-      if (stone) c.filter = stone;
-      this.body(c, d, t);
-      if (stone) c.filter = 'none';
-    }
+    if (d.cell >= 0) placeCell(c, d.cell);
+    else this.body(c, d, t);
     this.statuses(c, d, t, scale);
     if (d.flags & HURT) {
       c.beginPath();
