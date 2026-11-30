@@ -12,6 +12,22 @@ const BODY_COLOR = Object.fromEntries(Object.entries(creatures.species as Record
 
 const TAU = Math.PI * 2;
 
+type Fill = string | CanvasGradient | CanvasPattern;
+/** A disc filled with `fill`. */
+function disc(c: Ctx, x: number, y: number, r: number, fill: Fill): void {
+  c.beginPath();
+  c.arc(x, y, r, 0, TAU);
+  c.fillStyle = fill;
+  c.fill();
+}
+/** An ellipse filled with `fill`. */
+function oval(c: Ctx, x: number, y: number, rx: number, ry: number, rot: number, fill: Fill): void {
+  c.beginPath();
+  c.ellipse(x, y, rx, ry, rot, 0, TAU);
+  c.fillStyle = fill;
+  c.fill();
+}
+
 /** A small seeded random, as the game's painters used it, so a picture comes out the same at every bake. */
 function seeded(seed: number): () => number {
   let s = seed >>> 0 || 1;
@@ -253,14 +269,8 @@ const BUSH_K = 1.5;
 const BUSHES = 4;
 
 function fern(c: Ctx, r: number, rnd: () => number, dark: boolean): void {
-  c.beginPath();
-  c.ellipse(8, 12, r * 1.02, r * 0.95, 0, 0, TAU);
-  c.fillStyle = 'rgba(20,50,20,0.22)';
-  c.fill();
-  c.beginPath();
-  c.arc(0, 0, r * 0.82, 0, TAU);
-  c.fillStyle = dark ? '#2a4a26' : '#356f31';
-  c.fill();
+  oval(c, 8, 12, r * 1.02, r * 0.95, 0, 'rgba(20,50,20,0.22)');
+  disc(c, 0, 0, r * 0.82, dark ? '#2a4a26' : '#356f31');
   // fronds: long leaves from the middle, each with its leaflets
   const n = 9;
   const base = rnd() * TAU;
@@ -269,10 +279,7 @@ function fern(c: Ctx, r: number, rnd: () => number, dark: boolean): void {
     for (let f = 0; f < n; f++) {
       const a = base + ((f + off) * TAU) / n + (rnd() - 0.5) * 0.2;
       const L = r * len;
-      c.beginPath();
-      c.ellipse(Math.cos(a) * L * 0.5, Math.sin(a) * L * 0.5, L * 0.52, r * 0.17, a, 0, TAU);
-      c.fillStyle = shade;
-      c.fill();
+      oval(c, Math.cos(a) * L * 0.5, Math.sin(a) * L * 0.5, L * 0.52, r * 0.17, a, shade);
       c.strokeStyle = 'rgba(30,70,30,0.55)';
       c.lineWidth = 1.5;
       c.beginPath();
@@ -289,18 +296,12 @@ function fern(c: Ctx, r: number, rnd: () => number, dark: boolean): void {
       c.stroke();
     }
   }
-  c.beginPath();
-  c.arc(0, 0, r * 0.16, 0, TAU);
-  c.fillStyle = '#6fbf5a';
-  c.fill();
+  disc(c, 0, 0, r * 0.16, '#6fbf5a');
 }
 
 /** A tundra bush: a white mound, shaded blue. */
 function snowdrift(c: Ctx, r: number, rnd: () => number): void {
-  c.beginPath();
-  c.ellipse(8, 12, r * 1.02, r * 0.95, 0, 0, TAU);
-  c.fillStyle = 'rgba(80,110,140,0.22)';
-  c.fill();
+  oval(c, 8, 12, r * 1.02, r * 0.95, 0, 'rgba(80,110,140,0.22)');
   for (const [k, fill] of [[1, '#c8d8e6'], [0.8, '#e4eef6'], [0.5, '#fbfdff']] as const) {
     c.beginPath();
     for (let n = 0; n <= 14; n++) {
@@ -316,14 +317,8 @@ function snowdrift(c: Ctx, r: number, rnd: () => number): void {
 
 /** A volcano bush: black twigs round a charred heart; its embers glow live over it, where `embers` says. */
 function ashShrub(c: Ctx, r: number, rnd: () => number, embers: number[]): void {
-  c.beginPath();
-  c.ellipse(8, 12, r, r * 0.92, 0, 0, TAU);
-  c.fillStyle = 'rgba(20,10,5,0.3)';
-  c.fill();
-  c.beginPath();
-  c.arc(0, 0, r * 0.85, 0, TAU);
-  c.fillStyle = '#2e2622';
-  c.fill();
+  oval(c, 8, 12, r, r * 0.92, 0, 'rgba(20,10,5,0.3)');
+  disc(c, 0, 0, r * 0.85, '#2e2622');
   c.lineCap = 'round';
   for (let n = 0; n < 14; n++) {
     const a = rnd() * TAU;
@@ -356,10 +351,7 @@ function bushes(data: Record<string, unknown>): void {
   }
   for (const [name, fill] of [['hot', '#ff8a2a'], ['cold', '#c84a1a']] as const) {
     cell(`ember:${name}`, 4, -5, -5, 5, 5, (g) => {
-      g.beginPath();
-      g.arc(0, 0, 3.5, 0, TAU);
-      g.fillStyle = fill;
-      g.fill();
+      disc(g, 0, 0, 3.5, fill);
     });
   }
   data.bush = { r: BUSH_R, variants: BUSHES, embers };
@@ -395,10 +387,7 @@ function kelp(data: Record<string, unknown>): void {
   }
   const d = 110 * 0.85 + 2;
   cell('kelp:disc', KELP_K, -d, -d, d, d, (g) => {
-    g.beginPath();
-    g.arc(0, 0, 110 * 0.85, 0, TAU);
-    g.fillStyle = 'rgba(28,78,58,0.96)';
-    g.fill();
+    disc(g, 0, 0, 110 * 0.85, 'rgba(28,78,58,0.96)');
   });
   const p = KELP_R * 0.7 + 6;
   for (let v = 0; v < PODS; v++) {
@@ -430,10 +419,7 @@ const TERMITE_TURNS = 16;
 function paintFood(c: Ctx, name: string): void {
   c.lineWidth = 0.12;
   const blob = (bx: number, by: number, br: number, fill: string, stroke: string): void => {
-    c.beginPath();
-    c.arc(bx, by, br, 0, TAU);
-    c.fillStyle = fill;
-    c.fill();
+    disc(c, bx, by, br, fill);
     c.strokeStyle = stroke;
     c.stroke();
   };
@@ -441,33 +427,21 @@ function paintFood(c: Ctx, name: string): void {
     case 'berry':
       for (const [bx, by] of [[-0.35, 0.25], [0.4, 0.2], [0, -0.4]] as const) {
         blob(bx, by, 0.58, '#6f4bc4', '#4a2f8a');
-        c.beginPath();
-        c.arc(bx - 0.2, by - 0.2, 0.16, 0, TAU);
-        c.fillStyle = 'rgba(255,255,255,0.7)';
-        c.fill();
+        disc(c, bx - 0.2, by - 0.2, 0.16, 'rgba(255,255,255,0.7)');
       }
       break;
     case 'mushroom':
       blob(0, 0, 1, '#df5a40', '#9c3423');
       for (const [mx, my, mr] of [[-0.35, -0.3, 0.2], [0.35, -0.1, 0.16], [0, 0.4, 0.18], [-0.45, 0.3, 0.12], [0.3, 0.5, 0.1]] as const) {
-        c.beginPath();
-        c.arc(mx, my, mr, 0, TAU);
-        c.fillStyle = '#fff6e8';
-        c.fill();
+        disc(c, mx, my, mr, '#fff6e8');
       }
       break;
     case 'egg':
-      c.beginPath();
-      c.ellipse(0, 0, 0.8, 1, 0, 0, TAU);
-      c.fillStyle = '#f4ead2';
-      c.fill();
+      oval(c, 0, 0, 0.8, 1, 0, '#f4ead2');
       c.strokeStyle = '#b8a67a';
       c.stroke();
       for (const [ex, ey, er] of [[-0.3, -0.3, 0.12], [0.25, 0.1, 0.1], [-0.1, 0.45, 0.13], [0.35, -0.5, 0.08]] as const) {
-        c.beginPath();
-        c.arc(ex, ey, er, 0, TAU);
-        c.fillStyle = '#8fae6a';
-        c.fill();
+        disc(c, ex, ey, er, '#8fae6a');
       }
       break;
     case 'krill':
@@ -518,17 +492,11 @@ function paintFood(c: Ctx, name: string): void {
       c.closePath();
       c.fill();
       c.stroke();
-      c.beginPath();
-      c.arc(0.55, -0.12, 0.1, 0, TAU);
-      c.fillStyle = '#1a1208';
-      c.fill();
+      disc(c, 0.55, -0.12, 0.1, '#1a1208');
       break;
     case 'ginkgo': // a ginkgo nut, yellow and plump
       blob(0, 0, 0.85, '#e8c84a', '#a8861c');
-      c.beginPath();
-      c.ellipse(-0.25, -0.25, 0.25, 0.15, -0.6, 0, TAU);
-      c.fillStyle = 'rgba(255,255,255,0.5)';
-      c.fill();
+      oval(c, -0.25, -0.25, 0.25, 0.15, -0.6, 'rgba(255,255,255,0.5)');
       c.beginPath();
       c.moveTo(0, -0.8);
       c.lineTo(0.25, -1.25);
@@ -545,15 +513,9 @@ function paintFood(c: Ctx, name: string): void {
       c.fill();
       for (let k = 0; k < 6; k++) {
         const a = (k / 6) * TAU;
-        c.beginPath();
-        c.ellipse(Math.cos(a) * 0.25, Math.sin(a) * 0.25, 0.32, 0.15, a, 0, TAU);
-        c.fillStyle = '#f6b8d8';
-        c.fill();
+        oval(c, Math.cos(a) * 0.25, Math.sin(a) * 0.25, 0.32, 0.15, a, '#f6b8d8');
       }
-      c.beginPath();
-      c.arc(0, 0, 0.15, 0, TAU);
-      c.fillStyle = '#ffe27a';
-      c.fill();
+      disc(c, 0, 0, 0.15, '#ffe27a');
       break;
     case 'shrimp':
       c.beginPath();
@@ -592,26 +554,17 @@ function paintFood(c: Ctx, name: string): void {
       for (const [bx, by] of [[-0.3, 0.25], [0.35, 0.2], [0, -0.35]] as const) blob(bx, by, 0.55, '#e8501e', '#8a2410');
       c.restore();
       for (const [bx, by] of [[-0.3, 0.25], [0.35, 0.2], [0, -0.35]] as const) {
-        c.beginPath();
-        c.arc(bx - 0.15, by - 0.15, 0.15, 0, TAU);
-        c.fillStyle = '#ffd08a';
-        c.fill();
+        disc(c, bx - 0.15, by - 0.15, 0.15, '#ffd08a');
       }
       break;
     case 'frostberry': // pale blue, frosted
       for (const [bx, by] of [[-0.32, 0.22], [0.35, 0.22], [0, -0.38]] as const) {
         blob(bx, by, 0.55, '#8ac8f0', '#3a7aa8');
-        c.beginPath();
-        c.arc(bx - 0.18, by - 0.18, 0.18, 0, TAU);
-        c.fillStyle = 'rgba(255,255,255,0.9)';
-        c.fill();
+        disc(c, bx - 0.18, by - 0.18, 0.18, 'rgba(255,255,255,0.9)');
       }
       break;
     case 'pinecone':
-      c.beginPath();
-      c.ellipse(0, 0, 0.7, 1, 0, 0, TAU);
-      c.fillStyle = '#8a5a30';
-      c.fill();
+      oval(c, 0, 0, 0.7, 1, 0, '#8a5a30');
       c.strokeStyle = '#4a2e14';
       c.stroke();
       c.strokeStyle = '#b8844a';
@@ -628,10 +581,7 @@ function paintFood(c: Ctx, name: string): void {
       const halo = c.createRadialGradient(0, 0, 0.6, 0, 0, 1.7);
       halo.addColorStop(0, 'rgba(255,214,110,1)');
       halo.addColorStop(1, 'rgba(255,214,110,0)');
-      c.beginPath();
-      c.arc(0, 0, 1.7, 0, TAU);
-      c.fillStyle = halo;
-      c.fill();
+      disc(c, 0, 0, 1.7, halo);
       break;
     }
     case 'ambrosia': // the Rift's golden fruit (its glow is its own picture)
@@ -661,21 +611,12 @@ function paintFood(c: Ctx, name: string): void {
       c.restore();
       break;
     case 'meat':
-      c.beginPath();
-      c.ellipse(0, 0, 1, 0.72, 0, 0, TAU);
-      c.fillStyle = '#c4544a';
-      c.fill();
+      oval(c, 0, 0, 1, 0.72, 0, '#c4544a');
       c.strokeStyle = '#86302a';
       c.stroke();
-      c.beginPath();
-      c.ellipse(-0.1, -0.1, 0.5, 0.3, 0, 0, TAU);
-      c.fillStyle = '#e07a6c';
-      c.fill();
+      oval(c, -0.1, -0.1, 0.5, 0.3, 0, '#e07a6c');
       for (const s of [-1, 1]) {
-        c.beginPath();
-        c.arc(s * 1.05, 0, 0.26, 0, TAU);
-        c.fillStyle = '#f4ecdc';
-        c.fill();
+        disc(c, s * 1.05, 0, 0.26, '#f4ecdc');
       }
       break;
     default:
@@ -698,14 +639,8 @@ function food(data: Record<string, unknown>): void {
   for (let j = 0; j < TERMITE_TURNS; j++) { // a termite, its body along its heading and its head before it
     cell(`food:termite:${j}`, FOOD_K * 2, -0.4, -0.4, 0.4, 0.4, (g) => {
       const a = (j / TERMITE_TURNS) * TAU;
-      g.beginPath();
-      g.ellipse(0, 0, 0.22, 0.13, a, 0, TAU);
-      g.fillStyle = '#f0e2c4';
-      g.fill();
-      g.beginPath();
-      g.arc(Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0.11, 0, TAU);
-      g.fillStyle = '#a8743c';
-      g.fill();
+      oval(g, 0, 0, 0.22, 0.13, a, '#f0e2c4');
+      disc(g, Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0.11, '#a8743c');
     });
   }
   data.food = { turns: TURNS, starTurns: STAR_TURNS, termiteTurns: TERMITE_TURNS, pulse: 1.06 };
@@ -750,10 +685,7 @@ function paintSource(c: Ctx, kind: string, r: number): void {
         c.lineWidth = 1.5;
         c.stroke();
       }
-      c.beginPath();
-      c.arc(0, 0, r * 0.3, 0, TAU);
-      c.fillStyle = '#ffd86a';
-      c.fill();
+      disc(c, 0, 0, r * 0.3, '#ffd86a');
       break;
     case 'mound': // a termite mound: a lumpy cone of earth
       for (const [k, fill] of [[1, '#a8743c'], [0.7, '#bf8a4a'], [0.4, '#d4a060']] as const) {
@@ -769,10 +701,7 @@ function paintSource(c: Ctx, kind: string, r: number): void {
       }
       for (let n = 0; n < 5; n++) {
         const a = n * 1.3;
-        c.beginPath();
-        c.arc(Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.55, 2.5, 0, TAU);
-        c.fillStyle = '#4a2e14';
-        c.fill();
+        disc(c, Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.55, 2.5, '#4a2e14');
       }
       break;
     case 'nest': // a ring of twigs
@@ -786,33 +715,21 @@ function paintSource(c: Ctx, kind: string, r: number): void {
         c.strokeStyle = n % 2 ? '#8a6438' : '#a87c48';
         c.stroke();
       }
-      c.beginPath();
-      c.arc(0, 0, r * 0.6, 0, TAU);
-      c.fillStyle = '#6b4a28';
-      c.fill();
+      disc(c, 0, 0, r * 0.6, '#6b4a28');
       break;
     case 'bones': { // a fallen giant, still meaty: red flesh on the spine and between the ribs, bones over it
       const meat = (x: number, y: number, rx: number, ry: number, rot: number): void => {
-        c.beginPath();
-        c.ellipse(x, y, rx, ry, rot, 0, TAU);
-        c.fillStyle = '#b5413a';
-        c.fill();
+        oval(c, x, y, rx, ry, rot, '#b5413a');
         c.strokeStyle = '#7e2a24';
         c.lineWidth = r * 0.03;
         c.stroke();
-        c.beginPath();
-        c.ellipse(x - rx * 0.2, y - ry * 0.25, rx * 0.55, ry * 0.45, rot, 0, TAU);
-        c.fillStyle = '#d9685c';
-        c.fill();
+        oval(c, x - rx * 0.2, y - ry * 0.25, rx * 0.55, ry * 0.45, rot, '#d9685c');
         c.beginPath(); // a streak of fat
         c.ellipse(x + rx * 0.15, y + ry * 0.1, rx * 0.35, ry * 0.12, rot + 0.4, 0, TAU);
         c.fillStyle = 'rgba(255,235,220,0.75)';
         c.fill();
       };
-      c.beginPath();
-      c.ellipse(6, 8, r * 1.2, r * 0.85, 0, 0, TAU);
-      c.fillStyle = 'rgba(60,20,15,0.18)';
-      c.fill();
+      oval(c, 6, 8, r * 1.2, r * 0.85, 0, 'rgba(60,20,15,0.18)');
       meat(-r * 0.1, 0, r * 0.85, r * 0.26, 0);
       for (let n = 0; n < 6; n++) {
         if (n % 2 === 0) meat(-r * 0.65 + n * r * 0.26, -r * 0.42, r * 0.16, r * 0.24, 0.2);
@@ -836,37 +753,19 @@ function paintSource(c: Ctx, kind: string, r: number): void {
         }
       }
       for (let n = 0; n < 4; n++) meat(-r * 0.55 + n * r * 0.36, (n % 2 ? 1 : -1) * r * 0.18, r * 0.1, r * 0.08, n); // bits on the bone
-      c.beginPath();
-      c.ellipse(r * 0.95, 0, r * 0.32, r * 0.24, 0, 0, TAU);
-      c.fillStyle = '#efe6d2';
-      c.fill();
+      oval(c, r * 0.95, 0, r * 0.32, r * 0.24, 0, '#efe6d2');
       for (const side of [-1, 1]) {
-        c.beginPath();
-        c.arc(r * 1.02, side * r * 0.1, r * 0.07, 0, TAU);
-        c.fillStyle = '#5a4a3a';
-        c.fill();
+        disc(c, r * 1.02, side * r * 0.1, r * 0.07, '#5a4a3a');
       }
       break;
     }
     case 'hole': // a fishing hole cut in the ice
-      c.beginPath();
-      c.arc(0, 0, r * 1.25, 0, TAU);
-      c.fillStyle = '#e8f6ff';
-      c.fill();
-      c.beginPath();
-      c.arc(0, 0, r, 0, TAU);
-      c.fillStyle = '#1f4a6a';
-      c.fill();
+      disc(c, 0, 0, r * 1.25, '#e8f6ff');
+      disc(c, 0, 0, r, '#1f4a6a');
       break;
     case 'vent': // a smoking vent on the sea floor
-      c.beginPath();
-      c.arc(0, 0, r, 0, TAU);
-      c.fillStyle = '#3a3a44';
-      c.fill();
-      c.beginPath();
-      c.arc(0, 0, r * 0.45, 0, TAU);
-      c.fillStyle = '#ff8a3a';
-      c.fill();
+      disc(c, 0, 0, r, '#3a3a44');
+      disc(c, 0, 0, r * 0.45, '#ff8a3a');
       break;
   }
 }
@@ -884,14 +783,8 @@ function paintTree(c: Ctx, r: number, phase: number): void {
     c.fillStyle = odd ? '#d8c03a' : '#c4b030';
     c.fill();
   }
-  c.beginPath();
-  c.arc(0, 0, r * 0.6, 0, TAU);
-  c.fillStyle = '#b09a28';
-  c.fill();
-  c.beginPath();
-  c.arc(0, 0, r * 0.22, 0, TAU);
-  c.fillStyle = '#6b4a2a';
-  c.fill();
+  disc(c, 0, 0, r * 0.6, '#b09a28');
+  disc(c, 0, 0, r * 0.22, '#6b4a2a');
 }
 
 function ring(name: string, k: number, r: number, width: number, color: string): void {
@@ -910,10 +803,7 @@ function glow(name: string, k: number, r0: number, r1: number, from: string, to:
     const gr = g.createRadialGradient(0, 0, r0, 0, 0, r1);
     gr.addColorStop(0, from);
     gr.addColorStop(1, to);
-    g.beginPath();
-    g.arc(0, 0, r1, 0, TAU);
-    g.fillStyle = gr;
-    g.fill();
+    disc(g, 0, 0, r1, gr);
   });
 }
 
@@ -927,10 +817,7 @@ function sources(data: Record<string, unknown>): void {
   for (let j = 0; j < TREE_FRAMES; j++) cell(`source:tree:${j}`, SOURCE_K, -tr * 1.1, -tr * 1.1, tr * 1.1, tr * 1.1, (g) => paintTree(g, tr, j / TREE_FRAMES));
   glow('source:crystal-glow', 32, 0.2, 1.8, 'rgba(255,220,130,1)', 'rgba(180,130,255,0)');
   cell('source:bones-glint', SOURCE_K, -0.6 * 85, -0.2 * 85, 0, 0.1 * 85, (g) => {
-    g.beginPath();
-    g.ellipse(-85 * 0.3, -85 * 0.06, 85 * 0.25, 85 * 0.05, 0, 0, TAU);
-    g.fillStyle = '#ffffff';
-    g.fill();
+    oval(g, -85 * 0.3, -85 * 0.06, 85 * 0.25, 85 * 0.05, 0, '#ffffff');
   });
   // ripples and bubbles at each step of their swell: radius, width and alpha as each phase has them
   for (let j = 0; j < RIPPLE_FRAMES; j++) {
@@ -1065,12 +952,6 @@ function lumpy(c: Ctx, n: number, base: number, sway: number, jitter: number, i:
   c.closePath();
 }
 
-const disc = (c: Ctx, x: number, y: number, r: number, fill: string | CanvasGradient | CanvasPattern): void => {
-  c.beginPath();
-  c.arc(x, y, r, 0, TAU);
-  c.fillStyle = fill;
-  c.fill();
-};
 
 function radial(c: Ctx, x0: number, y0: number, r0: number, r1: number, stops: [number, string][]): CanvasGradient {
   const g = c.createRadialGradient(x0, y0, r0, 0, 0, r1);
@@ -1106,10 +987,7 @@ function paintPond(g: Ctx, murky: boolean, v: number): void {
 function paintCrag(g: Ctx, look: string | null, v: number): void {
   const R = 85;
   const rnd = seeded((look ? 500 : 700) + v);
-  g.beginPath();
-  g.ellipse(10 / R, 14 / R, 1.02, 0.95, 0, 0, TAU);
-  g.fillStyle = look ? 'rgba(20,40,20,0.25)' : 'rgba(10,40,70,0.25)';
-  g.fill();
+  oval(g, 10 / R, 14 / R, 1.02, 0.95, 0, look ? 'rgba(20,40,20,0.25)' : 'rgba(10,40,70,0.25)');
   g.beginPath();
   for (let n = 0; n <= 16; n++) {
     const a = (n / 16) * TAU;
@@ -1124,14 +1002,8 @@ function paintCrag(g: Ctx, look: string | null, v: number): void {
   g.lineWidth = 4 / R;
   g.stroke();
   disc(g, -0.12, -0.12, 0.68, l[2]!);
-  const oval = (x: number, y: number, rx: number, ry: number, a: number, fill: string): void => {
-    g.beginPath();
-    g.ellipse(x, y, rx, ry, a, 0, TAU);
-    g.fillStyle = fill;
-    g.fill();
-  };
-  if (look === 'tundra') oval(-0.2, -0.25, 0.5, 0.32, -0.3, '#f6fafc'); // a cap of snow
-  if (look === 'volcano') oval(-0.25, -0.3, 0.28, 0.08, -0.5, 'rgba(200,180,255,0.45)'); // a glassy gleam
+  if (look === 'tundra') oval(g, -0.2, -0.25, 0.5, 0.32, -0.3, '#f6fafc'); // a cap of snow
+  if (look === 'volcano') oval(g, -0.25, -0.3, 0.28, 0.08, -0.5, 'rgba(200,180,255,0.45)'); // a glassy gleam
   if (!look) {
     for (let n = 0; n < 9; n++) {
       const a = rnd() * TAU;
@@ -1227,10 +1099,7 @@ function mapPieces(data: Record<string, unknown>): void {
       g.strokeStyle = '#6b5a3a';
       g.lineWidth = 8 / 150;
       g.stroke();
-      g.beginPath();
-      g.ellipse(-0.25, -0.3, 0.35, 0.12, -0.4, 0, TAU);
-      g.fillStyle = 'rgba(255,255,255,0.08)';
-      g.fill();
+      oval(g, -0.25, -0.3, 0.35, 0.12, -0.4, 'rgba(255,255,255,0.08)');
     });
   }
   for (let v = 0; v < MAP.lava; v++) {
@@ -1243,10 +1112,7 @@ function mapPieces(data: Record<string, unknown>): void {
     });
   }
   cell('lava:crust', 200, -0.14, -0.1, 0.14, 0.1, (g) => {
-    g.beginPath();
-    g.ellipse(0, 0, 0.12, 0.07, 0, 0, TAU);
-    g.fillStyle = 'rgba(60,30,20,0.7)';
-    g.fill();
+    oval(g, 0, 0, 0.12, 0.07, 0, 'rgba(60,30,20,0.7)');
   });
   for (let v = 0; v < MAP.ice; v++) cell(`ice:${v}`, 120, -1.3, -1.3, 1.3, 1.3, (g) => paintIce(g, v));
   for (const look of Object.keys(ROCK_LOOK)) for (let v = 0; v < MAP.rock; v++) cell(`rock:${look}:${v}`, 90, -1.15, -1.15, 1.3, 1.3, (g) => paintCrag(g, look, v));
@@ -1275,10 +1141,7 @@ function mapPieces(data: Record<string, unknown>): void {
   glow('rift:pulse', 85, 0.2, 1, 'rgba(255,120,30,0.16)', 'rgba(255,120,30,0)');
   const stone = (name: string, fill: string, stroke: string | null, rx: number, ry: number): void =>
     cell(name, 2, -rx - 3, -ry - 3, rx + 3, ry + 3, (g) => {
-      g.beginPath();
-      g.ellipse(0, 0, rx, ry, 0, 0, TAU);
-      g.fillStyle = fill;
-      g.fill();
+      oval(g, 0, 0, rx, ry, 0, fill);
       if (!stroke) return;
       g.strokeStyle = stroke;
       g.lineWidth = 3;
@@ -1308,10 +1171,7 @@ const SHARD_TURNS = 8; // a shard is the same turned by half a turn
 function particles(data: Record<string, unknown>): void {
   for (const [theme, rgb] of Object.entries(RIFT_GLOW)) {
     cell(`rune:${theme}`, 4, -4, -4, 4, 4, (g) => {
-      g.beginPath();
-      g.arc(0, 0, 3, 0, TAU);
-      g.fillStyle = `rgb(${rgb})`;
-      g.fill();
+      disc(g, 0, 0, 3, `rgb(${rgb})`);
     });
   }
   // a dot in every colour a particle comes in: each skill style's two, each creature's body, and the few the view adds;
@@ -1319,20 +1179,14 @@ function particles(data: Record<string, unknown>): void {
   const styled = new Set<string>(['#fff', ...Object.values(STYLE_COLOR).flat()]);
   for (const color of new Set([...styled, '#ff5a3a', '#fff3a8', 'rgb(230,240,255)', ...Object.values(BODY_COLOR)])) {
     cell(`dot:${color}`, DOT_K, -1.1, -1.1, 1.1, 1.1, (g) => {
-      g.beginPath();
-      g.arc(0, 0, 1, 0, TAU);
-      g.fillStyle = color;
-      g.fill();
+      disc(g, 0, 0, 1, color);
     });
   }
   for (const color of styled) {
     cell(`glow:${color}`, DOT_K, -3.2, -3.2, 3.2, 3.2, (g) => { // a dot in its own glow, as a blur 1.4 times its radius
       g.shadowColor = color;
       g.shadowBlur = 1.4 * DOT_K;
-      g.beginPath();
-      g.arc(0, 0, 1, 0, TAU);
-      g.fillStyle = color;
-      g.fill();
+      disc(g, 0, 0, 1, color);
     });
     for (let j = 0; j < SHARD_TURNS; j++) {
       cell(`shard:${color}:${j}`, DOT_K, -1.1, -1.1, 1.1, 1.1, (g) => {
@@ -1380,27 +1234,15 @@ function particles(data: Record<string, unknown>): void {
       gr.addColorStop(0, `rgba(${rgb},0.45)`);
       gr.addColorStop(0.7, `rgba(${rgb},0.25)`);
       gr.addColorStop(1, `rgba(${rgb},0)`);
-      g.beginPath();
-      g.arc(0, 0, 1, 0, TAU);
-      g.fillStyle = gr;
-      g.fill();
+      disc(g, 0, 0, 1, gr);
     });
   }
   cell('weather:mist', 0.5, -325, -95, 325, 95, (g) => {
-    g.beginPath();
-    g.ellipse(0, 0, 320, 90, 0, 0, TAU);
-    g.fillStyle = 'rgba(210,220,170,0.08)';
-    g.fill();
+    oval(g, 0, 0, 320, 90, 0, 'rgba(210,220,170,0.08)');
   });
   cell('weather:firefly', DOT_K, -3.2, -3.2, 3.2, 3.2, (g) => { // a soft dot in a fainter one, at its brightest
-    g.beginPath();
-    g.arc(0, 0, 3, 0, TAU);
-    g.fillStyle = 'rgba(220,255,120,0.18)';
-    g.fill();
-    g.beginPath();
-    g.arc(0, 0, 1, 0, TAU);
-    g.fillStyle = 'rgba(230,255,150,0.9)';
-    g.fill();
+    disc(g, 0, 0, 3, 'rgba(220,255,120,0.18)');
+    disc(g, 0, 0, 1, 'rgba(230,255,150,0.9)');
   });
   statusCells(styled);
   for (const color of ['#ffd23a', '#e070ff']) { // the HUD's arrow home, in px, pointing along x
