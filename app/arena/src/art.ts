@@ -6,7 +6,7 @@ import manifest from '../art/world.json';
 /** A cell of a sheet: the sheet, its rect in the sheet's px, and where it lies about its origin in the units it was
  * painted in. */
 export interface Cell {
-  readonly img: ImageBitmap;
+  readonly img: HTMLCanvasElement;
   readonly sx: number;
   readonly sy: number;
   readonly sw: number;
@@ -17,11 +17,23 @@ export interface Cell {
   readonly h: number;
 }
 
-/** A baked picture by its url, fetched and decoded off the main thread: every atlas loads through this. */
-export const bitmap = async (url: string): Promise<ImageBitmap> => createImageBitmap(await (await fetch(url)).blob());
+/** A baked picture by its url, decoded off the main thread and put on the GPU at load, in a canvas of its own: every
+ * atlas, sheet and tile loads through this. An ImageBitmap is uploaded on the main thread by the first frame that draws
+ * it (10 ms for a sheet), and a pattern of one makes Chrome read the canvas it fills back on every paint. */
+export async function bitmap(url: string): Promise<HTMLCanvasElement> {
+  const b = await createImageBitmap(await (await fetch(url)).blob());
+  const cv = document.createElement('canvas');
+  cv.width = b.width;
+  cv.height = b.height;
+  const g = cv.getContext('2d')!;
+  g.drawImage(b, 0, 0);
+  g.getImageData(0, 0, 1, 1); // a pixel read back plays the copy to the GPU now, not in the frame that first draws it
+  b.close();
+  return cv;
+}
 
 const urls = import.meta.glob<string>('../art/*.png', { eager: true, query: '?url', import: 'default' });
-const decode = (name: string): Promise<ImageBitmap> => {
+const decode = (name: string): Promise<HTMLCanvasElement> => {
   const url = urls[`../art/${name}`];
   if (!url) throw new Error(`art/${name} is not in the bundle`);
   return bitmap(url);
@@ -29,18 +41,8 @@ const decode = (name: string): Promise<ImageBitmap> => {
 
 const images = await Promise.all([...manifest.sheets, ...manifest.tiles.map((t) => `${t}.png`)].map(decode));
 const sheets = images.slice(0, manifest.sheets.length);
-/** A tile copied into a canvas of its own, which is what a pattern repeats: a pattern of an ImageBitmap drops the canvas it
- * fills out of GPU compositing, and Chrome then reads that whole canvas back on every paint. */
-function asCanvas(b: ImageBitmap): HTMLCanvasElement {
-  const cv = document.createElement('canvas');
-  cv.width = b.width;
-  cv.height = b.height;
-  cv.getContext('2d')!.drawImage(b, 0, 0);
-  b.close();
-  return cv;
-}
 /** The repeating tiles by name (`tile-grass`, `weather-tundra-0`, ...). */
-export const tiles = new Map(manifest.tiles.map((t, i) => [t, asCanvas(images[manifest.sheets.length + i]!)]));
+export const tiles = new Map(manifest.tiles.map((t, i) => [t, images[manifest.sheets.length + i]!]));
 /** What the bake says of its cells (sizes they were painted at, frame counts). */
 export const bakeData = manifest.data;
 
