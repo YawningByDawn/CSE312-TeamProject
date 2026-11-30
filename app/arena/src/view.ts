@@ -5,7 +5,7 @@ import { biomeAt } from './geo';
 import type { Net } from './net';
 import type { Apex } from './types';
 import { drawCover, drawFood, drawGround, drawPonds, drawTerrain, type Rect, setRiftTheme } from './scene';
-import { BLEEDING, BLINDED, BOOSTING, BOT, BURNING, CHARGING, CHILLED, DAZED, DIVING, FEARED, FROZEN, GUARDED, HIDDEN, HURT, POISONED, SHOCKED, STONE, STUNNED, TAIL_BIT, USING, WET, type Biome, type BoardRow, type Creature, type MeAlive, type MeDead, type Snap, type Species, type World } from './types';
+import { BLEEDING, BLINDED, BOOSTING, BOT, BURNING, CHARGING, CHILLED, DAZED, DIVING, FEARED, FROZEN, GUARDED, HIDDEN, HURT, POISONED, SHOCKED, STONE, STUNNED, TAIL_BIT, USING, WET, type Biome, type BoardRow, type Creature, type Food, type MeAlive, type MeDead, type Snap, type Species, type World } from './types';
 
 // The world as one frame sees it: a little in the past, between the two snapshots either side of that moment, so
 // creatures glide at any tick rate. A snapshot's events play as the frame passes it: food and prey slide into
@@ -209,10 +209,9 @@ export class View {
 
     drawPonds(c, world, v, t);
     drawTerrain(c, world, v, t);
-    for (const f of cur.food.values()) {
-      const kind = world.foods[f.kind]!;
-      if (f.x + kind.r > v.x0 && f.x - kind.r < v.x1 && f.y + kind.r > v.y0 && f.y - kind.r < v.y1) drawFood(c, kind, f.x, f.y, 1, t, f.id, v.k);
-    }
+    // the food of `cur`: the socket's but what came in after it, and what left after it
+    for (const f of net.food.values()) if (f.t <= cur.t) this.food(c, world, v, t, f);
+    for (const s of snaps) if (s.t > cur.t) for (const f of s.gone) if (f.t <= cur.t) this.food(c, world, v, t, f);
 
     const visible = (d: Drawn): boolean => {
       const r = d.s.r * 2;
@@ -596,6 +595,11 @@ export class View {
     this.fx.keepTrails(ids);
   }
 
+  private food(c: CanvasRenderingContext2D, world: World, v: Rect, t: number, f: Food): void {
+    const kind = world.foods[f.kind]!;
+    if (f.x + kind.r > v.x0 && f.x - kind.r < v.x1 && f.y + kind.r > v.y0 && f.y - kind.r < v.y1) drawFood(c, kind, f.x, f.y, 1, t, f.id, v.k);
+  }
+
   /** A snapshot's events, as the frame reaches it: what was eaten, abilities going off, and what changed for me. */
   private play(s: Snap, prev: Snap | undefined, t: number, world: World): void {
     s.played = true;
@@ -604,7 +608,7 @@ export class View {
     this.last = me;
     for (const [isCreature, id, by] of s.eaten) {
       if (!isCreature) {
-        const f = prev?.food.get(id);
+        const f = s.gone.find((g) => g.id === id); // eaten food in view leaves it with the state it was eaten in
         if (f) this.ghosts.push({ food: true, kind: f.kind, x: f.x, y: f.y, a: 0, by, t0: t, dur: 0.18 });
         continue;
       }

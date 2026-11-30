@@ -16,6 +16,7 @@ export class Net {
   world: World | null = null;
   name: string | null = null; // the name this connection plays under
   snaps: Snap[] = [];
+  food = new Map<number, Food>(); // the food in the latest state's view: each sent once as it comes in, its id as it leaves
   status: Status = 'offline';
   private socket: WebSocket | null = null;
   private offset = NaN; // local seconds minus server seconds, from the quickest message lately
@@ -37,6 +38,7 @@ export class Net {
       if (this.socket !== s) return; // an old socket, closed to open another
       this.socket = null;
       this.snaps = [];
+      this.food.clear();
       this.offset = NaN;
       if (this.status === 'kicked') return;
       this.status = opened ? 'lost' : 'offline';
@@ -50,6 +52,7 @@ export class Net {
     this.socket = null;
     s?.close();
     this.snaps = [];
+    this.food.clear();
     this.status = 'offline';
   }
 
@@ -76,16 +79,30 @@ export class Net {
       if (Number.isNaN(this.offset) || o < this.offset || o - this.offset > 1) this.offset = o;
       else this.offset += (o - this.offset) * 0.01;
       const creatures = new Map<number, Creature>();
-      for (const [id, x, y, a, sp, hp, flags, name, lv] of st.c) creatures.set(id, { id, x, y, a, sp, hp, flags, name: unescape(name), lv });
-      const food = new Map<number, Food>();
-      for (const [id, x, y, kind] of st.f) food.set(id, { id, x, y, kind });
+      const last = this.snaps.at(-1)?.creatures;
+      for (const r of st.c) {
+        if (r.length === 9) {
+          const [id, x, y, a, sp, hp, flags, name, lv] = r;
+          creatures.set(id, { id, x, y, a, sp, hp, flags, name: unescape(name), lv });
+        } else {
+          const [id, x, y, a, hp, flags, lv] = r;
+          const { sp, name } = last!.get(id)!; // the server sends this short row only for a creature in its last state
+          creatures.set(id, { id, x, y, a, sp, hp, flags, name, lv });
+        }
+      }
+      const gone: Food[] = [];
+      if (st.g) for (const id of st.g) {
+        gone.push(this.food.get(id)!);
+        this.food.delete(id);
+      }
+      for (const [id, x, y, kind] of st.f) this.food.set(id, { id, x, y, kind, t: st.t });
       const shots = new Map<number, Shot>();
       for (const [id, x, y, sp, lv] of st.p) shots.set(id, { id, x, y, sp, lv });
       if (st.me && !st.me.alive) st.me.by = unescape(st.me.by);
       for (const row of st.lb) row.name = unescape(row.name);
       const apex = st.apex ?? { theme: 'calm', sp: -1 };
       if (apex.name) apex.name = unescape(apex.name);
-      this.snaps.push({ t: st.t, x: st.x, y: st.y, me: st.me, creatures, food, shots, eaten: st.e, board: st.lb, apex, played: false });
+      this.snaps.push({ t: st.t, x: st.x, y: st.y, me: st.me, creatures, gone, shots, eaten: st.e, board: st.lb, apex, played: false });
       const keep = st.t - 1;
       while (this.snaps.length > 2 && this.snaps[0]!.t < keep) this.snaps.shift();
     }

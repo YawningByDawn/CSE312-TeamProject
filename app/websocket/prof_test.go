@@ -108,14 +108,20 @@ func BenchmarkTick(b *testing.B) {
 	b.ReportMetric(float64(r.Phases["think"].P50), "think-ms")
 }
 
-// BenchmarkView encodes one player's view of the live arena: what each connected player costs a tick.
+// BenchmarkView encodes one player's view of the live arena, as each connected player's tick costs it: first-B the
+// bytes of a first view, B of one to a client that holds the view before.
 func BenchmarkView(b *testing.B) {
 	a := liveArena()
 	me := a.spawn("p")
 	for range 100 {
 		a.step(0.05)
 	}
+	held := &seen{} // a client that holds the view before, as every player's after their first
+	full := len(a.view(viewer{cr: me, seen: held}))
+	n := 0
 	for b.Loop() {
-		a.view(viewer{cr: me})
+		n = len(a.view(viewer{cr: me, seen: held}))
 	}
+	b.ReportMetric(float64(full), "first-B")
+	b.ReportMetric(float64(n), "B")
 }
