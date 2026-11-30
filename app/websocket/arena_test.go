@@ -73,6 +73,7 @@ func TestABiggerCreatureBitesASmallerOneThatBitesBackAndRuns(t *testing.T) {
 	rex := put(t, a, "ann", "T-Rex", 1000, 1000)
 	rex.angle = 0 // facing the raptor, not showing it its tail
 	raptor := put(t, a, "bea", "Raptor", 1060, 1000)
+	raptor.angle = math.Pi // facing the rex, to bite back
 	a.step(0.05)
 	if raptor.dead != nil || raptor.hp >= raptor.maxHP() {
 		t.Fatalf("after one bite the raptor is dead (%v) or unhurt (%v hp)", raptor.dead, raptor.hp)
@@ -936,7 +937,6 @@ func TestBurnsPoisonAndBleedingStopHealing(t *testing.T) {
 	snake := put(t, a, "bea", "Sea Serpent", 9000, 4000)
 	c.hp = c.maxHP() / 2
 	a.inflict(snake, c, snake.kind().Ability, 0, 1)
-	c.hurtAt = -100
 	hp := c.hp
 	a.step(1)
 	if !c.has(poisoned) || c.hp >= hp {
@@ -1049,7 +1049,7 @@ func TestAwayFromHomeACreatureStopsHealingThenWastesAway(t *testing.T) {
 	a := newTestArena()
 	x, y, _ := a.pointIn(tundra, 400)
 	c := put(t, a, "ann", "Raptor", x, y) // a meadow creature in the tundra
-	c.hp, c.hurtAt = c.maxHP()/2, -100
+	c.hp = c.maxHP() / 2
 	hp := c.hp
 	a.step(1)
 	if c.away == 0 || c.hp < hp {
@@ -1321,22 +1321,26 @@ func TestTheRiftTakesItsApexsNature(t *testing.T) {
 	}
 }
 
-func TestTheRiftsMoodsSpareMythicsAndWater(t *testing.T) {
+func TestASeaCreatureIsOnlyALittleSlowOnTheRiftsLand(t *testing.T) {
 	a := newTestArena()
 	x, y := a.rift.X+a.rift.R*0.7, a.rift.Y
-	worm := put(t, a, "ann", "Jormungandr", x, y)
-	frog := put(t, a, "bea", "Devil Frog", a.lake.X, a.lake.Y)
-	for _, theme := range []string{inferno, blizzard, bog, storm} {
-		a.theme = theme
-		ox, oy := worm.x, worm.y
-		a.gale(worm, 1)
-		if a.scorched(worm) || a.onIce(worm) || a.tarPaceOf(worm) != 1 || worm.x != ox || worm.y != oy {
-			t.Fatalf("a %s Rift hampers a Jormungandr", theme)
-		}
+	if a.terrain(x, y) != ground || !a.fits(sea, x, y) {
+		t.Fatal("the Rift's land is not ground a sea creature can get about")
 	}
-	a.theme = inferno
-	if a.scorched(frog) {
-		t.Fatal("the Inferno burns a frog in the lake")
+	ox, oy, ok := a.pointIn(meadow, 400)
+	if !ok || a.terrain(ox, oy) != ground {
+		t.Fatal("no dry meadow")
+	}
+	in := put(t, a, "ann", "Jormungandr", x, y)
+	out := put(t, a, "bea", "Jormungandr", ox, oy)
+	for range 20 {
+		for _, c := range []*creature{in, out} {
+			c.dx, c.dy = 0, 1
+		}
+		a.step(0.05)
+	}
+	if gone, stranded := math.Hypot(in.x-x, in.y-y), math.Hypot(out.x-ox, out.y-oy); gone < stranded*riftPace/0.35*0.8 {
+		t.Fatalf("in the Rift a Jormungandr went %v, on the meadow %v", gone, stranded)
 	}
 }
 
@@ -1346,19 +1350,20 @@ func TestTheRiftsMoodsFavourTheirApex(t *testing.T) {
 	raptor := put(t, a, "ann", "Raptor", x, y)
 	salamander := put(t, a, "bea", "Salamander", x, y+300)
 	yeti := put(t, a, "cy", "Yeti", x, y-300)
+	worm := put(t, a, "dee", "Jormungandr", x, y+150)
 	a.theme = inferno
-	hp, shp := raptor.hp, salamander.hp
+	hp := raptor.hp
 	a.metabolise(1)
-	if raptor.hp >= hp || salamander.hp != shp {
-		t.Fatalf("the Inferno: raptor %v from %v, salamander %v from %v", raptor.hp, hp, salamander.hp, shp)
+	if raptor.hp < hp || a.might(salamander) != infernoMight || a.might(raptor) != 1 || a.might(worm) != 1 {
+		t.Fatalf("the Inferno: raptor %v from %v, might salamander %v raptor %v", raptor.hp, hp, a.might(salamander), a.might(raptor))
 	}
 	a.theme = blizzard
 	if !a.onIce(raptor) || a.onIce(yeti) {
 		t.Fatalf("the blizzard: raptor slides %v, yeti slides %v", a.onIce(raptor), a.onIce(yeti))
 	}
 	a.theme = flood
-	if a.terrain(x, y) != ocean {
-		t.Fatal("the flood left the Rift dry")
+	if a.terrain(x, y) != ocean || a.might(worm) != floodMight || floodMight >= infernoMight || a.might(raptor) != 1 {
+		t.Fatalf("the flood: dry %v, might Jormungandr %v raptor %v", a.terrain(x, y) != ocean, a.might(worm), a.might(raptor))
 	}
 	a.theme = bog
 	if a.tarPaceOf(raptor) >= 1 {
@@ -1371,7 +1376,7 @@ func TestTheRiftsMoodsFavourTheirApex(t *testing.T) {
 		t.Fatal("the storm did not drag the raptor round")
 	}
 	a.theme = calm
-	if a.onIce(raptor) || a.terrain(x, y) == ocean || a.tarPaceOf(raptor) != 1 || a.scorched(raptor) {
+	if a.onIce(raptor) || a.terrain(x, y) == ocean || a.tarPaceOf(raptor) != 1 || a.might(salamander) != 1 {
 		t.Fatal("a calm Rift still does something")
 	}
 }
@@ -1457,7 +1462,7 @@ func TestRegenHealsFasterAndSooner(t *testing.T) {
 	fast.regenLv = 5
 	for _, c := range []*creature{slow, fast} {
 		c.hp = c.maxHP() / 2
-		c.hurtAt = a.clock
+		c.wound(a.clock)
 	}
 	for range 40 { // two seconds: before the usual wait is over
 		a.step(0.05)
@@ -1471,6 +1476,50 @@ func TestRegenHealsFasterAndSooner(t *testing.T) {
 	}
 	if fast.hp-f0 <= (slow.hp-h0)*1.5 {
 		t.Fatalf("regen 5 healed %v to the plain %v", fast.hp-f0, slow.hp-h0)
+	}
+}
+
+func TestASkillUsedAsOftenAsItCanOutpacesRegen(t *testing.T) {
+	a := newTestArena()
+	foe := atHome(t, a, "ann", "Mammoth")
+	foe.regenLv, foe.hpLv = maxLevel, maxLevel
+	puller := put(t, a, "bea", "Millipede", foe.x+3000, foe.y) // far off, out of the fight
+	puller.sp = spOf(t, "Kraken")
+	hp := foe.maxHP() * 0.8
+	foe.hp = hp
+	for range 4 { // a pull, the weakest skill on the longest cooldown, every time it is ready
+		puller.abilityCd = puller.kind().Ability.Cooldown
+		a.strike(puller, foe, puller.kind().Ability, 0, abilityDamage(puller), 0)
+		for range int(puller.kind().Ability.Cooldown / 0.05) {
+			puller.abilityCd = max(0, puller.abilityCd-0.05)
+			a.metabolise(0.05)
+		}
+	}
+	if foe.hp >= hp-abilityDamage(puller)*against(puller, foe)*3 {
+		t.Fatalf("four pulls took %v of %v, one is %v", hp-foe.hp, foe.maxHP(), abilityDamage(puller)*against(puller, foe))
+	}
+}
+
+func TestNothingBitesBackFromBehind(t *testing.T) {
+	a := newTestArena()
+	big := put(t, a, "ann", "Raptor", 5000, 5000)
+	small := put(t, a, "bea", "Millipede", 0, 0)
+	big.angle, small.angle = 0, 0 // both face +x
+	d := big.r() + small.r()*0.5
+	small.x, small.y = big.x+d*math.Cos(1.75), big.y+d*math.Sin(1.75) // at big's side, behind its middle, off its tail
+	if !behind(small, big) || atTail(big, small) {
+		t.Fatalf("behind %v, at the tail %v", behind(small, big), atTail(big, small))
+	}
+	hp := small.hp
+	a.contact()
+	if small.hp != hp {
+		t.Fatal("a raptor bit what was behind it")
+	}
+	small.x, small.y = big.x+big.r()+small.r()*0.5, big.y // in front of big; big behind small
+	bhp := big.hp
+	a.preyBite(big, small)
+	if small.hp >= hp || big.hp != bhp {
+		t.Fatalf("bitten from behind: millipede %v from %v, raptor %v from %v", small.hp, hp, big.hp, bhp)
 	}
 }
 

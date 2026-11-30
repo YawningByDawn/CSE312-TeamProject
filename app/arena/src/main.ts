@@ -44,9 +44,9 @@ let lastApex: string | null = null; // the apex we last told the player of: its 
 
 /** What each theme does to the Rift, for the toast when the apex changes. */
 const THEME_SAY: Record<string, string> = {
-  inferno: 'the Rift burns',
+  inferno: 'the Rift blazes, and fire types hit harder in it',
   blizzard: 'a blizzard sweeps the Rift',
-  flood: 'the Rift floods',
+  flood: 'the Rift floods, and sea creatures hit a little harder in it',
   bog: 'the Rift turns to bog',
   storm: 'a storm breaks over the Rift',
 };
@@ -111,7 +111,6 @@ const DEATH: Record<MeDead['cause'], string> = {
   poison: 'You were poisoned!',
   bleed: 'You bled out!',
   away: 'You wasted away!',
-  rift: 'The Rift burned you!',
 };
 
 function showDeath(me: MeDead): void {
@@ -124,8 +123,6 @@ function showDeath(me: MeDead): void {
       ? 'Lava burns all but the fireproof: Salamanders, Dimetrodons and the fire-born.'
       : me.cause === 'away'
         ? `Too long away from ${mine ? BIOME_NAME[mine.home] : 'home'}. Every creature belongs in its home biome.`
-        : me.cause === 'rift'
-          ? 'While a fire-born apex reigns, the Titan\'s Rift burns all but the fireproof.'
         : me.by
           ? `by ${me.by}, a ${killer?.name ?? 'creature'}${me.cause === 'eaten' || !killer ? '' : `, and its ${killer.ability.name}`}`
           : 'Big creatures get hungry fast.';

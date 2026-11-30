@@ -45,7 +45,7 @@ func liveArena() *arena {
 // digests every creature, food, shot and both players' views each tick. A speedup leaves the digest as it is; a change to the rules changes it, and
 // then the new digest is written here with the change.
 func TestSeededArenaStepsAsItDid(t *testing.T) {
-	const want = uint64(0x23e3581fde56362f)
+	const want = uint64(0x2ddfbaa013224ece)
 	a := liveArena()
 	h := fnv.New64a()
 	h.Write(a.world)

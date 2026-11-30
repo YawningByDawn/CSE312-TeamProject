@@ -15,10 +15,11 @@ import (
 // is for a stat point that raises its bite, ability, health or speed. The top tier evolves no further and earns no
 // points.
 //
-// Fights are hp against bites. A creature bites any smaller creature it touches, every preyBiteCd, except at its own
-// tail: there, the smaller one bites its weak spot (tailBonus) and is out of reach of its teeth. One of its own tier
+// Fights are hp against bites. A creature bites any smaller creature it touches, every preyBiteCd, except behind it:
+// there its teeth cannot reach, and at its tail the smaller one bites its weak spot (tailBonus). One of its own tier
 // it bites only with a boost. No one hit takes more than maxHitShare of a creature's health, so nothing is eaten in one
-// bite: a bitten creature is thrown clear, gets a burst of speed to run with, and bites back as it goes, and a boost
+// bite: a bitten creature is thrown clear, gets a burst of speed to run with, and bites back as it goes (unless bitten
+// from behind), and a boost
 // into a bigger creature bites it too, the harder the closer in size they are. A hurt that empties a creature's hp
 // eats it, whichever of the two is bigger. Health grows back only once a creature has not been hurt for a while.
 // Small creatures hide in bushes and kelp, where nothing can bite them. Hunger falls all the time, faster the bigger
@@ -125,6 +126,7 @@ type creature struct {
 	flee                   float64         // seconds of speed left from being bitten
 	tailBit                float64         // seconds its tail shows as bitten
 	hurtAt                 float64         // arena clock when it was last hurt
+	healAt                 float64         // arena clock when its health may start growing back
 	charging               float64         // seconds left of an ability charge
 	fx                     float64         // seconds its ability shows
 	bit                    bool            // this boost already bit someone
@@ -289,8 +291,12 @@ func (a *arena) covered(x, y, r float64) bool {
 	return false
 }
 
-// fits says whether a species can get about at x, y: land creatures out of the sea, sea creatures in it.
+// fits says whether a species can get about at x, y: land creatures out of the sea, sea creatures in it, and anything
+// anywhere in the Titan's Rift.
 func (a *arena) fits(habitat string, x, y float64) bool {
+	if math.Hypot(x-a.rift.X, y-a.rift.Y) < a.rift.R {
+		return true
+	}
 	switch habitat {
 	case land:
 		return a.terrain(x, y) != ocean
@@ -510,7 +516,11 @@ func (a *arena) move(c *creature, dt float64) {
 	t := a.terrain(c.x, c.y)
 	c.wet = t != ground
 	c.breathe(dt)
-	speed := sp.Speed * pace(sp.Habitat, t) * a.tarPaceOf(c) * (1 + speedBonus*float64(c.speedLv))
+	p := pace(sp.Habitat, t)
+	if p < riftPace && a.inRift(c) { // the wrong ground in the Rift only slows a little
+		p = riftPace
+	}
+	speed := sp.Speed * p * a.tarPaceOf(c) * (1 + speedBonus*float64(c.speedLv))
 	if c.diving {
 		speed *= diveSpeed
 	}
@@ -616,14 +626,19 @@ func atTail(big, small *creature) bool {
 	return math.Hypot(small.x-x, small.y-y) < small.r()+r
 }
 
+// behind says whether p is in the half of o behind it, out of reach of o's teeth.
+func behind(p, o *creature) bool {
+	return (p.x-o.x)*math.Cos(o.angle)+(p.y-o.y)*math.Sin(o.angle) < 0
+}
+
 // preyBite is a bigger creature's bite on a smaller one it touches: harder the bigger the gap, and the smaller one
-// bites back and runs.
+// bites back, unless bitten from behind, and runs.
 func (a *arena) preyBite(big, small *creature) {
 	gap := big.tier() - small.tier()
 	big.biteCd = preyBiteCd
 	small.flee = adrenaline
 	a.hurt(big, small, biteDamage(big)*(1+0.3*float64(gap-1)), 380)
-	if small.dead == nil && !small.stopped() {
+	if small.dead == nil && !small.stopped() && !behind(big, small) {
 		a.hurt(small, big, biteDamage(small)*counterShare*fightBack(gap), 0)
 	}
 }
@@ -673,7 +688,7 @@ func (a *arena) contact() {
 					small.flee = adrenaline
 					a.hurt(small, big, biteDamage(small)*fightBack(big.tier()-small.tier()), 420)
 				}
-				if big.dead == nil && small.guard == 0 && big.biteCd == 0 && !big.stopped() {
+				if big.dead == nil && small.guard == 0 && big.biteCd == 0 && !big.stopped() && !behind(small, big) {
 					a.preyBite(big, small)
 				}
 				if big.dead == nil && small.dead == nil {
@@ -709,11 +724,17 @@ func push(p, q *creature, d, reach float64) {
 	q.x, q.y = q.x+nx*overlap*(1-wp), q.y+ny*overlap*(1-wp)
 }
 
-// hurt takes dmg from the victim, never more than maxHitShare of its health, and knocks it away from `by` (toward it,
-// for a negative knock); a hurt that empties its hp eats it.
+// wound marks c hurt now: its health grows back only healDelay later (sooner with regen levels).
+func (c *creature) wound(now float64) {
+	c.hurtAt = now
+	c.healAt = max(c.healAt, now+healDelay-regenSooner*float64(c.regenLv))
+}
+
+// hurt takes dmg, worth what `by`'s might makes it, from the victim, never more than maxHitShare of its health, and
+// knocks it away from `by` (toward it, for a negative knock); a hurt that empties its hp eats it.
 func (a *arena) hurt(by, victim *creature, dmg, knock float64) {
-	victim.hp -= min(dmg, maxHitShare*victim.maxHP())
-	victim.hurtAt = a.clock
+	victim.hp -= min(dmg*a.might(by), maxHitShare*victim.maxHP())
+	victim.wound(a.clock)
 	if d := math.Hypot(victim.x-by.x, victim.y-by.y); d > 0.001 {
 		victim.vx += (victim.x - by.x) / d * knock
 		victim.vy += (victim.y - by.y) / d * knock
@@ -754,11 +775,6 @@ func (a *arena) metabolise(dt float64) {
 		}
 		top := c.maxHP()
 		burned := a.lavaBurns(c, dt)
-		scorched := a.scorched(c)
-		if scorched {
-			c.hp -= riftScorch * top * dt
-			c.hurtAt = a.clock
-		}
 		if a.atHome(c) {
 			c.away, c.grace = 0, awayGrace
 		} else {
@@ -773,15 +789,13 @@ func (a *arena) metabolise(dt float64) {
 		case c.hunger <= 0:
 			c.hunger = 0
 			c.hp -= 0.06 * top * dt
-		case c.hunger > 30 && a.clock-c.hurtAt > healDelay-regenSooner*float64(c.regenLv) && !c.hurting() && c.away == 0:
+		case c.hunger > 30 && a.clock >= c.healAt && !c.hurting() && c.away == 0:
 			c.hp = min(top, c.hp+regenRate*(1+regenBonus*float64(c.regenLv))*top*dt)
 		}
 		if c.hp <= 0 || c.bot != nil && a.clock-c.born > c.bot.lifespan {
 			cause := "starved"
 			if burned {
 				cause = "lava"
-			} else if scorched {
-				cause = "rift"
 			} else if homesick && c.hunger > 0 {
 				cause = "away"
 			}
