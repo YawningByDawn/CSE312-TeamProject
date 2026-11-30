@@ -1,4 +1,5 @@
 import { across, bend, type Ctx, type Draw, ell, eyes, feet, flippers, frames, glowEyes, onBody, paint, poly, serpent, shag, spine, stride, swing, tail, tailFin, TAU, teeth, wings } from './shapes';
+import { curve, ink } from './sheet';
 
 // The creatures that came with the biomes and the top tiers: the air line from the Meganeura to Quetzalcoatl, the
 // fire-walkers of the Ashen Peaks, the beasts of Frostmarch and Mirewood, more of the sea, and the last myths. Each at
@@ -55,8 +56,7 @@ const meganeura: Draw = (c) => {
         c.beginPath();
         c.moveTo(x - 0.15, 0.1);
         c.lineTo(x - 0.15, len * 0.98);
-        c.strokeStyle = 'rgba(90,120,150,0.6)';
-        c.stroke();
+        ink(c, 'rgba(90,120,150,0.6)');
       }, fy);
     }
   }
@@ -129,9 +129,7 @@ const quetzalcoatlus: Draw = (c) => {
     c.moveTo(0.2, 0);
     c.lineTo(0.85, 0);
     c.stroke();
-    c.strokeStyle = '#f0ece4';
-    c.lineWidth = 0.12;
-    c.stroke();
+    ink(c, '#f0ece4', 0.12);
   });
   c.lineWidth = 0.05;
   ell(c, 0.9, 0, 0.18, 0.13, 0, '#c8402e', '#5a1a10');
@@ -151,10 +149,7 @@ const argentavis: Draw = (c) => {
   shag(c, 0.35, 0, 0.24, 0.3, 8, 0.25);
   paint(c, '#f4f0e8', '#a8a090');
   ell(c, 0.6, 0, 0.2, 0.17, 0, '#d89a90', '#8a5a50');
-  c.beginPath();
-  c.moveTo(0.72, -0.08);
-  c.quadraticCurveTo(1, -0.06, 1, 0.06);
-  c.quadraticCurveTo(0.9, 0.04, 0.72, 0.08);
+  curve(c, 0.72, -0.08, 1, -0.06, 1, 0.06, 0.9, 0.04, 0.72, 0.08);
   paint(c, '#e8d8a0', '#8a7a40');
   eyes(c, 0.66, 0.1, 0.04);
 };
@@ -168,10 +163,7 @@ const roc: Draw = (c) => {
   }
   ell(c, -0.1, 0, 0.58, 0.42, 0, '#a87420', '#6a4410');
   ell(c, 0.55, 0, 0.26, 0.23, 0, '#fbf6ea', '#a89f8a');
-  c.beginPath();
-  c.moveTo(0.72, -0.1);
-  c.quadraticCurveTo(1.08, -0.08, 1.1, 0.08);
-  c.quadraticCurveTo(0.98, 0.05, 0.72, 0.1);
+  curve(c, 0.72, -0.1, 1.08, -0.08, 1.1, 0.08, 0.98, 0.05, 0.72, 0.1);
   paint(c, '#f0b832', '#a87a18');
   glowEyes(c, 0.64, 0.11, 0.045, '#ffcf4a');
 };
@@ -184,9 +176,7 @@ const thunderbird: Draw = (c) => {
       c.beginPath();
       c.moveTo(0.1, s * 0.4);
       for (let k = 1; k <= 5; k++) c.lineTo(0.1 - k * 0.06 + (k % 2 ? 0.08 : -0.04), s * (0.4 + k * 0.3));
-      c.strokeStyle = Math.sin(t * 12) > 0.2 ? '#fff6a0' : '#ffd23a';
-      c.lineWidth = 0.06;
-      c.stroke();
+      ink(c, Math.sin(t * 12) > 0.2 ? '#fff6a0' : '#ffd23a', 0.06);
     }
   });
   c.lineWidth = 0.06;
@@ -211,12 +201,8 @@ const phoenix: Draw = (c) => {
       const len = 1.35 - Math.abs(k) * 0.12;
       const ex = -0.45 + Math.cos(ang) * len;
       const ey = Math.sin(ang) * len;
-      c.beginPath();
-      c.moveTo(-0.45, 0);
-      c.quadraticCurveTo(-0.45 + Math.cos(ang) * len * 0.5, Math.sin(ang) * len * 0.5 + sway * 0.3, ex, ey);
-      c.strokeStyle = k % 2 ? '#ff9a2a' : '#ff6a1a';
-      c.lineWidth = 0.09;
-      c.stroke();
+      curve(c, -0.45, 0, -0.45 + Math.cos(ang) * len * 0.5, Math.sin(ang) * len * 0.5 + sway * 0.3, ex, ey);
+      ink(c, k % 2 ? '#ff9a2a' : '#ff6a1a', 0.09);
       c.lineWidth = 0.04;
       ell(c, ex, ey, 0.13, 0.09, ang, '#ffd23a', '#c83a10');
       ell(c, ex, ey, 0.05, 0.05, 0, '#7a2a8a');
@@ -228,10 +214,7 @@ const phoenix: Draw = (c) => {
       const f = Math.sin(t * 9 + k * 1.7 + 1) * 0.06;
       const x = -0.05 - k * 0.14;
       const y = 1.6 - k * 0.22;
-      c.beginPath();
-      c.moveTo(x + 0.06, y - 0.02);
-      c.quadraticCurveTo(x - 0.05, y + 0.18 + f, x - 0.12, y + 0.26 + f);
-      c.quadraticCurveTo(x - 0.02, y + 0.08, x - 0.07, y - 0.02);
+      curve(c, x + 0.06, y - 0.02, x - 0.05, y + 0.18 + f, x - 0.12, y + 0.26 + f, x - 0.02, y + 0.08, x - 0.07, y - 0.02);
       c.closePath();
       c.fillStyle = k % 2 ? '#ffe27a' : '#ffb02a';
       c.fill();
@@ -325,9 +308,7 @@ const diplocaulus: Draw = (c) => {
   c.strokeStyle = 'rgba(74,84,40,0.5)';
   c.lineWidth = 0.035;
   for (const s of [-1, 1]) { // ridges along each horn
-    c.beginPath();
-    c.moveTo(0.7, s * 0.15);
-    c.quadraticCurveTo(0.45, s * 0.55, 0.05, s * 0.95);
+    curve(c, 0.7, s * 0.15, 0.45, s * 0.55, 0.05, s * 0.95);
     c.stroke();
   }
   c.lineWidth = 0.06;
@@ -366,9 +347,7 @@ const woollyRhino: Draw = (c) => {
   c.lineWidth = 0.05;
   for (let i = 0; i < 7; i++) {
     const y = -0.5 + i * 0.16;
-    c.beginPath();
-    c.moveTo(-0.7, y);
-    c.quadraticCurveTo(-0.2, y + 0.05, 0.25, y);
+    curve(c, -0.7, y, -0.2, y + 0.05, 0.25, y);
     c.stroke();
   }
   c.lineWidth = 0.06;
@@ -376,10 +355,7 @@ const woollyRhino: Draw = (c) => {
   for (const s of [-1, 1]) {
     ell(c, 0.55, s * 0.3, 0.08, 0.06, 0, '#5a3e2a');
   }
-  c.beginPath();
-  c.moveTo(0.95, -0.12);
-  c.quadraticCurveTo(1.55, -0.05, 1.5, 0);
-  c.quadraticCurveTo(1.55, 0.05, 0.95, 0.12);
+  curve(c, 0.95, -0.12, 1.55, -0.05, 1.5, 0, 1.55, 0.05, 0.95, 0.12);
   paint(c, '#e8dcc0', '#a89a78');
   poly(c, [[0.88, -0.07], [1.08, 0], [0.88, 0.07]], '#d8ccb0', '#a89a78');
   eyes(c, 0.78, 0.2, 0.045);
@@ -442,10 +418,7 @@ const fenrir: Draw = (c) => {
   c.restore();
   c.lineWidth = 0.06;
   ell(c, 0.75, 0, 0.45, 0.42, 0, '#3a3e48', '#14161a');
-  c.beginPath();
-  c.moveTo(0.95, -0.24);
-  c.quadraticCurveTo(1.4, -0.14, 1.5, 0);
-  c.quadraticCurveTo(1.4, 0.14, 0.95, 0.24);
+  curve(c, 0.95, -0.24, 1.4, -0.14, 1.5, 0, 1.4, 0.14, 0.95, 0.24);
   paint(c, '#4a4e58', '#14161a');
   for (const s of [-1, 1]) {
     poly(c, [[0.65, s * 0.14], [0.32, s * 0.46], [0.65, s * 0.42]], '#2a2e36', '#14161a');
@@ -464,12 +437,8 @@ const jotunn: Draw = (c) => {
   }
   ell(c, 0.25, 0, 0.36, 0.34, 0, '#8ab4d8', '#2e4a64');
   for (const s of [-1, 1]) {
-    c.beginPath();
-    c.moveTo(0.2, s * 0.28);
-    c.quadraticCurveTo(0.1, s * 0.6, -0.2, s * 0.58);
-    c.lineWidth = 0.09;
-    c.strokeStyle = '#e8dcc0';
-    c.stroke();
+    curve(c, 0.2, s * 0.28, 0.1, s * 0.6, -0.2, s * 0.58);
+    ink(c, '#e8dcc0', 0.09);
   }
   c.lineWidth = 0.06;
   glowEyes(c, 0.42, 0.13, 0.05, '#bff8ff');
@@ -484,12 +453,8 @@ const frostWyrm: Draw = (c) => {
       poly(c, [[0.05, s * 0.18], [-0.35, s * 0.4], [0, s * 0.25]], '#e8f8ff', '#7ab4d8');
     }
     for (const s of [-1, 1]) {
-      c.beginPath();
-      c.moveTo(0.05, s * 0.15);
-      c.quadraticCurveTo(-0.2, s * 0.35, -0.45, s * 0.3);
-      c.lineWidth = 0.08;
-      c.strokeStyle = '#e8f8ff';
-      c.stroke();
+      curve(c, 0.05, s * 0.15, -0.2, s * 0.35, -0.45, s * 0.3);
+      ink(c, '#e8f8ff', 0.08);
     }
     c.lineWidth = 0.05;
     ell(c, 0.18, 0, 0.4, 0.28, 0, '#9ac8e4', '#1e4460');
@@ -517,12 +482,7 @@ const ichthyosaur: Draw = (c) => {
   });
   flippers(c, 0.3, 0.32, 0.45, '#4a6a8a', '#24384c');
   flippers(c, -0.35, 0.28, 0.32, '#4a6a8a', '#24384c', 1);
-  c.beginPath();
-  c.moveTo(0.85, 0);
-  c.quadraticCurveTo(0.6, -0.42, -0.1, -0.38);
-  c.quadraticCurveTo(-0.75, -0.3, -0.95, 0);
-  c.quadraticCurveTo(-0.75, 0.3, -0.1, 0.38);
-  c.quadraticCurveTo(0.6, 0.42, 0.85, 0);
+  curve(c, 0.85, 0, 0.6, -0.42, -0.1, -0.38, -0.75, -0.3, -0.95, 0, -0.75, 0.3, -0.1, 0.38, 0.6, 0.42, 0.85, 0);
   paint(c, '#5a7a9a', '#24384c');
   poly(c, [[0.1, 0], [-0.4, -0.06], [-0.4, 0.06]], '#3e5a76');
   poly(c, [[0.8, -0.07], [1.5, -0.02], [1.5, 0.02], [0.8, 0.07]], '#6a8aaa', '#24384c');
@@ -566,12 +526,8 @@ const jormungandr: Draw = (c) => {
   serpent(c, -2.2, 0.9, 0.85, '#2a5a3a', '#0f2a18', 0.36, () => {
     c.lineWidth = 0.05;
     for (const s of [-1, 1]) {
-      c.beginPath();
-      c.moveTo(0.05, s * 0.22);
-      c.quadraticCurveTo(-0.2, s * 0.5, -0.5, s * 0.45);
-      c.lineWidth = 0.1;
-      c.strokeStyle = '#d8c898';
-      c.stroke();
+      curve(c, 0.05, s * 0.22, -0.2, s * 0.5, -0.5, s * 0.45);
+      ink(c, '#d8c898', 0.1);
     }
     c.lineWidth = 0.05;
     ell(c, 0.2, 0, 0.48, 0.36, 0, '#34704a', '#0f2a18');

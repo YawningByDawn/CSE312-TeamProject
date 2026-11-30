@@ -100,3 +100,17 @@ export function pack(pics: Map<string, Pic>, width: number): { cv: HTMLCanvasEle
   }
   return { cv, cells };
 }
+
+/** Strokes the current path in `style`, `width` wide when given. */
+export function ink(c: Ctx, style: string | CanvasGradient, width?: number): void {
+  c.strokeStyle = style;
+  if (width !== undefined) c.lineWidth = width;
+  c.stroke();
+}
+
+/** A new path from x, y through quadratic curves, four numbers each (control x, y, end x, y). */
+export function curve(c: Ctx, x: number, y: number, ...quads: number[]): void {
+  c.beginPath();
+  c.moveTo(x, y);
+  for (let i = 0; i < quads.length; i += 4) c.quadraticCurveTo(quads[i]!, quads[i + 1]!, quads[i + 2]!, quads[i + 3]!);
+}

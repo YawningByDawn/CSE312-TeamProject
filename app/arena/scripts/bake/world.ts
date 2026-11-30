@@ -5,7 +5,7 @@
 // and lake, ponds, tar, lava, ice and crags) is these tiles and cells placed where the map has them (src/ground.ts).
 import creatures from '../../src/creatures/creatures.json';
 import { STYLE_COLOR } from '../../src/palette';
-import { bounds, canvas, ctx, type Ctx, pack, type Pic } from './sheet';
+import { bounds, canvas, ctx, type Ctx, curve, ink, pack, type Pic } from './sheet';
 
 /** Each species' main colour, from the creature bake: the sparks when it is eaten. */
 const BODY_COLOR = Object.fromEntries(Object.entries(creatures.species as Record<string, { color: string }>).map(([k, v]) => [k, v.color]));
@@ -323,12 +323,8 @@ function ashShrub(c: Ctx, r: number, rnd: () => number, embers: number[]): void 
   for (let n = 0; n < 14; n++) {
     const a = rnd() * TAU;
     const L = r * (0.6 + rnd() * 0.45);
-    c.beginPath();
-    c.moveTo(0, 0);
-    c.quadraticCurveTo(Math.cos(a + 0.3) * L * 0.5, Math.sin(a + 0.3) * L * 0.5, Math.cos(a) * L, Math.sin(a) * L);
-    c.strokeStyle = n % 2 ? '#4a3e36' : '#3a302a';
-    c.lineWidth = 5;
-    c.stroke();
+    curve(c, 0, 0, Math.cos(a + 0.3) * L * 0.5, Math.sin(a + 0.3) * L * 0.5, Math.cos(a) * L, Math.sin(a) * L);
+    ink(c, n % 2 ? '#4a3e36' : '#3a302a', 5);
   }
   for (let n = 0; n < 6; n++) {
     const a = rnd() * TAU;
@@ -378,9 +374,7 @@ function kelp(data: Record<string, unknown>): void {
         g.lineCap = 'round';
         g.lineWidth = FROND_W;
         g.strokeStyle = color;
-        g.beginPath();
-        g.moveTo(0, 0);
-        g.quadraticCurveTo(0.6 * Math.cos(bend), 0.6 * Math.sin(bend), 1, 0);
+        curve(g, 0, 0, 0.6 * Math.cos(bend), 0.6 * Math.sin(bend), 1, 0);
         g.stroke();
       });
     }
@@ -420,8 +414,7 @@ function paintFood(c: Ctx, name: string): void {
   c.lineWidth = 0.12;
   const blob = (bx: number, by: number, br: number, fill: string, stroke: string): void => {
     disc(c, bx, by, br, fill);
-    c.strokeStyle = stroke;
-    c.stroke();
+    ink(c, stroke);
   };
   switch (name) {
     case 'berry':
@@ -438,8 +431,7 @@ function paintFood(c: Ctx, name: string): void {
       break;
     case 'egg':
       oval(c, 0, 0, 0.8, 1, 0, '#f4ead2');
-      c.strokeStyle = '#b8a67a';
-      c.stroke();
+      ink(c, '#b8a67a');
       for (const [ex, ey, er] of [[-0.3, -0.3, 0.12], [0.25, 0.1, 0.1], [-0.1, 0.45, 0.13], [0.35, -0.5, 0.08]] as const) {
         disc(c, ex, ey, er, '#8fae6a');
       }
@@ -449,8 +441,7 @@ function paintFood(c: Ctx, name: string): void {
       c.arc(0, 0, 0.8, -2.4, 1.2);
       c.lineWidth = 0.55;
       c.lineCap = 'round';
-      c.strokeStyle = '#f08f7a';
-      c.stroke();
+      ink(c, '#f08f7a');
       c.lineWidth = 0.12;
       c.strokeStyle = '#ffd0c0';
       c.beginPath();
@@ -467,8 +458,7 @@ function paintFood(c: Ctx, name: string): void {
       c.closePath();
       c.fillStyle = '#e8dccb';
       c.fill();
-      c.strokeStyle = '#9a8a72';
-      c.stroke();
+      ink(c, '#9a8a72');
       c.beginPath();
       for (let k = -2; k <= 2; k++) {
         c.moveTo(0, 0.7);
@@ -477,14 +467,10 @@ function paintFood(c: Ctx, name: string): void {
       c.stroke();
       break;
     case 'fish':
-      c.beginPath();
-      c.moveTo(1, 0);
-      c.quadraticCurveTo(0.2, -0.65, -0.55, 0);
-      c.quadraticCurveTo(0.2, 0.65, 1, 0);
+      curve(c, 1, 0, 0.2, -0.65, -0.55, 0, 0.2, 0.65, 1, 0);
       c.fillStyle = '#f0a83a';
       c.fill();
-      c.strokeStyle = '#a8681a';
-      c.stroke();
+      ink(c, '#a8681a');
       c.beginPath();
       c.moveTo(-0.45, 0);
       c.lineTo(-1, -0.45);
@@ -500,9 +486,7 @@ function paintFood(c: Ctx, name: string): void {
       c.beginPath();
       c.moveTo(0, -0.8);
       c.lineTo(0.25, -1.25);
-      c.strokeStyle = '#7a5a1a';
-      c.lineWidth = 0.15;
-      c.stroke();
+      ink(c, '#7a5a1a', 0.15);
       break;
     case 'lily': // a lily pad with its flower
       c.beginPath();
@@ -522,8 +506,7 @@ function paintFood(c: Ctx, name: string): void {
       c.arc(0, 0, 0.75, -2.6, 1.3);
       c.lineWidth = 0.5;
       c.lineCap = 'round';
-      c.strokeStyle = '#ff6a5a';
-      c.stroke();
+      ink(c, '#ff6a5a');
       c.lineWidth = 0.1;
       c.strokeStyle = '#ffc0a8';
       c.beginPath();
@@ -541,11 +524,8 @@ function paintFood(c: Ctx, name: string): void {
       }
       c.lineWidth = 0.32;
       c.lineCap = 'round';
-      c.strokeStyle = '#6aa83a';
-      c.stroke();
-      c.lineWidth = 0.12;
-      c.strokeStyle = '#a8d870';
-      c.stroke();
+      ink(c, '#6aa83a');
+      ink(c, '#a8d870', 0.12);
       break;
     case 'emberberry': // warm, and faintly glowing
       c.save();
@@ -565,8 +545,7 @@ function paintFood(c: Ctx, name: string): void {
       break;
     case 'pinecone':
       oval(c, 0, 0, 0.7, 1, 0, '#8a5a30');
-      c.strokeStyle = '#4a2e14';
-      c.stroke();
+      ink(c, '#4a2e14');
       c.strokeStyle = '#b8844a';
       c.lineWidth = 0.1;
       for (let k = -2; k <= 2; k++) {
@@ -605,15 +584,12 @@ function paintFood(c: Ctx, name: string): void {
       c.closePath();
       c.fillStyle = '#ffd23a';
       c.fill();
-      c.strokeStyle = '#c8901a';
-      c.lineWidth = 0.1;
-      c.stroke();
+      ink(c, '#c8901a', 0.1);
       c.restore();
       break;
     case 'meat':
       oval(c, 0, 0, 1, 0.72, 0, '#c4544a');
-      c.strokeStyle = '#86302a';
-      c.stroke();
+      ink(c, '#86302a');
       oval(c, -0.1, -0.1, 0.5, 0.3, 0, '#e07a6c');
       for (const s of [-1, 1]) {
         disc(c, s * 1.05, 0, 0.26, '#f4ecdc');
@@ -675,15 +651,11 @@ function paintSource(c: Ctx, kind: string, r: number): void {
         c.closePath();
         c.fillStyle = k % 2 ? '#b48ae8' : '#d8b4ff';
         c.fill();
-        c.strokeStyle = '#5a3a8a';
-        c.lineWidth = 2;
-        c.stroke();
+        ink(c, '#5a3a8a', 2);
         c.beginPath(); // a glint down its middle
         c.moveTo(bx, by);
         c.lineTo(tx, ty);
-        c.strokeStyle = 'rgba(255,240,200,0.7)';
-        c.lineWidth = 1.5;
-        c.stroke();
+        ink(c, 'rgba(255,240,200,0.7)', 1.5);
       }
       disc(c, 0, 0, r * 0.3, '#ffd86a');
       break;
@@ -712,17 +684,14 @@ function paintSource(c: Ctx, kind: string, r: number): void {
         c.beginPath();
         c.moveTo(Math.cos(a) * r * 0.65, Math.sin(a) * r * 0.65);
         c.lineTo(Math.cos(a + 0.6) * r * 1.05, Math.sin(a + 0.6) * r * 1.05);
-        c.strokeStyle = n % 2 ? '#8a6438' : '#a87c48';
-        c.stroke();
+        ink(c, n % 2 ? '#8a6438' : '#a87c48');
       }
       disc(c, 0, 0, r * 0.6, '#6b4a28');
       break;
     case 'bones': { // a fallen giant, still meaty: red flesh on the spine and between the ribs, bones over it
       const meat = (x: number, y: number, rx: number, ry: number, rot: number): void => {
         oval(c, x, y, rx, ry, rot, '#b5413a');
-        c.strokeStyle = '#7e2a24';
-        c.lineWidth = r * 0.03;
-        c.stroke();
+        ink(c, '#7e2a24', r * 0.03);
         oval(c, x - rx * 0.2, y - ry * 0.25, rx * 0.55, ry * 0.45, rot, '#d9685c');
         c.beginPath(); // a streak of fat
         c.ellipse(x + rx * 0.15, y + ry * 0.1, rx * 0.35, ry * 0.12, rot + 0.4, 0, TAU);
@@ -746,9 +715,7 @@ function paintSource(c: Ctx, kind: string, r: number): void {
       for (let n = 0; n < 6; n++) {
         const x = -r * 0.75 + n * r * 0.26;
         for (const side of [-1, 1]) {
-          c.beginPath();
-          c.moveTo(x, 0);
-          c.quadraticCurveTo(x + r * 0.15, side * r * 0.55, x - r * 0.05, side * r * 0.8);
+          curve(c, x, 0, x + r * 0.15, side * r * 0.55, x - r * 0.05, side * r * 0.8);
           c.stroke();
         }
       }
@@ -792,9 +759,7 @@ function ring(name: string, k: number, r: number, width: number, color: string):
   cell(name, k, -e - 1, -e - 1, e + 1, e + 1, (g) => {
     g.beginPath();
     g.arc(0, 0, r, 0, TAU);
-    g.lineWidth = width;
-    g.strokeStyle = color;
-    g.stroke();
+    ink(g, color, width);
   });
 }
 
@@ -845,9 +810,7 @@ function statusCells(styled: Set<string>): void {
       for (let s = 0; s <= 24; s++) g.lineTo(Math.cos((s / 24) * 4.2) * (1 - (s / 24) * 0.85), Math.sin((s / 24) * 4.2) * (1 - (s / 24) * 0.85));
       g.lineCap = 'round';
       g.lineJoin = 'round';
-      g.lineWidth = 0.06;
-      g.strokeStyle = color;
-      g.stroke();
+      ink(g, color, 0.06);
     });
   }
   for (const rgb of TINTS) cell(`tint:${rgb}`, 32, -1.05, -1.05, 1.05, 1.05, (g) => disc(g, 0, 0, 1, `rgb(${rgb})`));
@@ -855,9 +818,7 @@ function statusCells(styled: Set<string>): void {
     g.setLineDash([TAU / 48, TAU / 48]);
     g.beginPath();
     g.arc(0, 0, 1, 0, TAU);
-    g.lineWidth = 0.05;
-    g.strokeStyle = '#ffffff';
-    g.stroke();
+    ink(g, '#ffffff', 0.05);
   });
   cell('frozen', RING_K, -1.4, -1.3, 1.4, 1.3, (g) => { // a block of ice, facing along x
     g.beginPath();
@@ -865,9 +826,7 @@ function statusCells(styled: Set<string>): void {
     g.closePath();
     g.fillStyle = 'rgba(200,240,255,0.5)';
     g.fill();
-    g.lineWidth = 0.06;
-    g.strokeStyle = 'rgba(255,255,255,0.9)';
-    g.stroke();
+    ink(g, 'rgba(255,255,255,0.9)', 0.06);
     g.beginPath(); // glints
     g.moveTo(-0.7, -0.55);
     g.lineTo(-0.3, -0.8);
@@ -894,12 +853,8 @@ function statusCells(styled: Set<string>): void {
       for (let s = 0; s <= 4; s++) g.lineTo(Math.cos(s * 0.45) * (0.9 + (rnd() - 0.5) * 0.4), Math.sin(s * 0.45) * (0.9 + (rnd() - 0.5) * 0.4));
       g.lineCap = 'round';
       g.lineJoin = 'round';
-      g.strokeStyle = '#ffe84a';
-      g.lineWidth = 0.08;
-      g.stroke();
-      g.strokeStyle = '#ffffff';
-      g.lineWidth = 0.03;
-      g.stroke();
+      ink(g, '#ffe84a', 0.08);
+      ink(g, '#ffffff', 0.03);
     });
   }
   for (const color of ['#ffffff', '#ffe45a']) { // a star of radius 6 px, its rim 1 px
@@ -909,16 +864,12 @@ function statusCells(styled: Set<string>): void {
       g.closePath();
       g.fillStyle = color;
       g.fill();
-      g.lineWidth = 1;
-      g.strokeStyle = 'rgba(60,40,10,0.5)';
-      g.stroke();
+      ink(g, 'rgba(60,40,10,0.5)', 1);
     });
   }
   cell('fear', 4, -12, -12, 12, 12, (g) => { // a "!" in a purple disc 9 px round
     disc(g, 0, 0, 9, '#8a5ad8');
-    g.lineWidth = 2;
-    g.strokeStyle = '#ffffff';
-    g.stroke();
+    ink(g, '#ffffff', 2);
     g.fillStyle = '#ffffff';
     g.font = '900 13px ui-rounded, "Nunito", system-ui, sans-serif';
     g.textAlign = 'center';
@@ -998,9 +949,7 @@ function paintCrag(g: Ctx, look: string | null, v: number): void {
   const l = look ? ROCK_LOOK[look]! : ['#e07a6a', '#9a4038', '#f0a08a', ''];
   g.fillStyle = l[0]!;
   g.fill();
-  g.strokeStyle = l[1]!;
-  g.lineWidth = 4 / R;
-  g.stroke();
+  ink(g, l[1]!, 4 / R);
   disc(g, -0.12, -0.12, 0.68, l[2]!);
   if (look === 'tundra') oval(g, -0.2, -0.25, 0.5, 0.32, -0.3, '#f6fafc'); // a cap of snow
   if (look === 'volcano') oval(g, -0.25, -0.3, 0.28, 0.08, -0.5, 'rgba(200,180,255,0.45)'); // a glassy gleam
@@ -1037,9 +986,7 @@ function paintIce(g: Ctx, v: number): void {
   g.closePath();
   g.fillStyle = 'rgba(196,232,250,0.9)';
   g.fill();
-  g.strokeStyle = '#9ccae4';
-  g.lineWidth = 5 / R;
-  g.stroke();
+  ink(g, '#9ccae4', 5 / R);
   g.strokeStyle = 'rgba(255,255,255,0.8)';
   g.lineWidth = 6 / R;
   g.lineCap = 'round';
@@ -1096,9 +1043,7 @@ function mapPieces(data: Record<string, unknown>): void {
       lumpy(g, 24, 0.92, 0.05, 0.04, v, seeded(300 + v));
       g.fillStyle = '#2a2018';
       g.fill();
-      g.strokeStyle = '#6b5a3a';
-      g.lineWidth = 8 / 150;
-      g.stroke();
+      ink(g, '#6b5a3a', 8 / 150);
       oval(g, -0.25, -0.3, 0.35, 0.12, -0.4, 'rgba(255,255,255,0.08)');
     });
   }
@@ -1143,9 +1088,7 @@ function mapPieces(data: Record<string, unknown>): void {
     cell(name, 2, -rx - 3, -ry - 3, rx + 3, ry + 3, (g) => {
       oval(g, 0, 0, rx, ry, 0, fill);
       if (!stroke) return;
-      g.strokeStyle = stroke;
-      g.lineWidth = 3;
-      g.stroke();
+      ink(g, stroke, 3);
     });
   stone('stone:shadow', 'rgba(20,14,28,0.3)', null, 16, 11);
   ['#5a4e6e', '#6a5c80', '#c8dce8', '#e4f0f6'].forEach((fill, i) => stone(`stone:${i}`, fill, '#2a2236', 15, 10));
@@ -1257,8 +1200,7 @@ function particles(data: Record<string, unknown>): void {
       g.fill();
       g.lineWidth = 2.5;
       g.lineJoin = 'round'; // its tips' mitres stay in its box
-      g.strokeStyle = 'rgba(28,44,26,0.85)';
-      g.stroke();
+      ink(g, 'rgba(28,44,26,0.85)');
     });
   }
   cell('crown', 4, -18, -24, 18, 4, (g) => { // a gold crown 22 px wide, its foot's middle at 0, 0
@@ -1274,9 +1216,7 @@ function particles(data: Record<string, unknown>): void {
     g.closePath();
     g.fillStyle = '#ffd23a';
     g.fill();
-    g.lineWidth = 2;
-    g.strokeStyle = '#8a5a10';
-    g.stroke();
+    ink(g, '#8a5a10', 2);
     g.fillStyle = '#e0303a';
     g.beginPath();
     g.arc(0, -s * 0.35, s * 0.18, 0, TAU);

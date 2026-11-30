@@ -13,7 +13,7 @@
 import { BODY_COLOR, DRAWS } from './animals';
 import type { Manifest, Node } from '../../src/animals';
 import { bake, type Ctx, type Recorder } from './shapes';
-import { bounds, canvas, ctx, pack, type Pic } from './sheet';
+import { bounds, canvas, ctx, ink, pack, type Pic } from './sheet';
 import { LIGHTS, TAU } from '../../src/rig';
 
 const PX = 1.35;
@@ -273,8 +273,7 @@ class Species implements Recorder {
       }
       g.globalAlpha = this.st.globalAlpha;
       g.globalCompositeOperation = 'destination-out';
-      g.strokeStyle = '#fff';
-      g.stroke();
+      ink(g, '#fff');
       g.globalCompositeOperation = 'source-over';
     }
   }
