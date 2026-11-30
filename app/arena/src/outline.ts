@@ -21,8 +21,12 @@ const make = (): { cv: HTMLCanvasElement; g: Ctx } => {
   cv.height = STEP;
   return { cv, g: cv.getContext('2d')! };
 };
-const body = make();
-const halo = make();
+// two sets of sheets, a frame each in turn: a frame never writes the sheets the last frame's screen still reads, which
+// would copy them whole
+let body = make();
+let halo = make();
+let bodyLast = make();
+let haloLast = make();
 
 interface Cell {
   x: number; // in the sheets
@@ -33,9 +37,11 @@ interface Cell {
   ring: string | null; // its outline's colour, or none
   stone: boolean;
 }
-const cells: Cell[] = [];
+let cells: Cell[] = [];
+let cellsLast: Cell[] = [];
 const order: number[] = []; // this frame's cells, biggest first, as the sheets pack them
 let n = 0; // cells this frame
+let nLast = 0;
 let stones = 0; // of them stone
 let rings = 0; // of them outlined
 let packed = false; // this frame's cells placed on the sheets
@@ -45,8 +51,21 @@ let world: DOMMatrix | null = null; // the world's transform this frame
 
 const bigger = (p: number, q: number): number => cells[q]!.side - cells[p]!.side;
 
-/** Starts a frame's cells: none, the last frame's cleared from both sheets cell by cell (all either drew stays in its cells). */
+/** Starts a frame's cells on the other set of sheets: none, the cells the frame before last drew there cleared cell by
+ * cell (all either sheet drew stays in its cells). */
 export function startCells(): void {
+  const sb = body;
+  const sh = halo;
+  const sc = cells;
+  const sn = n;
+  body = bodyLast;
+  halo = haloLast;
+  cells = cellsLast;
+  n = nLast;
+  bodyLast = sb;
+  haloLast = sh;
+  cellsLast = sc;
+  nLast = sn;
   const b = body.g;
   const h = halo.g;
   b.setTransform(1, 0, 0, 1, 0, 0);
