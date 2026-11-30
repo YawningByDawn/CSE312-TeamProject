@@ -37,8 +37,12 @@ def metrics(rep: dict) -> dict[str, float]:
     """The numbers of one perf.json: the game's own frame, the server's tick, the trace's long frames (their ms by
     cause, the share attributed, each traced thread's busy ms a frame: `gpu` is the GPU process's main thread, the GPU
     proxy), the profiled page's long frames, and its counts: its canvas calls a frame in all, by kind and by source,
-    and the canvases and bitmaps alive and their memory."""
+    and the canvases and bitmaps alive and their memory; the socket's bytes, the tick's views phase and the profiled
+    socket handlers (`Net.`) between frames, ms and KB a frame."""
     g, t, f, m, c = rep["game"], rep["server"]["tick"], rep["frame"], rep["memory"], rep["census"]
+    views = rep["server"]["phases"]["views"]
+    net = {k: v for b in rep["between"] if b["name"].startswith("Net.") for k, v in
+           ((f"{b['name'].split(' (')[0]} ms/f", b["ms"]), (f"{b['name'].split(' (')[0]} KB/f", b["kb"]))}
     tr, sp = rep["traced"], rep["spikes"]
     spikes = {"traced long windows": len(tr["spikes"]), "traced long ms": tr["ms"], "traced attributed %": tr["attributed"],
               **{f"traced ms {k}": v for k, v in tr["classes"].items()},
@@ -48,7 +52,9 @@ def metrics(rep: dict) -> dict[str, float]:
     return {"cb ms": g["cb"], "cb p95 ms": g["cbP95"], "cb p99 ms": g["cbP99"], "cb worst ms": g["cbWorst"], "cb over 16.7 ms": g["cbLong"],
             "interval ms": g["interval"], "interval p95 ms": g["intervalP95"], "interval p99 ms": g["intervalP99"],
             "intervals over 20 ms": g["long"], "message gap p95 ms": g["gapP95"], "gaps outrunning the buffer": g["starved"],
+            "bytes/message": g["msgBytes"], "KB/s": g["msgBytesPerSec"] / 1024,
             "alloc KB/f": g["allocKB"], "GCs": g["gcs"], "tick p50 ms": t["p50"], "tick p95 ms": t["p95"],
+            "views p50 ms": views["p50"], "views p95 ms": views["p95"], "profiled GCs": f["gcs"], **net,
             "profiled cb ms": f["cb"], "draws/f": f["draws"], "heap MB": m["heapMB"], "profiled alloc KB/f": f["allocKB"],
             "canvases": m["canvases"], "canvas MB": m["canvasMB"], "canvas calls/f": c["calls"], **spikes,
             **{f"calls/f {k}": v for k, v in c["kinds"].items()}, **{f"calls/f from {s['src']}": s["calls"] for s in c["sources"]}}
