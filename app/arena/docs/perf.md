@@ -56,6 +56,18 @@ A long window is a callback over 4 ms or a frame over 20 ms late (`e2e/lib/trace
 - **The page's own long callbacks** in a crowd are its heavy frames (5 to 15 ms profiled, 5,000 to 11,000 canvas calls and 1,100 to 1,800 draw calls): by function over the profiled page's long frames a run, `draw` (a creature part's `setTransform` and `drawImage`, `animals.ts`) 21.7 ms, `Fx.draw` 18.3, `View.frame` 17.8, scene `place` 9.0, `drawFood` 8.5, `walk` 7.0, `paintBush` 5.3 with `bake` 4.2 (bushes baked in one frame when many enter or the zoom crosses a bucket: frames to 26 ms profiled), `Hud.paintBoard` 4.9. A major GC's incremental marking with embedder tracing landed in one callback (9.2 ms of a 23.9 ms frame); the major GCs (12 to 13.5 ms) otherwise run between frames.
 - **The GPU process** alone: Vulkan pipeline compiles (`VulkanCreateGraphicsPipelines`, 24 to 34 ms, a fresh browser profile each run) and display frames of 15 to 30 ms, which come in the stalls.
 
+## The state message (`CROWD=40`, game VM, `tools/perf_pairs.py` N=5 a arm, VM 1-minute load 0.4-1.3 before each)
+
+A state sends a food once, as it comes into the player's view, and the ids of those that leave it; a creature's species and name only as it comes into view or changes species (`app/websocket/view.go`, `seen`). Its JSON is parsed whole in `Net.connect.onmessage`; `Net.receive` builds the snapshot.
+
+| measure | every food and name each state | sent as they change |
+|---|---|---|
+| bytes a message (a second) | 3,221 (63.1 KB) | 1,667 (32.6 KB) |
+| `Net.connect.onmessage` ms (KB) a frame, profiled | 0.011 (6.0) | 0.008 (1.7) |
+| `Net.receive` ms (KB) a frame, profiled | 0.009 (13.8) | 0.007 (2.6) |
+| GCs in the profiled page's 240 frames | 17.4 (5-33) | 9.8 (6-14) |
+| tick views phase p50 ms (p95) | 0.069 (0.111) | 0.064 (0.109) |
+
 ## The tick while playing (game VM, N=2 runs of `e2e/perf.cjs`, VM 1-minute load 0.33 before the second)
 
 | measure | run 1 | run 2 |
@@ -74,11 +86,11 @@ The arena as the hub starts it, seeded: 240 bots, `learnedShare` (30%) of them o
 | tick p50 ms (p95) | 0.76 (1.05) |
 | think p50 ms | 0.44 |
 | allocs/op (B/op) | 175 (33,900) |
-| one player's view, `BenchmarkView` | 22 µs, 12 allocs, 9.9 KB |
+| one player's view, `BenchmarkView` | 17 µs, 9 allocs, 3.4 KB; 1,138 B to a client that holds the view before, 2,595 B for a first view |
 
 By phase, p50 ms over the last 256 of 2,000 ticks: think 0.41, upkeep 0.14, rules 0.14, move 0.04, input and views 0.00 (no players).
 
-Where it goes (pprof, share of the tick, inclusive): the policy's forward pass (`logits`) 15%; `restockFood` counting all 8,300 food by biome 14%; `foodGrid.build` 12%; `observe` 11%; `riverDist` (every terrain and biome lookup) 10%; `decide` 9%; `contact`, the pass over every pair of creatures, 7%. A view walks every creature and food for what is near its player: 22 µs a connected player a tick.
+Where it goes (pprof, share of the tick, inclusive): the policy's forward pass (`logits`) 15%; `restockFood` counting all 8,300 food by biome 14%; `foodGrid.build` 12%; `observe` 11%; `riverDist` (every terrain and biome lookup) 10%; `decide` 9%; `contact`, the pass over every pair of creatures, 7%. A view walks every creature and food for what is near its player: 17 µs a connected player a tick.
 
 `TestSeededArenaStepsAsItDid` digests a seeded arena's world message and 60 s of its steps with two players (every creature, food, shot and both views each tick); a server speedup leaves it as it is.
 
