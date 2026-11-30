@@ -16,7 +16,7 @@ export interface ProfReport {
     cb: number; cbP95: number; cbWorst: number; interval: number; dropped: number; probes: number;
     unattributed: number; attributed: number; calls: number; draws: number; allocKB: number | null; gcs: number;
   };
-  memory: { heapMB: number; domNodes: number; canvases: number; canvasMB: number };
+  memory: { heapMB: number; domNodes: number; canvases: number; canvasMB: number; canvasSizes: string[] };
   /** Canvas calls a frame: all, the most in one frame, by kind, and by source (each by kind). */
   census: { calls: number; worst: number; kinds: Record<string, number>; sources: { src: string; calls: number; kinds: Record<string, number> }[] };
   tick: { perFrame: number; ms: number; rows: ProfRow[] };
@@ -239,7 +239,7 @@ export function report(since = 0): ProfReport {
       calls: tot.calls / per.all, draws: tot.draws / per.all,
       allocKB: heapExact && per.a ? tot.alloc / per.a / 1024 : null, gcs: heaped.reduce((t, s) => t + frames.gcs[s]!, 0),
     },
-    memory: { heapMB: frames.heapMB[last]!, domNodes: document.getElementsByTagName('*').length, canvases: cvs.n, canvasMB: cvs.mb },
+    memory: { heapMB: frames.heapMB[last]!, domNodes: document.getElementsByTagName('*').length, canvases: cvs.n, canvasMB: cvs.mb, canvasSizes: cvs.sizes },
     census: censusOf(slots),
     tick: {
       perFrame: steps.calls / per.all, ms: steps.callsT ? tickMs / steps.callsT : 0,
@@ -268,7 +268,7 @@ export function text(r: ProfReport = report()): string {
     `  named functions ${f(x.attributed, 1)}% of the callback without probes; unattributed ${f(x.unattributed, 3)} ms; probes ${f(x.probes)} ms (the profiler's own cost)`,
     `  ${f(x.calls, 0)} calls/f, ${x.allocKB === null ? '-' : f(x.allocKB, 1)} KB/f allocated, ${x.gcs} GCs in the heap frames`,
     `canvas: ${f(x.draws, 1)} draw calls/f`,
-    `memory: heap ${f(r.memory.heapMB, 1)} MB, ${r.memory.domNodes} DOM nodes, ${r.memory.canvases} canvases and bitmaps alive, ${f(r.memory.canvasMB, 1)} MB backing`,
+    `memory: heap ${f(r.memory.heapMB, 1)} MB, ${r.memory.domNodes} DOM nodes, ${r.memory.canvases} canvases and bitmaps alive, ${f(r.memory.canvasMB, 1)} MB backing: ${r.memory.canvasSizes.join(', ')} (px, MB)`,
     `census: ${f(r.census.calls, 0)} canvas calls/f (worst frame ${r.census.worst}); `
       + KINDS.map((k) => `${k} ${f(r.census.kinds[k]!, 1)}`).join(', '),
     ...r.census.sources.map((x) => `  ${f(x.calls, 1).padStart(8)}  ${x.src.padEnd(10)} ` + KINDS.filter((k) => x.kinds[k]! > 0).map((k) => `${k} ${f(x.kinds[k]!, 1)}`).join(', ')),

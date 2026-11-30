@@ -103,17 +103,17 @@ function drawBox(g: Ctx, k: string, a: IArguments): boolean {
 /** Every canvas and image bitmap the page makes (a decoded atlas is one), and the page's own canvases. */
 const made: WeakRef<HTMLCanvasElement | ImageBitmap>[] = [];
 
-/** The canvases and bitmaps alive and their backing memory (width x height x 4 bytes each), MB. */
-export function canvases(): { n: number; mb: number } {
+/** The canvases and bitmaps alive and their backing memory (width x height x 4 bytes each), MB, and each one's size, largest first. */
+export function canvases(): { n: number; mb: number; sizes: string[] } {
   const all = new Set<HTMLCanvasElement | ImageBitmap>(document.querySelectorAll('canvas'));
   for (let i = made.length - 1; i >= 0; i--) {
     const cv = made[i]!.deref();
     if (cv) all.add(cv);
     else made.splice(i, 1);
   }
-  let bytes = 0;
-  for (const cv of all) bytes += cv.width * cv.height * 4;
-  return { n: all.size, mb: bytes / (1024 * 1024) };
+  const list = [...all].sort((p, q) => q.width * q.height - p.width * p.height);
+  const mb = (cv: HTMLCanvasElement | ImageBitmap): number => (cv.width * cv.height * 4) / (1024 * 1024);
+  return { n: all.size, mb: list.reduce((t, cv) => t + mb(cv), 0), sizes: list.map((cv) => `${cv.width}x${cv.height} ${mb(cv).toFixed(2)}`) };
 }
 
 export function wrapCanvas(): void {
