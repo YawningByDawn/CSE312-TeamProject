@@ -1,6 +1,6 @@
 // The world's painters, run offline by bake.cjs (world) in a browser: every picture of the world that is the same on every map
 // (the ground's tiles, ferns, kelp, food, the places food grows, effects, weather, the crown) painted once and packed
-// into art/ (two sheets, art/world.png and art/over.png, their cells in art/world.json; each tile its own PNG). The game
+// into art/ (sheets of what a frame draws together, their cells in art/world.json; each tile its own PNG). The game
 // places these pictures and never paints them. The map the server lays out at random (the coast, the borders, the river
 // and lake, ponds, tar, lava, ice and crags) is these tiles and cells placed where the map has them (src/ground.ts).
 import creatures from '../../src/creatures/creatures.json';
@@ -41,11 +41,17 @@ function seeded(seed: number): () => number {
 
 // ---- the cells
 
-/** The two sheets' pictures by name. Sheet 0 is the ground's (drawn before the creatures), sheet 1 what is drawn with and
- * over them. A canvas plays what it has recorded to the GPU mid-frame whenever the images it has drawn pass 32 MiB
- * (Chrome's pinned-image limit), so sheet 1 and the creature atlas fit under that together, and sheet 0 is drawn first. */
-const sheets = [new Map<string, Pic>(), new Map<string, Pic>()];
-let page = 0; // the sheet the cells painted now go on
+/** The sheets' pictures by name, each sheet what a frame draws together. A canvas plays what it has recorded to the GPU
+ * mid-frame whenever the images it has drawn pass 32 MiB (Chrome's pinned-image limit), and a frame done with `world`
+ * (the ground, before the creatures) draws the creature atlas, `over` (effects, statuses, HUD marks), `food` (also
+ * flying into its eater over the creatures) and the cover round it: one biome's bushes, kelp where there is water.
+ * Each sheet is counted whole, so cover is a sheet a biome, and those draw under the limit together. */
+const sheets = new Map<string, Map<string, Pic>>();
+let page = 'world'; // the sheet of cells painted now that are not food or cover
+function sheetOf(name: string): string {
+  const [kind, biome] = name.split(':');
+  return kind === 'food' ? 'food' : kind === 'bush' ? `bush-${biome}` : kind === 'ember' ? 'bush-volcano' : kind === 'frond' || kind === 'kelp' ? 'kelp' : page;
+}
 
 /** A cell: painted in its own space over x0, y0 to x1, y1 at k px a unit, its origin at 0, 0 there, and trimmed to what
  * it drew. */
@@ -57,7 +63,9 @@ function cell(name: string, k: number, x0: number, y0: number, x1: number, y1: n
   const b = bounds(cv);
   if (!b) throw new Error(`cell ${name} painted nothing`);
   if (b.x === 0 || b.y === 0 || b.x + b.w === cv.width || b.y + b.h === cv.height) throw new Error(`cell ${name} reaches its box's edge: grow the box`);
-  sheets[page]!.set(name, { cv, ...b, k, ox: -x0 * k, oy: -y0 * k });
+  const sheet = sheetOf(name);
+  if (!sheets.has(sheet)) sheets.set(sheet, new Map());
+  sheets.get(sheet)!.set(name, { cv, ...b, k, ox: -x0 * k, oy: -y0 * k });
 }
 
 // ---- the ground's tiles: 384 px, one a world unit, repeating
@@ -1258,15 +1266,18 @@ export function files(): Record<string, string> {
   sources(data);
   mapPieces(data);
   weather();
-  page = 1;
+  page = 'over';
   bushes(data);
   kelp(data);
   particles(data);
-  const names = ['world.png', 'over.png'];
+  const names = [...sheets.keys()].map((s) => `${s}.png`);
   const out: Record<string, string> = Object.fromEntries(Object.entries(tiles).map(([k, v]) => [`${k}.png`, v]));
   const rows: string[] = [];
-  sheets.forEach((pics, i) => {
-    const { cv, cells } = pack(pics, 2048);
+  [...sheets.values()].forEach((pics, i) => {
+    // a sheet counts whole against the limit: each is packed as wide as gives it the least area
+    const widest = Math.max(...[...pics.values()].map((p) => p.w));
+    const packs = [512, 1024, 2048].filter((w) => w >= widest + 4).map((w) => pack(pics, w));
+    const { cv, cells } = packs.reduce((a, b) => (b.cv.width * b.cv.height < a.cv.width * a.cv.height ? b : a));
     out[names[i]!] = cv.toDataURL('image/png');
     for (const [k, v] of Object.entries(cells)) rows.push(`  ${JSON.stringify(k)}: ${JSON.stringify([...v, i])}`); // a cell a line
   });
