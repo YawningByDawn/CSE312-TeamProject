@@ -648,6 +648,52 @@ func TestCragsKeepBigCreaturesOffAndLetSmallOnesAndFliersOn(t *testing.T) {
 	}
 }
 
+func TestBotsGrazeOnlyFoodTheyCanReach(t *testing.T) {
+	a := newTestArena()
+	x, y, ok := a.pointIn(tundra, 600)
+	if !ok {
+		t.Fatal("no room in the tundra")
+	}
+	a.rocks = []circle{{X: x + 150, Y: y, R: 100}}
+	grazes := func(species string, fx, fy float64) bool {
+		a.creatures = nil
+		c := put(t, a, "bot", species, x, y)
+		c.bot = &brain{lifespan: 1e9, wary: 1, bold: 0.5}
+		a.food = []*foodItem{{id: a.id(), kind: foodIndex("frostberry"), x: fx, y: fy}}
+		a.grid.build(a.food)
+		a.decide(c)
+		return c.bot.mode == grazing && c.bot.goalX == fx && c.bot.goalY == fy
+	}
+	if grazes("Sabertooth", x+150, y) {
+		t.Fatal("a sabertooth went for food in the middle of a rock it cannot climb")
+	}
+	if !grazes("Sabertooth", x+150-95, y) {
+		t.Fatal("a sabertooth did not go for food at the near edge of a rock, in its reach")
+	}
+	if !grazes("Raptor", x+150, y) {
+		t.Fatal("a raptor did not go for food up a rock it climbs")
+	}
+}
+
+func TestAWanderingBotTurnsBeforeTheEdgeOfTheMap(t *testing.T) {
+	a := newTestArena()
+	x := 2000.0
+	for ; a.biomeAt(x, worldH-200) != tundra || !a.fits(land, x, worldH-200); x += 200 {
+		if x > worldW {
+			t.Fatal("no tundra along the south edge")
+		}
+	}
+	c := put(t, a, "bot", "Woolly Rhino", x, worldH-200)
+	c.bot = &brain{lifespan: 1e9, wary: 1, bold: 0.5, heading: math.Pi / 2} // straight for the edge
+	x0, y0 := c.x, c.y
+	for range 200 {
+		a.step(0.05)
+	}
+	if d := math.Hypot(c.x-x0, c.y-y0); d < 300 {
+		t.Fatalf("a woolly rhino wandering south got only %.0f px in 10 s", d)
+	}
+}
+
 func TestTarBogsDownBigCreaturesMoreThanSmallOnes(t *testing.T) {
 	a := newTestArena()
 	a.tar = []circle{{X: 1500, Y: 1500, R: 400}}

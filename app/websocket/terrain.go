@@ -73,6 +73,33 @@ func inside(set []circle, x, y float64) *circle {
 	return nil
 }
 
+// cragsNear are the crags within d of c (and its own radius) that keep it off: none, if it climbs.
+func (a *arena) cragsNear(c *creature, d float64) []circle {
+	if climbs(c) {
+		return nil
+	}
+	var near []circle
+	for _, set := range [][]circle{a.rocks, a.reefs} {
+		for _, k := range set {
+			if r := d + k.R + c.r(); math.Abs(k.X-c.x) < r && math.Abs(k.Y-c.y) < r {
+				near = append(near, k)
+			}
+		}
+	}
+	return near
+}
+
+// reaches says whether c could get its mouth to a spot, given the crags that keep it off (cragsNear): held at a crag's
+// edge, it reaches only its own radius in, so food further up one is out of its reach.
+func reaches(c *creature, crags []circle, x, y float64) bool {
+	for _, k := range crags {
+		if math.Hypot(x-k.X, y-k.Y) < k.R-c.r()*0.8 {
+			return false
+		}
+	}
+	return true
+}
+
 // keepOffCrags pushes a creature that cannot climb back to the edge of any crag it got onto.
 func (a *arena) keepOffCrags(c *creature) {
 	if climbs(c) {

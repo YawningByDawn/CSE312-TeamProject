@@ -12,6 +12,7 @@ const (
 	botChaseRange = 280.0 // px between bodies at which a bot starts after prey
 	botChaseFor   = 3.5   // seconds a bot keeps after prey before it gives up
 	botRestFor    = 2.5   // seconds before it chases again
+	borderGap     = 150.0 // px from the map's edge a bot keeps
 )
 
 type brain struct {
@@ -131,20 +132,25 @@ func (a *arena) think(c *creature, dt float64) {
 	default:
 		ahead := 160 + sp.R
 		hx, hy := c.x+math.Cos(b.heading)*ahead, c.y+math.Sin(b.heading)*ahead
-		if here := a.biomeAt(hx, hy); !a.fits(sp.Habitat, hx, hy) || (b.apex && here != rift) || (!b.apex && here != sp.Home) {
-			b.heading += math.Pi/2 + a.rng.Float64()*math.Pi
+		offMap := hx < borderGap || hy < borderGap || hx > worldW-borderGap || hy > worldH-borderGap // or it would wander into the edge for good
+		if here := a.biomeAt(hx, hy); offMap || !a.fits(sp.Habitat, hx, hy) || (b.apex && here != rift) || (!b.apex && here != sp.Home) {
+			if x, y, ok := a.pointIn(sp.Home, 300); ok && !b.apex {
+				b.heading = math.Atan2(y-c.y, x-c.x) // toward somewhere else at home, so a corner of it does not trap it
+			} else {
+				b.heading += math.Pi/2 + a.rng.Float64()*math.Pi
+			}
 		}
 		tx, ty = math.Cos(b.heading), math.Sin(b.heading)
 	}
 	// keep off the border
-	if c.x < 150 {
+	if c.x < borderGap {
 		tx += 2
-	} else if c.x > worldW-150 {
+	} else if c.x > worldW-borderGap {
 		tx -= 2
 	}
-	if c.y < 150 {
+	if c.y < borderGap {
 		ty += 2
-	} else if c.y > worldH-150 {
+	} else if c.y > worldH-borderGap {
 		ty -= 2
 	}
 	if m := math.Hypot(tx, ty); m > 0.001 {
@@ -305,9 +311,10 @@ func (a *arena) decide(c *creature) {
 	default:
 		best := 420.0
 		b.mode = wandering
+		crags := a.cragsNear(c, best)
 		a.grid.near(c.x, c.y, best, func(f *foodItem) {
 			if d := math.Hypot(f.x-c.x, f.y-c.y); d < best && !f.gone && a.fits(sp.Habitat, f.x, f.y) && (!foodKinds[f.kind].Mythic || c.tier() >= mythicTier) &&
-				(!b.apex || math.Hypot(f.x-a.rift.X, f.y-a.rift.Y) < a.rift.R-c.r()) {
+				(!b.apex || math.Hypot(f.x-a.rift.X, f.y-a.rift.Y) < a.rift.R-c.r()) && reaches(c, crags, f.x, f.y) {
 				best, b.goalX, b.goalY, b.mode = d, f.x, f.y, grazing
 			}
 		})
