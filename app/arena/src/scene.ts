@@ -1324,6 +1324,72 @@ function paintBush(c: Ctx, w: World, i: number): void {
   c.fill();
 }
 
+const FRONDS = 18; // a kelp clump's
+const BENDS = 17; // frames of a frond's bend, from straight to the most its sway bends it
+const FROND_W = 0.185; // a frond's width in its lengths, as baked: placing it scales its width to the clump's
+const FROND_COLORS = ['#7f8f2e', '#5f8f34'];
+// a frond's box in its lengths: from its root at 0, 0 to its tip at 1, 0, bent toward +y by up to 0.3 sin(0.5)
+const FROND_X0 = -FROND_W / 2 - 0.02;
+const FROND_X1 = 1 + FROND_W / 2 + 0.02;
+const FROND_Y0 = -FROND_W / 2 - 0.02;
+const FROND_Y1 = 0.3 * Math.sin(0.5) + FROND_W / 2 + 0.02;
+
+interface FrondSheet { cv: HTMLCanvasElement; px: number; w: World; fw: number; fh: number }
+let frondSheetNow: FrondSheet | null = null;
+
+/** Every frond frame, a column a colour and a row a bend, at the frame's bucket and the size of the world's longest
+ * frond: baked again only when the bucket or the world moves. */
+function frondSheet(w: World, k: number): FrondSheet {
+  const px = bucket(k);
+  const s = frondSheetNow;
+  if (s && s.px === px && s.w === w) return s;
+  let len = 0;
+  for (const o of w.kelp) len = Math.max(len, o.r * 1.15);
+  const fw = Math.ceil((FROND_X1 - FROND_X0) * px * len);
+  const fh = Math.ceil((FROND_Y1 - FROND_Y0) * px * len);
+  const cv = document.createElement('canvas');
+  cv.width = fw * FROND_COLORS.length;
+  cv.height = fh * BENDS;
+  const g = cv.getContext('2d')!;
+  g.lineCap = 'round';
+  g.lineWidth = FROND_W;
+  for (const [col, color] of FROND_COLORS.entries()) {
+    g.strokeStyle = color;
+    for (let j = 0; j < BENDS; j++) {
+      const bend = (j / (BENDS - 1)) * 0.5;
+      const sx = fw / (FROND_X1 - FROND_X0);
+      const sy = fh / (FROND_Y1 - FROND_Y0);
+      g.setTransform(sx, 0, 0, sy, col * fw - FROND_X0 * sx, j * fh - FROND_Y0 * sy);
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.quadraticCurveTo(0.6 * Math.cos(bend), 0.6 * Math.sin(bend), 1, 0);
+      g.stroke();
+    }
+  }
+  return (frondSheetNow = { cv, px, w, fw, fh });
+}
+
+/** A kelp clump's fronds (angle and length each) and its six seed pods (x and y each), found once. */
+const kelpLayouts = new WeakMap<Circle, Float64Array>();
+function kelpLayout(k: Circle, i: number): Float64Array {
+  let at = kelpLayouts.get(k);
+  if (at) return at;
+  at = new Float64Array(FRONDS * 2 + 12);
+  const rnd = seeded(900 + i);
+  for (let f = 0; f < FRONDS; f++) {
+    at[f * 2] = (f / FRONDS) * TAU + rnd() * 0.5;
+    at[f * 2 + 1] = k.r * (0.8 + rnd() * 0.35);
+  }
+  for (let b = 0; b < 6; b++) {
+    const a = rnd() * TAU;
+    const d = rnd() * k.r * 0.7;
+    at[FRONDS * 2 + b * 2] = k.x + Math.cos(a) * d;
+    at[FRONDS * 2 + b * 2 + 1] = k.y + Math.sin(a) * d;
+  }
+  kelpLayouts.set(k, at);
+  return at;
+}
+
 export function drawCover(c: Ctx, w: World, v: Rect, t: number): void {
   for (const i of inView(w.bushes, v, 20)) {
     const b = w.bushes[i]!;
@@ -1332,33 +1398,38 @@ export function drawCover(c: Ctx, w: World, v: Rect, t: number): void {
     if (at) drawEmbers(c, b, at, t);
   }
   coverStills.done();
+  const fronds = frondSheet(w, v.k);
+  const m = c.getTransform(); // the world's: a scale and a shift, no turn
   for (const i of inView(w.kelp, v, 30)) {
     const k = w.kelp[i]!;
-    const rnd = seeded(900 + i);
+    const at = kelpLayout(k, i);
     c.beginPath();
     c.arc(k.x, k.y, k.r * 0.85, 0, TAU);
     c.fillStyle = 'rgba(28,78,58,0.96)';
     c.fill();
-    for (let f = 0; f < 18; f++) {
-      const a = (f / 18) * TAU + rnd() * 0.5;
-      const L = k.r * (0.8 + rnd() * 0.35);
+    // each frond is a quadratic from the middle, its control 0.6 of the way out at a + sway, its tip at a - sway: turned
+    // to its tip, it is the sheet's frond bent by twice the sway, mirrored when the sway is negative
+    for (let f = 0; f < FRONDS; f++) {
+      const a = at[f * 2]!;
+      const L = at[f * 2 + 1]!;
       const sway = Math.sin(t * 1.6 + f + i) * 0.25;
-      c.beginPath();
-      c.moveTo(k.x, k.y);
-      c.quadraticCurveTo(k.x + Math.cos(a + sway) * L * 0.6, k.y + Math.sin(a + sway) * L * 0.6, k.x + Math.cos(a - sway) * L, k.y + Math.sin(a - sway) * L);
-      c.strokeStyle = f % 2 ? '#5f8f34' : '#7f8f2e';
-      c.lineWidth = k.r * 0.18;
-      c.lineCap = 'round';
-      c.stroke();
+      const j = Math.round((Math.abs(sway) / 0.25) * (BENDS - 1));
+      const ux = Math.cos(a - sway) * L;
+      const uy = Math.sin(a - sway) * L;
+      const across = ((k.r * 0.18) / (FROND_W * L)) * (sway < 0 ? -1 : 1); // the frond's width, and its mirror
+      c.setTransform(m.a * ux, m.d * uy, -m.a * uy * across, m.d * ux * across, m.a * k.x + m.e, m.d * k.y + m.f);
+      c.drawImage(fronds.cv, (f % 2) * fronds.fw, j * fronds.fh, fronds.fw, fronds.fh, FROND_X0, FROND_Y0, FROND_X1 - FROND_X0, FROND_Y1 - FROND_Y0);
     }
+    c.setTransform(m);
+    c.beginPath();
     for (let b = 0; b < 6; b++) {
-      const a = rnd() * TAU;
-      const d = rnd() * k.r * 0.7;
-      c.beginPath();
-      c.arc(k.x + Math.cos(a) * d, k.y + Math.sin(a) * d, 4, 0, TAU);
-      c.fillStyle = '#c9b84a';
-      c.fill();
+      const x = at[FRONDS * 2 + b * 2]!;
+      const y = at[FRONDS * 2 + b * 2 + 1]!;
+      c.moveTo(x + 4, y);
+      c.arc(x, y, 4, 0, TAU);
     }
+    c.fillStyle = '#c9b84a';
+    c.fill();
   }
 }
 
