@@ -1,13 +1,13 @@
 import { bakeData, type Cell, cell, cellOrNull, put, sheet } from './art';
-import { biomeOf, coastRows, grass, inView, placeGround, type Rect, RIFT_RIM, riftMood, seeded, shapesOf, SOURCE_R, TAU, touches } from './ground';
+import { biomeOf, coastRows, grass, inView, layoutOf, place, placeGround, type Rect, RIFT_RIM, riftMood, seeded, SIDES, SOURCE_R, TAU, touches, turned } from './ground';
 import type { Circle, FoodKind, World } from './types';
 
 export { type Rect, setRiftTheme } from './ground';
 
-// The world as a frame places it: the ground's chunks (ground.ts) and what moves over them (the surf, the river's
-// current, ripples, the Rift's ring and runes, lava's glow, crust and bubbles, tar's bubbles, a ginkgo's sway, a
-// crystal's glow), then ferns and kelp over the creatures, and food. Every picture is baked (art/); the frame places
-// cells and picks frames by phase. All in world units, on a context the view has moved.
+// The world as a frame places it: the ground (ground.ts) and what moves over it (the surf, the river's current, ripples,
+// the Rift's ring and runes, lava's glow, crust and bubbles, tar's bubbles, a ginkgo's sway, a crystal's glow), then
+// ferns and kelp over the creatures, and food. Every picture is baked (art/); the frame places cells and picks frames by
+// phase. All in world units, on a context the view has moved.
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -15,13 +15,24 @@ const frames = (prefix: string, n: number): Cell[] => Array.from({ length: n }, 
 /** The frame of a list for a phase in [0, 1). */
 const at = (list: readonly Cell[], phase: number): Cell => list[Math.min(list.length - 1, Math.floor(phase * list.length))]!;
 const fract = (x: number): number => x - Math.floor(x);
+const world = (c: Ctx, v: Rect): void => c.setTransform(v.k, 0, 0, v.k, -v.x0 * v.k, -v.y0 * v.k);
+
+/** Dashes along the current space's x from 0 to len, from `u` along a baked dash strip. */
+function dash(c: Ctx, k: Cell, u: number, len: number): void {
+  const px = k.sw / k.w;
+  c.drawImage(sheet, k.sx + (u - k.x) * px, k.sy, len * px, k.sh, 0, k.y, len, k.h);
+}
 
 // ---- the ground
 
 const RUNES = Object.fromEntries(Object.keys(RIFT_RIM).map((theme) => [theme, cell(`rune:${theme}`)]));
-let infernoGlow: { w: World; g: CanvasGradient } | null = null;
+const RIM_DASH = Object.fromEntries(Object.keys(RIFT_RIM).map((theme) => [theme, cell(`rim:${theme}`)]));
+const PULSE = cell('rift:pulse');
+const CURRENT = cell('current');
+const LAKE_RIPPLE = cell('ripple:lake');
+const POND_RIPPLE = cell('ripple:pond');
 
-/** The ground in view: its chunks, then the surf, the Rift's ring and runes, the river's current and the lake's ripples. */
+/** The ground in view (ground.ts), then the surf, the Rift's ring and runes, the river's current and the lake's ripples. */
 export function drawGround(c: Ctx, w: World | null, v: Rect, t: number): void {
   if (!w) {
     grass(c, v);
@@ -31,22 +42,28 @@ export function drawGround(c: Ctx, w: World | null, v: Rect, t: number): void {
   const [first, last] = coastRows(w, v);
   let west = Infinity;
   for (let i = first; i <= last; i++) west = Math.min(west, w.coast[i]!);
-  if (west - 160 < v.x1) { // surf: lines that roll in to the shore
-    c.lineWidth = 5;
-    c.lineCap = 'round';
+  if (west - 160 < v.x1) { // surf: lines that roll in to the shore, each a band 5 wide along each step of the coast
+    const cs = w.coastStep;
+    c.fillStyle = '#ffffff';
     for (let k = 0; k < 3; k++) {
       const phase = (t * 0.22 + k / 3) % 1;
-      c.strokeStyle = `rgba(255,255,255,${0.55 * (1 - phase)})`;
-      c.beginPath();
-      for (let i = first; i <= last; i++) {
-        const y = i * w.coastStep;
-        c.lineTo(w.coast[i]! + 18 + (1 - phase) * 70 + Math.sin(y / 80 + t) * 6, y);
+      const out = 18 + (1 - phase) * 70;
+      c.globalAlpha = 0.55 * (1 - phase);
+      for (let i = first; i < last; i++) {
+        const y = i * cs;
+        const a = w.coast[i]! + out + Math.sin(y / 80 + t) * 6;
+        const b = w.coast[i + 1]! + out + Math.sin((y + cs) / 80 + t) * 6;
+        if (Math.max(a, b) + 3 < v.x0 || Math.min(a, b) - 3 > v.x1) continue;
+        const s = (b - a) / cs;
+        c.setTransform(v.k, 0, v.k * s, v.k, -v.x0 * v.k - v.k * s * y, -v.y0 * v.k);
+        c.fillRect(a - 2.5, y, 5, cs);
       }
-      c.stroke();
     }
+    c.globalAlpha = 1;
   }
   drawRift(c, w, v, t);
   drawRiver(c, w, v, t);
+  world(c, v);
 }
 
 /** What moves on the Rift: the inferno's glow brightening, the ring glowing round its rim (but over the river) and the
@@ -55,36 +72,35 @@ function drawRift(c: Ctx, w: World, v: Rect, t: number): void {
   const r = w.rift;
   if (!touches(r, v, 60)) return;
   const theme = riftMood.to;
+  world(c, v);
   if (theme === 'inferno') {
-    if (infernoGlow?.w !== w) {
-      const g = c.createRadialGradient(r.x, r.y, r.r * 0.2, r.x, r.y, r.r);
-      g.addColorStop(0, 'rgba(255,120,30,0.16)');
-      g.addColorStop(1, 'rgba(255,120,30,0)');
-      infernoGlow = { w, g };
-    }
     c.globalAlpha = (Math.sin(t * 1.6) + 1) / 2;
-    c.beginPath();
-    c.arc(r.x, r.y, r.r, 0, TAU);
-    c.fillStyle = infernoGlow.g;
-    c.fill();
+    put(c, PULSE, r.x, r.y, r.r);
     c.globalAlpha = 1;
   }
   // the rim reaches the view only if a corner of it is out of the Rift
   const far = Math.max(Math.hypot(v.x0 - r.x, v.y0 - r.y), Math.hypot(v.x1 - r.x, v.y0 - r.y), Math.hypot(v.x0 - r.x, v.y1 - r.y), Math.hypot(v.x1 - r.x, v.y1 - r.y));
   if (far < r.r - 50) return;
-  const shapes = shapesOf(w);
-  const glow = RIFT_RIM[theme][1];
-  const gap = Number.isNaN(shapes.gap) ? 0 : (w.river.half + 30) / r.r;
-  c.beginPath();
-  c.arc(r.x, r.y, r.r, (shapes.gap || 0) + gap, (shapes.gap || 0) - gap + TAU);
-  c.lineWidth = 6;
-  c.setLineDash([40, 24]);
-  c.lineDashOffset = -t * 12;
-  c.strokeStyle = `rgba(${glow},${0.55 + Math.sin(t * 2) * 0.15})`;
-  c.stroke();
-  c.setLineDash([]);
+  const L = layoutOf(w);
+  const rim = L.rim;
+  const side = Math.hypot(rim[2]! - rim[0]!, rim[3]! - rim[1]!);
+  const gap = Number.isNaN(L.gap) ? -1 : (w.river.half + 30) / r.r + Math.PI / (SIDES * 2);
+  const ring = RIM_DASH[theme]!;
+  c.globalAlpha = 0.55 + Math.sin(t * 2) * 0.15;
+  for (let j = 0; j < SIDES * 2; j++) { // the ring's dashes along each side, running round
+    const x0 = rim[j * 2]!;
+    const y0 = rim[j * 2 + 1]!;
+    const x1 = rim[j * 2 + 2]!;
+    const y1 = rim[j * 2 + 3]!;
+    if (Math.max(x0, x1) + 4 < v.x0 || Math.min(x0, x1) - 4 > v.x1 || Math.max(y0, y1) + 4 < v.y0 || Math.min(y0, y1) - 4 > v.y1) continue;
+    const mid = -Math.PI / 2 + ((j + 0.5) * Math.PI) / SIDES - L.gap;
+    if (Math.abs(Math.atan2(Math.sin(mid), Math.cos(mid))) < gap) continue;
+    turned(c, v, x0, y0, Math.atan2(y1 - y0, x1 - x0), 1, 1);
+    dash(c, ring, fract((j * side - t * 12) / 64) * 64, side);
+  }
+  world(c, v);
   const rune = RUNES[theme]!;
-  const st = shapes.stones;
+  const st = L.stones;
   for (let i = 0; i < st.length; i += 4) {
     const x = st[i]!;
     const y = st[i + 1]!;
@@ -97,44 +113,42 @@ function drawRift(c: Ctx, w: World, v: Rect, t: number): void {
 
 /** The river's current, running to the sea over its water (not the lake's), and ripples on the lake. */
 function drawRiver(c: Ctx, w: World, v: Rect, t: number): void {
-  const shapes = shapesOf(w);
-  const b = shapes.river;
+  const L = layoutOf(w);
+  const b = L.riverBox;
   if (b.x1 < v.x0 || b.x0 > v.x1 || b.y1 < v.y0 || b.y0 > v.y1) return;
-  c.save();
-  c.clip(shapes.land, 'evenodd');
-  c.setLineDash([50, 110]);
-  c.lineDashOffset = -t * 70;
-  c.lineWidth = 4;
-  c.lineCap = 'round';
-  c.strokeStyle = 'rgba(235,250,255,0.45)';
-  c.stroke(shapes.course);
-  c.restore();
+  const cur = L.current;
+  for (let i = 0; i < cur.length; i += 5) {
+    const x = cur[i]!;
+    const y = cur[i + 1]!;
+    const a = cur[i + 2]!;
+    const len = cur[i + 3]!;
+    const ex = x + Math.cos(a) * len;
+    const ey = y + Math.sin(a) * len;
+    if (Math.max(x, ex) + 4 < v.x0 || Math.min(x, ex) - 4 > v.x1 || Math.max(y, ey) + 4 < v.y0 || Math.min(y, ey) - 4 > v.y1) continue;
+    turned(c, v, x, y, a, 1, 1);
+    dash(c, CURRENT, fract((cur[i + 4]! - t * 70) / 160) * 160, len);
+  }
+  world(c, v);
   const lake = w.lake;
   if (!touches(lake, v, 60)) return;
-  c.lineWidth = 3;
   for (let k = 0; k < 3; k++) {
     const p = (t * 0.25 + k / 3) % 1;
-    c.beginPath();
-    c.arc(lake.x, lake.y, lake.r * (0.25 + p * 0.7), 0, TAU);
-    c.strokeStyle = `rgba(220,245,255,${0.3 * (1 - p)})`;
-    c.stroke();
+    c.globalAlpha = 0.3 * (1 - p);
+    put(c, LAKE_RIPPLE, lake.x, lake.y, lake.r * (0.25 + p * 0.7));
   }
+  c.globalAlpha = 1;
 }
 
 /** Ripples on the ponds. */
 export function drawPonds(c: Ctx, w: World, v: Rect, t: number): void {
   const ponds = inView(w.ponds, v, 30);
   if (ponds.length === 0) return;
-  c.strokeStyle = 'rgba(255,255,255,0.35)';
-  c.lineWidth = 3;
   for (const i of ponds) {
     const p = w.ponds[i]!;
     for (let k = 0; k < 2; k++) {
       const phase = (t * 0.25 + k * 0.5 + i * 0.13) % 1;
-      c.globalAlpha = 1 - phase;
-      c.beginPath();
-      c.arc(p.x + p.r * 0.2, p.y - p.r * 0.15, p.r * (0.15 + phase * 0.4), 0, TAU);
-      c.stroke();
+      c.globalAlpha = 0.35 * (1 - phase);
+      put(c, POND_RIPPLE, p.x + p.r * 0.2, p.y - p.r * 0.15, p.r * (0.15 + phase * 0.4));
     }
   }
   c.globalAlpha = 1;
@@ -143,6 +157,7 @@ export function drawPonds(c: Ctx, w: World, v: Rect, t: number): void {
 // ---- what moves on the terrain
 
 const LAVA_HOT = cell('lava:hot');
+const LAVA_CRUST = cell('lava:crust');
 const LAVA_BUBBLES = frames('ripple:lava', bakeData.source.ripple);
 const TAR_BUBBLES = frames('ripple:tar', bakeData.source.ripple);
 const HOLE_RIPPLES = frames('ripple:hole', bakeData.source.ripple);
@@ -152,7 +167,7 @@ const CRYSTAL_GLOW = cell('source:crystal-glow');
 const GLINT = cell('source:bones-glint');
 const PUFF = cell('dot:rgb(230,240,255)');
 
-/** A feature's random layout, after the rnd() its outline took (ground.ts): angle and distance pairs, found once. */
+/** A feature's random layout: angle and distance pairs, found once. */
 const layouts = new WeakMap<Circle, Float64Array>();
 function layout(o: Circle, seed: number, skip: number, pairs: readonly (readonly [number, number])[]): Float64Array {
   let l = layouts.get(o);
@@ -182,16 +197,12 @@ export function drawTerrain(c: Ctx, w: World, v: Rect, t: number): void {
     c.globalAlpha = (Math.sin(t * 1.5 + i) + 1) / 2;
     put(c, LAVA_HOT, p.x, p.y, p.r * 0.85);
     c.globalAlpha = 1;
-    c.beginPath(); // drifting crust
-    for (let k = 0; k < 5; k++) {
+    for (let k = 0; k < 5; k++) { // drifting crust
       const a = l[k * 2]! + t * 0.05 * (k % 2 ? 1 : -1);
-      const x = p.x + Math.cos(a) * l[k * 2 + 1]!;
-      const y = p.y + Math.sin(a) * l[k * 2 + 1]!;
-      c.moveTo(x + Math.cos(a) * p.r * 0.12, y + Math.sin(a) * p.r * 0.12);
-      c.ellipse(x, y, p.r * 0.12, p.r * 0.07, a, 0, TAU);
+      turned(c, v, p.x + Math.cos(a) * l[k * 2 + 1]!, p.y + Math.sin(a) * l[k * 2 + 1]!, a, p.r, p.r);
+      place(c, LAVA_CRUST);
     }
-    c.fillStyle = 'rgba(60,30,20,0.7)';
-    c.fill();
+    world(c, v);
     for (let b = 0; b < 4; b++) { // bubbles that swell and pop
       const a = l[10 + b * 2]!;
       put(c, at(LAVA_BUBBLES, (t * 0.7 + b * 0.25 + i * 0.13) % 1), p.x + Math.cos(a) * l[11 + b * 2]!, p.y + Math.sin(a) * l[11 + b * 2]!);
@@ -284,25 +295,27 @@ function kelpLayout(k: Circle, i: number): Float64Array {
 export function drawKelp(c: Ctx, w: World, v: Rect, t: number): void {
   const kelp = inView(w.kelp, v, 30);
   if (kelp.length === 0) return;
-  const m = c.getTransform(); // the world's: a scale and a shift, no turn
+  const m = v.k; // the world's transform: a scale and a shift, no turn
+  const e = -v.x0 * m;
+  const f = -v.y0 * m;
   for (const i of kelp) {
     const k = w.kelp[i]!;
     const l = kelpLayout(k, i);
     put(c, KELP_DISC, k.x, k.y, k.r / KELP.disc);
     // each frond is a quadratic from the middle, its control 0.6 of the way out at a + sway, its tip at a - sway: turned
     // to its tip, it is the baked frond bent by twice the sway, mirrored when the sway is negative
-    for (let f = 0; f < FRONDS; f++) {
-      const a = l[f * 2]!;
-      const L = l[f * 2 + 1]!;
-      const sway = Math.sin(t * 1.6 + f + i) * 0.25;
-      const fr = FROND_CELLS[f % 2]![Math.round((Math.abs(sway) / 0.25) * (KELP.bends - 1))]!;
+    for (let fr = 0; fr < FRONDS; fr++) {
+      const a = l[fr * 2]!;
+      const L = l[fr * 2 + 1]!;
+      const sway = Math.sin(t * 1.6 + fr + i) * 0.25;
+      const cl = FROND_CELLS[fr % 2]![Math.round((Math.abs(sway) / 0.25) * (KELP.bends - 1))]!;
       const ux = Math.cos(a - sway) * L;
       const uy = Math.sin(a - sway) * L;
       const across = ((k.r * 0.18) / (KELP.frondW * L)) * (sway < 0 ? -1 : 1); // the frond's width, and its mirror
-      c.setTransform(m.a * ux, m.d * uy, -m.a * uy * across, m.d * ux * across, m.a * k.x + m.e, m.d * k.y + m.f);
-      c.drawImage(sheet, fr.sx, fr.sy, fr.sw, fr.sh, fr.x, fr.y, fr.w, fr.h);
+      c.setTransform(m * ux, m * uy, -m * uy * across, m * ux * across, m * k.x + e, m * k.y + f);
+      place(c, cl);
     }
-    c.setTransform(m);
+    c.setTransform(m, 0, 0, m, e, f);
     put(c, PODS[i % KELP.pods]!, k.x, k.y, k.r / KELP.r);
   }
 }

@@ -1,5 +1,5 @@
 import { BODY_COLOR, drawAnimal, drawShadow, type World as Placing } from './animals';
-import { type Cell, cell, put } from './art';
+import { type Cell, cell, put, sheet } from './art';
 import { Fx } from './fx';
 import { STYLE_COLOR } from './palette';
 import { type Rig, stepRig } from './rig';
@@ -18,6 +18,19 @@ import { BLEEDING, BLINDED, BOOSTING, BOT, BURNING, CHARGING, CHILLED, DAZED, DI
 const TAU = Math.PI * 2;
 const SPECTATOR_VIEW = 1100;
 const MAX_ASPECT = 2.4; // the hub sends a view up to this many times as wide as it is high
+// what statuses put on a creature, baked at its radius a unit (art/): tints, rings, ice, cracks, lightning, stars, fear
+const TINT = {
+  hurt: cell('tint:255,40,30'), burning: cell('tint:255,110,20'), poison: cell('tint:110,220,60'), chill: cell('tint:170,230,255'),
+  shock: cell('tint:255,240,120'), diving: cell('tint:20,70,130'), ink: cell('tint:38,18,58'), screenInk: cell('tint:22,10,34'),
+};
+const RING = { white: cell('ring:#ffffff'), poison: cell('ring:#78e63c'), chill: cell('ring:#c8f0ff') };
+const DASHED = cell('ring:dash');
+const FROZEN_BLOCK = cell('frozen');
+const CRACKS = cell('cracks');
+const SHOCK = [0, 1, 2, 3].map((v) => cell(`shock:${v}`));
+const STAR_WHITE = cell('star:#ffffff');
+const STAR_GOLD = cell('star:#ffe45a');
+const FEAR = cell('fear');
 const LEAN = 2; // the render clock closes this share of its gap to where it should be, a second
 const LEAP = 0.25; // s: a gap wider than this, the render clock jumps across
 
@@ -174,6 +187,30 @@ export class View {
 
   constructor(private hooks: Hooks) {}
 
+  /** The world's transform turned by a about x, y and scaled sx along and sy across: where a cell is placed turned. */
+  private turn(c: CanvasRenderingContext2D, x: number, y: number, a: number, sx: number, sy: number): void {
+    const m = this.world;
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    c.setTransform(m.k * cos * sx, m.k * sin * sx, -m.k * sin * sy, m.k * cos * sy, m.k * x + m.e, m.k * y + m.f);
+  }
+
+  /** A cell turned by a about x, y, scaled s; the context is left under the world's transform. */
+  private turned(c: CanvasRenderingContext2D, k: Cell, x: number, y: number, a: number, s: number, sy = s): void {
+    this.turn(c, x, y, a, s, sy);
+    c.drawImage(sheet, k.sx, k.sy, k.sw, k.sh, k.x, k.y, k.w, k.h);
+    const m = this.world;
+    c.setTransform(m.k, 0, 0, m.k, m.e, m.f);
+  }
+
+  /** A line w wide from x, y, len long at angle a, in the current fill: a turned rect. */
+  private line(c: CanvasRenderingContext2D, x: number, y: number, a: number, len: number, w: number): void {
+    this.turn(c, x, y, a, 1, 1);
+    c.fillRect(0, -w / 2, len, w);
+    const m = this.world;
+    c.setTransform(m.k, 0, 0, m.k, m.e, m.f);
+  }
+
   frame(c: CanvasRenderingContext2D, w: number, h: number, dpr: number, net: Net, now: number, dt: number): Frame {
     const world = net.world;
     const snaps = net.snaps;
@@ -271,7 +308,7 @@ export class View {
       drawShadow(c, d.x + d.s.r * lift, d.y + d.s.r * lift * 1.3, d.s.r * (1 - lift * 0.25), wt);
     }
     c.setTransform(wt.k, 0, 0, wt.k, wt.e, wt.f);
-    this.fx.drawGround(c, t, this.at); // shockwaves, cracks and vortices, under the creatures
+    this.fx.drawGround(c, this.world, t, this.at); // shockwaves, cracks and vortices, under the creatures
     const myTier = mySpecies ? mySpecies.tier : -1;
     // rings while playing: red ('r') round what can eat you, green ('g') round what you can eat
     const ring = (d: Drawn): string => (myTier < 0 || d === mine || d.s.tier === myTier ? '' : d.s.tier > myTier ? 'r' : 'g');
@@ -283,10 +320,9 @@ export class View {
       }
       if (d.flags & DIVING) { // under the water: dim and blue
         this.creature(c, d, t, 0.55, '', scale);
-        c.beginPath();
-        c.arc(d.x, d.y, d.s.r * 1.05, 0, TAU);
-        c.fillStyle = 'rgba(20,70,130,0.35)';
-        c.fill();
+        c.globalAlpha = 0.35;
+        put(c, TINT.diving, d.x, d.y, d.s.r * 1.05);
+        c.globalAlpha = 1;
         if (Math.random() < 0.15) this.fx.emit('water', d.x + Math.cos(d.a) * d.s.r * 0.6, d.y + Math.sin(d.a) * d.s.r * 0.6, 1, 12);
         continue;
       }
@@ -297,13 +333,9 @@ export class View {
     drawKelp(c, world, v, t);
     if (mine && mine.flags & HIDDEN) {
       this.creature(c, mine, t, 0.6, '', scale);
-      c.beginPath();
-      c.arc(mine.x, mine.y, mine.s.r + 6, 0, TAU);
-      c.setLineDash([6, 6]);
-      c.strokeStyle = 'rgba(255,255,255,0.8)';
-      c.lineWidth = 2;
-      c.stroke();
-      c.setLineDash([]);
+      c.globalAlpha = 0.8;
+      put(c, DASHED, mine.x, mine.y, mine.s.r + 6);
+      c.globalAlpha = 1;
     }
     this.shots(c, A, B, k, world, t);
     this.effects(c, world, t, dt);
@@ -311,7 +343,7 @@ export class View {
 
     // the weather, then names and hp, in screen space
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.fx.weather(c, w, h, biome === 'rift' ? (apex.theme === 'calm' ? null : apex.theme) : biome, t, dt);
+    this.fx.weather(c, w, h, dpr, biome === 'rift' ? (apex.theme === 'calm' ? null : apex.theme) : biome, t, dt);
     let threat = 0;
     for (const d of drawn) {
       if (!visible(d) || (d.flags & HIDDEN && d !== mine) || unseen(d)) continue;
@@ -382,27 +414,18 @@ export class View {
     if (d.flags & BURNING && Math.random() < 0.6) this.fx.emit('fire', d.x + (Math.random() - 0.5) * r, d.y + (Math.random() - 0.5) * r, 1, 30);
     if (d.flags & (BOOSTING | CHARGING)) {
       const [main] = STYLE_COLOR[d.flags & CHARGING ? d.s.ability.style : 'wind'] ?? ['#fff'];
-      c.strokeStyle = d.flags & CHARGING ? main : 'rgba(255,255,255,0.6)';
-      c.lineWidth = d.flags & CHARGING ? 5 : 3;
-      c.lineCap = 'round';
-      for (const s of [-0.5, 0, 0.5]) {
-        const ox = Math.cos(d.a + Math.PI) * r;
-        const oy = Math.sin(d.a + Math.PI) * r;
+      c.fillStyle = d.flags & CHARGING ? main : 'rgba(255,255,255,0.6)';
+      const len = (d.flags & CHARGING ? 2.6 : 1.9) - 1.1;
+      for (let s = -0.5; s <= 0.5; s += 0.5) { // three streaks behind it
         const px = -Math.sin(d.a) * s * r;
         const py = Math.cos(d.a) * s * r;
-        const len = d.flags & CHARGING ? 2.6 : 1.9;
-        c.beginPath();
-        c.moveTo(d.x + ox * 1.1 + px, d.y + oy * 1.1 + py);
-        c.lineTo(d.x + ox * len + px, d.y + oy * len + py);
-        c.stroke();
+        this.line(c, d.x - Math.cos(d.a) * r * 1.1 + px, d.y - Math.sin(d.a) * r * 1.1 + py, d.a + Math.PI, len * r, d.flags & CHARGING ? 5 : 3);
       }
     }
     if (d.flags & WET && !(d.flags & HIDDEN) && d.s.habitat !== 'sea' && d.s.habitat !== 'air') {
-      c.strokeStyle = 'rgba(255,255,255,0.5)';
-      c.lineWidth = 2;
-      c.beginPath();
-      c.arc(d.x, d.y, r * (1.15 + Math.sin(t * 4 + d.id) * 0.08), 0, TAU);
-      c.stroke();
+      c.globalAlpha = 0.5;
+      put(c, RING.white, d.x, d.y, r * (1.15 + Math.sin(t * 4 + d.id) * 0.08));
+      c.globalAlpha = 1;
     }
     const still = d.flags & (STUNNED | FROZEN); // a stopped creature does not breathe or step
     const shake = d.flags & FEARED ? Math.sin(t * 55 + d.id) * r * 0.05 : 0; // a frightened one trembles
@@ -410,25 +433,18 @@ export class View {
     drawAnimal(c, d.s.name, d.x + shake, d.y, r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, d.rig, ring, stone, this.world);
     this.statuses(c, d, t, scale);
     if (d.flags & HURT) {
-      c.beginPath();
-      c.arc(d.x, d.y, r * 0.95, 0, TAU);
-      c.fillStyle = 'rgba(255,40,30,0.38)';
-      c.fill();
+      c.globalAlpha = alpha * 0.38;
+      put(c, TINT.hurt, d.x, d.y, r * 0.95);
     }
     if (d.flags & BURNING) {
-      c.beginPath();
-      c.arc(d.x, d.y, r * 0.95, 0, TAU);
-      c.fillStyle = `rgba(255,110,20,${0.25 + Math.sin(t * 12) * 0.1})`;
-      c.fill();
+      c.globalAlpha = alpha * (0.25 + Math.sin(t * 12) * 0.1);
+      put(c, TINT.burning, d.x, d.y, r * 0.95);
     }
     if (d.flags & GUARDED) {
-      c.strokeStyle = `rgba(255,255,255,${0.45 + Math.sin(t * 10) * 0.25})`;
-      c.lineWidth = 3;
-      c.beginPath();
-      c.arc(d.x, d.y, r + 8, 0, TAU);
-      c.stroke();
+      c.globalAlpha = alpha * (0.45 + Math.sin(t * 10) * 0.25);
+      put(c, RING.white, d.x, d.y, r + 8);
     }
-    if (alpha !== 1) c.globalAlpha = 1;
+    c.globalAlpha = 1;
   }
 
   /** What a creature suffers, drawn on it: fire, poison, bleeding, ink, frost, ice, stone, lightning, stars, fear. */
@@ -436,154 +452,67 @@ export class View {
     const f = d.flags;
     const r = d.s.r;
     const px = 1 / scale;
-    const tint = (color: string): void => {
-      c.beginPath();
-      c.arc(d.x, d.y, r * 0.95, 0, TAU);
-      c.fillStyle = color;
-      c.fill();
-    };
     const somewhere = (): [number, number] => {
       const a = Math.random() * TAU;
       const k = Math.random() * r * 0.8;
       return [d.x + Math.cos(a) * k, d.y + Math.sin(a) * k];
     };
-    const rim = (color: string): void => {
-      c.beginPath();
-      c.arc(d.x, d.y, r * 1.02, 0, TAU);
-      c.lineWidth = Math.max(2.5 * px, r * 0.06);
-      c.strokeStyle = color;
-      c.stroke();
+    const tint = (k: Cell, a: number): void => {
+      c.globalAlpha = a;
+      put(c, k, d.x, d.y, r * 0.95);
+    };
+    const rim = (k: Cell, a: number): void => {
+      c.globalAlpha = a;
+      put(c, k, d.x, d.y, r * 1.02);
     };
     if (f & POISONED) {
-      tint(`rgba(110,220,60,${0.28 + Math.sin(t * 6 + d.id) * 0.1})`);
-      rim('rgba(120,230,60,0.85)');
+      tint(TINT.poison, 0.28 + Math.sin(t * 6 + d.id) * 0.1);
+      rim(RING.poison, 0.85);
       if (Math.random() < 0.5) this.fx.emit('venom', ...somewhere(), 1, 20);
     }
     if (f & BLEEDING) { // gashes, and drops falling
-      c.strokeStyle = 'rgba(200,20,30,0.85)';
-      c.lineWidth = Math.max(2.5 * px, r * 0.07);
-      c.lineCap = 'round';
-      c.beginPath();
-      for (const k of [-0.25, 0.05, 0.35]) {
-        c.moveTo(d.x + r * (k - 0.2), d.y - r * 0.35);
-        c.lineTo(d.x + r * (k + 0.1), d.y + r * 0.2);
-      }
-      c.stroke();
+      c.globalAlpha = 0.85;
+      c.fillStyle = '#c8141e';
+      for (let k = -0.25; k < 0.4; k += 0.3) this.line(c, d.x + r * (k - 0.2), d.y - r * 0.35, Math.atan2(0.55, 0.3), r * 0.626, Math.max(2.5 * px, r * 0.07));
       if (Math.random() < 0.6) this.fx.emit('blood', ...somewhere(), 1, 25);
     }
     if (f & CHILLED && !(f & FROZEN)) {
-      tint('rgba(170,230,255,0.38)');
-      rim('rgba(200,240,255,0.95)');
+      tint(TINT.chill, 0.38);
+      rim(RING.chill, 0.95);
       if (Math.random() < 0.25) this.fx.emit('frost', ...somewhere(), 1, 15);
     }
     if (f & BLINDED) { // ink over its eyes
       const hx = d.x + Math.cos(d.a) * r * 0.5;
       const hy = d.y + Math.sin(d.a) * r * 0.5;
-      c.fillStyle = 'rgba(38,18,58,0.85)';
+      c.globalAlpha = 0.85;
       for (let k = 0; k < 5; k++) {
         const a = d.id + k * 1.7 + Math.sin(t * 2 + k) * 0.2;
-        c.beginPath();
-        c.arc(hx + Math.cos(a) * r * 0.22, hy + Math.sin(a) * r * 0.22, r * (0.2 + (k % 2) * 0.08), 0, TAU);
-        c.fill();
+        put(c, TINT.ink, hx + Math.cos(a) * r * 0.22, hy + Math.sin(a) * r * 0.22, r * (0.2 + (k % 2) * 0.08));
       }
       if (Math.random() < 0.08) this.fx.emit('ink', hx, hy, 1, 15);
     }
-    if (f & FROZEN) { // a block of ice
-      c.save();
-      c.translate(d.x, d.y);
-      c.rotate(d.a);
-      c.beginPath();
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * TAU + Math.PI / 6;
-        c.lineTo(Math.cos(a) * r * 1.3, Math.sin(a) * r * 1.15);
-      }
-      c.closePath();
-      c.fillStyle = 'rgba(200,240,255,0.5)';
-      c.fill();
-      c.lineWidth = Math.max(2 * px, r * 0.06);
-      c.strokeStyle = 'rgba(255,255,255,0.9)';
-      c.stroke();
-      c.beginPath(); // glints
-      c.moveTo(-r * 0.7, -r * 0.55);
-      c.lineTo(-r * 0.3, -r * 0.8);
-      c.moveTo(-r * 0.75, -r * 0.3);
-      c.lineTo(-r * 0.55, -r * 0.42);
-      c.stroke();
-      c.restore();
-    }
-    if (f & STONE) { // cracks in the stone
-      c.strokeStyle = 'rgba(40,40,40,0.55)';
-      c.lineWidth = Math.max(1.5 * px, r * 0.04);
-      c.beginPath();
-      for (let k = 0; k < 3; k++) {
-        const a = d.id + k * 2.1;
-        c.moveTo(d.x + Math.cos(a) * r * 0.1, d.y + Math.sin(a) * r * 0.1);
-        c.lineTo(d.x + Math.cos(a + 0.3) * r * 0.45, d.y + Math.sin(a + 0.3) * r * 0.45);
-        c.lineTo(d.x + Math.cos(a - 0.1) * r * 0.75, d.y + Math.sin(a - 0.1) * r * 0.75);
-      }
-      c.stroke();
-    } else if (f & SHOCKED) { // lightning crawling over it
-      tint(`rgba(255,240,120,${0.15 + Math.random() * 0.15})`);
-      c.save();
-      c.lineCap = 'round';
-      for (let k = 0; k < 3; k++) {
-        const a = Math.random() * TAU;
-        c.beginPath();
-        for (let s = 0; s <= 4; s++) {
-          const q = a + s * 0.45;
-          const rr = r * (0.9 + (Math.random() - 0.5) * 0.4);
-          c.lineTo(d.x + Math.cos(q) * rr, d.y + Math.sin(q) * rr);
-        }
-        c.strokeStyle = '#ffe84a';
-        c.lineWidth = Math.max(3 * px, r * 0.08);
-        c.stroke();
-        c.strokeStyle = '#ffffff';
-        c.lineWidth = Math.max(1.2 * px, r * 0.03);
-        c.stroke();
-      }
-      c.restore();
-    } else if (f & STUNNED) this.stars(c, d, t, '#ffffff', 4, scale); // squeezed breathless
-    if (f & DAZED) this.stars(c, d, t, '#ffe45a', 3, scale);
+    c.globalAlpha = 1;
+    if (f & FROZEN) this.turned(c, FROZEN_BLOCK, d.x, d.y, d.a, r); // a block of ice
+    if (f & STONE) this.turned(c, CRACKS, d.x, d.y, d.id, r); // cracks in the stone
+    else if (f & SHOCKED) { // lightning crawling over it
+      tint(TINT.shock, 0.15 + Math.random() * 0.15);
+      c.globalAlpha = 1;
+      for (let k = 0; k < 3; k++) this.turned(c, SHOCK[(Math.random() * SHOCK.length) | 0]!, d.x, d.y, Math.random() * TAU, r);
+    } else if (f & STUNNED) this.stars(c, d, t, STAR_WHITE, 4, scale); // squeezed breathless
+    if (f & DAZED) this.stars(c, d, t, STAR_GOLD, 3, scale);
     if (f & FEARED) { // a "!" over its head
-      const bob = Math.sin(t * 8 + d.id) * 3 * px;
-      const x = d.x;
-      const y = d.y - r - 16 * px + bob;
-      c.beginPath();
-      c.arc(x, y, 9 * px, 0, TAU);
-      c.fillStyle = '#8a5ad8';
-      c.fill();
-      c.lineWidth = 2 * px;
-      c.strokeStyle = '#ffffff';
-      c.stroke();
-      c.fillStyle = '#ffffff';
-      c.font = `900 ${13 * px}px ui-rounded, "Nunito", system-ui, sans-serif`;
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText('!', x, y + px);
+      put(c, FEAR, d.x, d.y - r - 16 * px + Math.sin(t * 8 + d.id) * 3 * px, px);
       if (Math.random() < 0.1) this.fx.emit('water', d.x + Math.cos(d.a) * r * 0.5, d.y - r * 0.4, 1, 40, 1.2, -Math.PI / 2);
     }
   }
 
   /** Stars circling a creature's head. */
-  private stars(c: CanvasRenderingContext2D, d: Drawn, t: number, color: string, n: number, scale: number): void {
+  private stars(c: CanvasRenderingContext2D, d: Drawn, t: number, star: Cell, n: number, scale: number): void {
     const r = d.s.r;
     const size = Math.max(1, r / 40, 1 / scale); // never smaller than a few pixels on screen
     for (let k = 0; k < n; k++) {
       const a = t * 5 + (k * TAU) / n;
-      const sx = d.x + Math.cos(d.a) * r * 0.4 + Math.cos(a) * r * 0.55;
-      const sy = d.y + Math.sin(d.a) * r * 0.4 + Math.sin(a) * r * 0.3;
-      c.beginPath();
-      for (let m = 0; m < 10; m++) {
-        const sa = (m / 10) * TAU - Math.PI / 2;
-        const sr = (m % 2 ? 2.5 : 6) * size;
-        c.lineTo(sx + Math.cos(sa) * sr, sy + Math.sin(sa) * sr);
-      }
-      c.closePath();
-      c.fillStyle = color;
-      c.fill();
-      c.lineWidth = 1;
-      c.strokeStyle = 'rgba(60,40,10,0.5)';
-      c.stroke();
+      put(c, star, d.x + Math.cos(d.a) * r * 0.4 + Math.cos(a) * r * 0.55, d.y + Math.sin(d.a) * r * 0.4 + Math.sin(a) * r * 0.3, size);
     }
   }
 
@@ -595,27 +524,24 @@ export class View {
     g.addColorStop(1, `rgba(22,10,34,${0.97 * k})`);
     c.fillStyle = g;
     c.fillRect(0, 0, w, h);
-    c.fillStyle = `rgba(22,10,34,${0.9 * k})`;
+    c.globalAlpha = 0.9 * k;
     for (let i = 0; i < 22; i++) { // a ragged edge of blots round what it can see
       const a = (i / 22) * TAU + Math.sin(t * 0.8 + i) * 0.05;
       const d = clear * (1.3 + Math.sin(i * 2.3) * 0.08);
-      c.beginPath();
-      c.arc(sx + Math.cos(a) * d, sy + Math.sin(a) * d, clear * (0.3 + (i % 3) * 0.05), 0, TAU);
-      c.fill();
+      put(c, TINT.screenInk, sx + Math.cos(a) * d, sy + Math.sin(a) * d, clear * (0.3 + (i % 3) * 0.05));
     }
+    c.globalAlpha = 1;
   }
 
   /** Where a diver is, seen from the surface: rings spreading on the water and a few bubbles. */
   private ripples(c: CanvasRenderingContext2D, d: Drawn, t: number): void {
     const r = d.s.r;
-    c.lineWidth = 2;
     for (let k = 0; k < 2; k++) {
       const p = (t * 0.6 + k * 0.5 + d.id * 0.37) % 1;
-      c.beginPath();
-      c.ellipse(d.x, d.y, r * (0.4 + p), r * (0.3 + p * 0.75), 0, 0, TAU);
-      c.strokeStyle = `rgba(230,248,255,${0.35 * (1 - p)})`;
-      c.stroke();
+      c.globalAlpha = 0.35 * (1 - p);
+      this.turned(c, RING.white, d.x, d.y, 0, r * (0.4 + p), r * (0.3 + p * 0.75));
     }
+    c.globalAlpha = 1;
     if (Math.random() < 0.05) this.fx.emit('water', d.x + (Math.random() - 0.5) * r, d.y + (Math.random() - 0.5) * r, 1, 8);
   }
 

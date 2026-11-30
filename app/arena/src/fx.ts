@@ -156,6 +156,27 @@ function placeIn(c: CanvasRenderingContext2D, cam: Camera, k: Cell, ax: number, 
   c.drawImage(sheet, k.sx, k.sy, k.sw, k.sh, k.x, k.y, k.w, k.h);
 }
 
+/** A stroke w wide from x0, y0 to x1, y1 in the current fill, its ends run on by half its width: a turned rect. */
+function bar(c: CanvasRenderingContext2D, cam: Camera, x0: number, y0: number, x1: number, y1: number, w: number): void {
+  const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+  const ux = (x1 - x0) / len;
+  const uy = (y1 - y0) / len;
+  c.setTransform(cam.k * ux, cam.k * uy, -cam.k * uy, cam.k * ux, cam.k * x0 + cam.e, cam.k * y0 + cam.f);
+  c.fillRect(-w / 2, -w / 2, len + w, w);
+}
+
+const ringCells = new Map<string, Cell>();
+const armCells = new Map<string, Cell>();
+const dotCells = new Map<string, Cell>();
+/** A colour's baked ring (a stroke 0.06 of its radius), a pull's spiral arm or a dot, by `prefix`. */
+function shapeOf(cache: Map<string, Cell>, prefix: string, color: string): Cell {
+  let k = cache.get(color);
+  if (!k) cache.set(color, (k = cell(`${prefix}:${color}`)));
+  return k;
+}
+/** A bolt's strokes, under it to over it: width, colour (its own where empty) and alpha; the first is its glow. */
+const BOLT_STROKES: [number, string, number][] = [[14, '', 0.3], [5, '', 1], [2, '#ffffff', 1]];
+
 export class Fx {
   private parts: Particle[] = [];
   private rings: Ring[] = [];
@@ -163,6 +184,7 @@ export class Fx {
   private cracks: Crack[] = [];
   private dents: Dent[] = [];
   private bolts: Bolt[] = [];
+  private screen: Camera = { k: 1, e: 0, f: 0 }; // the screen as a camera, for the storm's lightning
   private trails = new Map<number, { x: number; y: number }[]>();
   private flakes: Flake[] = [];
   private weatherKind: Weather = null;
@@ -282,7 +304,7 @@ export class Fx {
   }
 
   /** What happens on the ground: dents, cracks, shockwaves and vortices, under the creatures. */
-  drawGround(c: CanvasRenderingContext2D, t: number, at: (id: number) => { x: number; y: number } | undefined): void {
+  drawGround(c: CanvasRenderingContext2D, cam: Camera, t: number, at: (id: number) => { x: number; y: number } | undefined): void {
     keep(this.dents, (d) => {
       const p = (t - d.t0) / 1.1;
       if (p >= 1) return false;
@@ -297,24 +319,25 @@ export class Fx {
       c.globalAlpha = 1 - p;
       c.strokeStyle = k.color;
       c.lineWidth = 4 * (1 - p) + 1;
-      c.lineCap = 'round';
-      for (const a of k.angles) {
-        const grow = Math.min(1, p * 5);
-        c.beginPath();
-        c.moveTo(k.x, k.y);
+      c.fillStyle = k.color;
+      const width = 4 * (1 - p) + 1;
+      const grow = Math.min(1, p * 5);
+      for (const a of k.angles) { // each crack four strokes out from the middle
         let x = k.x;
         let y = k.y;
         for (let s = 1; s <= 4; s++) {
           const d = k.len * grow * (s / 4);
-          x = k.x + Math.cos(a + Math.sin(s * 3 + a) * 0.18) * d;
-          y = k.y + Math.sin(a + Math.sin(s * 3 + a) * 0.18) * d;
-          c.lineTo(x, y);
+          const nx = k.x + Math.cos(a + Math.sin(s * 3 + a) * 0.18) * d;
+          const ny = k.y + Math.sin(a + Math.sin(s * 3 + a) * 0.18) * d;
+          bar(c, cam, x, y, nx, ny, width);
+          x = nx;
+          y = ny;
         }
-        c.stroke();
       }
       c.globalAlpha = 1;
       return true;
     });
+    c.setTransform(cam.k, 0, 0, cam.k, cam.e, cam.f);
     this.drawRings(c, t, at, true);
     keep(this.vortices, (v) => {
       const p = (t - v.t0) / v.dur;
@@ -324,26 +347,16 @@ export class Fx {
       const y = pos?.y ?? v.y;
       const [main, light] = STYLE_COLOR[v.style] ?? ['#fff', '#fff'];
       const r = v.r * (1 - p * 0.75);
-      c.lineCap = 'round';
-      for (let k = 0; k < v.arms; k++) {
+      c.globalAlpha = (1 - p) * 0.8;
+      for (let k = 0; k < v.arms; k++) { // each arm the baked spiral, turned to where it starts
         const start = (k / v.arms) * TAU + t * 7;
-        c.globalAlpha = (1 - p) * 0.8;
-        c.strokeStyle = k % 2 ? main : light;
-        c.lineWidth = 6 * (1 - p) + 2;
-        c.beginPath();
-        for (let s = 0; s <= 24; s++) {
-          const f = s / 24;
-          const a = start + f * 4.2;
-          const d = r * (1 - f * 0.85);
-          c.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
-        }
-        c.stroke();
+        const ax = Math.cos(start) * r;
+        const ay = Math.sin(start) * r;
+        placeIn(c, cam, shapeOf(armCells, 'arm', k % 2 ? main : light), ax, ay, -ay, ax, x, y);
       }
+      c.setTransform(cam.k, 0, 0, cam.k, cam.e, cam.f);
       c.globalAlpha = (1 - p) * 0.25;
-      c.beginPath();
-      c.arc(x, y, r, 0, TAU);
-      c.fillStyle = main;
-      c.fill();
+      put(c, shapeOf(dotCells, 'dot', main), x, y, r);
       c.globalAlpha = 1;
       return true;
     });
@@ -356,18 +369,13 @@ export class Fx {
     keep(this.bolts, (b) => {
       const p = (now - b.t0) / 0.25;
       if (p >= 1) return false;
-      c.save();
-      c.globalAlpha = 1 - p;
-      c.shadowColor = b.color;
-      c.shadowBlur = 12;
-      for (const [w, color] of [[5, b.color], [2, '#ffffff']] as const) {
-        c.strokeStyle = color;
-        c.lineWidth = w;
-        c.beginPath();
-        for (const [x, y] of b.pts) c.lineTo(x, y);
-        c.stroke();
+      for (const [w, color, a] of BOLT_STROKES) { // its glow, then its colour, then its white core
+        c.globalAlpha = (1 - p) * a;
+        c.fillStyle = color || b.color;
+        for (let i = 1; i < b.pts.length; i++) bar(c, cam, b.pts[i - 1]![0], b.pts[i - 1]![1], b.pts[i]![0], b.pts[i]![1], w);
       }
-      c.restore();
+      c.globalAlpha = 1;
+      c.setTransform(cam.k, 0, 0, cam.k, cam.e, cam.f);
       return true;
     });
     let turned = false; // a streak set its own transform
@@ -433,12 +441,8 @@ export class Fx {
       const x = pos?.x ?? g.x;
       const y = pos?.y ?? g.y;
       const ease = 1 - (1 - p) * (1 - p);
-      c.globalAlpha = (1 - p) * 0.85;
-      c.strokeStyle = g.color;
-      c.lineWidth = g.width * (1 - p) + 1.5;
-      c.beginPath();
-      c.arc(x, y, Math.max(1, g.r0 + (g.r1 - g.r0) * ease), 0, TAU);
-      c.stroke();
+      c.globalAlpha = (1 - p) * 0.85; // shortcut: the baked ring's stroke is 0.06 of its radius, not g.width; bake rings by width if a wide one reads thin
+      put(c, shapeOf(ringCells, 'ring', g.color), x, y, Math.max(1, g.r0 + (g.r1 - g.r0) * ease));
       c.globalAlpha = 1;
       return true;
     });
@@ -447,7 +451,7 @@ export class Fx {
   /** The weather where the camera is, over the whole screen: snow in Frostmarch, fireflies in Mirewood, and in the
    * Titan's Rift whatever its apex brings: a blizzard, rising embers, a thunderstorm, rain, or a misty bog. Snow, driven
    * snow and rain are baked tiles, two layers scrolling at their speeds; fireflies and mist are cells. */
-  weather(c: CanvasRenderingContext2D, w: number, h: number, kind: Weather, t: number, dt: number): void {
+  weather(c: CanvasRenderingContext2D, w: number, h: number, dpr: number, kind: Weather, t: number, dt: number): void {
     if (kind !== this.weatherKind) {
       this.weatherKind = kind;
       this.flakes = [];
@@ -518,12 +522,10 @@ export class Fx {
         c.fillStyle = `rgba(235,240,255,${0.32 * this.flash})`;
         c.fillRect(0, 0, w, h);
         if (this.flash > 0.6) {
-          c.strokeStyle = 'rgba(255,250,210,0.95)';
-          c.lineWidth = 4;
-          c.lineCap = 'round';
-          c.beginPath();
-          for (const [x, y] of this.bolt) c.lineTo(x, y);
-          c.stroke();
+          this.screen.k = dpr;
+          c.fillStyle = 'rgba(255,250,210,0.95)';
+          for (let i = 1; i < this.bolt.length; i++) bar(c, this.screen, this.bolt[i - 1]![0], this.bolt[i - 1]![1], this.bolt[i]![0], this.bolt[i]![1], 4);
+          c.setTransform(dpr, 0, 0, dpr, 0, 0);
         }
         this.flash = Math.max(0, this.flash - dt * 2.5);
       }

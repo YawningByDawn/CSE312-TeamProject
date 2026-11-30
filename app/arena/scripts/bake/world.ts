@@ -1,9 +1,8 @@
 // The world's painters, run offline by bake.cjs in a browser: every picture of the world that is the same on every map
 // (the ground's tiles, ferns, kelp, food, the places food grows, effects, weather, the crown) painted once and packed
 // into art/ (art/world.png and its cells in art/world.json; each pattern tile and weather tile its own PNG). The game
-// places these pictures and never paints them. What depends on the map the server sends (the coast, the borders, the
-// river and lake, ponds, tar, lava, ice and crags, each laid out at random) is composed from them as it comes into view
-// (src/ground.ts).
+// places these pictures and never paints them. The map the server lays out at random (the coast, the borders, the river
+// and lake, ponds, tar, lava, ice and crags) is these tiles and cells placed where the map has them (src/ground.ts).
 import creatures from '../../src/creatures/creatures.json';
 import { STYLE_COLOR } from '../../src/palette';
 
@@ -101,7 +100,9 @@ function tile(name: string, base: string, seed: number, paint: (g: Ctx, rnd: () 
   g.fillRect(0, 0, TILE, TILE);
   paint(g, seeded(seed));
   tiles[`tile-${name}`] = cv.toDataURL('image/png');
+  tileCanvas[name] = cv;
 }
+const tileCanvas: Record<string, HTMLCanvasElement> = {};
 
 function blotches(g: Ctx, rnd: () => number, colors: string[], n: number, size: number): void {
   for (let i = 0; i < n; i++) {
@@ -980,6 +981,361 @@ function sources(data: Record<string, unknown>): void {
   data.source = { r: SOURCE_R, tree: TREE_FRAMES, ripple: RIPPLE_FRAMES };
 }
 
+// ---- what effects and statuses put on and round creatures, its radius a unit: rings (a stroke 0.06 wide), a pull's
+// spiral arm, tints, a block of ice, cracks in stone, lightning, stars, the "!" of fear
+
+const RING_K = 40;
+const TINTS = ['255,40,30', '255,110,20', '110,220,60', '170,230,255', '255,240,120', '20,70,130', '38,18,58', '22,10,34'];
+
+function statusCells(styled: Set<string>): void {
+  for (const color of new Set([...styled, '#78e63c', '#c8f0ff'])) {
+    ring(`ring:${color}`, RING_K, 1, 0.06, color);
+    cell(`arm:${color}`, RING_K, -1.1, -1.1, 1.1, 1.1, (g) => { // from the rim in to the middle, 4.2 radians round
+      g.beginPath();
+      for (let s = 0; s <= 24; s++) g.lineTo(Math.cos((s / 24) * 4.2) * (1 - (s / 24) * 0.85), Math.sin((s / 24) * 4.2) * (1 - (s / 24) * 0.85));
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.lineWidth = 0.06;
+      g.strokeStyle = color;
+      g.stroke();
+    });
+  }
+  for (const rgb of TINTS) cell(`tint:${rgb}`, 32, -1.05, -1.05, 1.05, 1.05, (g) => disc(g, 0, 0, 1, `rgb(${rgb})`));
+  cell('ring:dash', RING_K, -1.1, -1.1, 1.1, 1.1, (g) => { // a hidden creature's own outline: 24 dashes
+    g.setLineDash([TAU / 48, TAU / 48]);
+    g.beginPath();
+    g.arc(0, 0, 1, 0, TAU);
+    g.lineWidth = 0.05;
+    g.strokeStyle = '#ffffff';
+    g.stroke();
+  });
+  cell('frozen', RING_K, -1.4, -1.3, 1.4, 1.3, (g) => { // a block of ice, facing along x
+    g.beginPath();
+    for (let k = 0; k < 6; k++) g.lineTo(Math.cos((k / 6) * TAU + Math.PI / 6) * 1.3, Math.sin((k / 6) * TAU + Math.PI / 6) * 1.15);
+    g.closePath();
+    g.fillStyle = 'rgba(200,240,255,0.5)';
+    g.fill();
+    g.lineWidth = 0.06;
+    g.strokeStyle = 'rgba(255,255,255,0.9)';
+    g.stroke();
+    g.beginPath(); // glints
+    g.moveTo(-0.7, -0.55);
+    g.lineTo(-0.3, -0.8);
+    g.moveTo(-0.75, -0.3);
+    g.lineTo(-0.55, -0.42);
+    g.stroke();
+  });
+  cell('cracks', RING_K, -0.9, -0.9, 0.9, 0.9, (g) => { // cracks in stone, the first along x
+    g.strokeStyle = 'rgba(40,40,40,0.55)';
+    g.lineWidth = 0.04;
+    g.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const a = k * 2.1;
+      g.moveTo(Math.cos(a) * 0.1, Math.sin(a) * 0.1);
+      g.lineTo(Math.cos(a + 0.3) * 0.45, Math.sin(a + 0.3) * 0.45);
+      g.lineTo(Math.cos(a - 0.1) * 0.75, Math.sin(a - 0.1) * 0.75);
+    }
+    g.stroke();
+  });
+  for (let v = 0; v < 4; v++) { // lightning crawling a little way round a creature's rim, from angle 0
+    const rnd = seeded(40 + v);
+    cell(`shock:${v}`, RING_K, -1.3, -1.3, 1.3, 1.3, (g) => {
+      g.beginPath();
+      for (let s = 0; s <= 4; s++) g.lineTo(Math.cos(s * 0.45) * (0.9 + (rnd() - 0.5) * 0.4), Math.sin(s * 0.45) * (0.9 + (rnd() - 0.5) * 0.4));
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.strokeStyle = '#ffe84a';
+      g.lineWidth = 0.08;
+      g.stroke();
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 0.03;
+      g.stroke();
+    });
+  }
+  for (const color of ['#ffffff', '#ffe45a']) { // a star of radius 6 px, its rim 1 px
+    cell(`star:${color}`, 4, -8, -8, 8, 8, (g) => {
+      g.beginPath();
+      for (let m = 0; m < 10; m++) g.lineTo(Math.cos((m / 10) * TAU - Math.PI / 2) * (m % 2 ? 2.5 : 6), Math.sin((m / 10) * TAU - Math.PI / 2) * (m % 2 ? 2.5 : 6));
+      g.closePath();
+      g.fillStyle = color;
+      g.fill();
+      g.lineWidth = 1;
+      g.strokeStyle = 'rgba(60,40,10,0.5)';
+      g.stroke();
+    });
+  }
+  cell('fear', 4, -12, -12, 12, 12, (g) => { // a "!" in a purple disc 9 px round
+    disc(g, 0, 0, 9, '#8a5ad8');
+    g.lineWidth = 2;
+    g.strokeStyle = '#ffffff';
+    g.stroke();
+    g.fillStyle = '#ffffff';
+    g.font = '900 13px ui-rounded, "Nunito", system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('!', 0, 1);
+  });
+}
+
+// ---- the map's pieces: a few of each feature at radius 1, placed scaled to each; the lake at its radius; the river's
+// and the beach's cross-sections and the Rift rim's glowing dashes, placed stretched along each stretch of them; the
+// Rift's stones; the border's dashes as two tiles
+
+const MAP = { pond: 2, tar: 3, lava: 3, ice: 3, rock: 2, reef: 2, riverHalf: 150, rimDash: 270, current: 380 };
+const ROCK_LOOK: Record<string, [string, string, string, string]> = {
+  // fill, edge, top, cracks
+  meadow: ['#9a958a', '#5e5a52', '#b5b0a4', '#7d786e'],
+  swamp: ['#7a8a6a', '#4a5a3e', '#8e9e7c', '#5a7a3a'],
+  volcano: ['#2e2834', '#15121a', '#463e50', '#8a7aa0'],
+  tundra: ['#9aa4ac', '#5a646c', '#c8d0d6', '#7a848c'],
+  rift: ['#4a3e5e', '#241c30', '#66587e', '#e8b84a'],
+};
+
+/** A lumpy outline round 0, 0: n + 1 points at (base + a sway of `sway` + up to `jitter` at random). */
+function lumpy(c: Ctx, n: number, base: number, sway: number, jitter: number, i: number, rnd: () => number): void {
+  c.beginPath();
+  for (let k = 0; k <= n; k++) {
+    const a = (k / n) * TAU;
+    const r = base + Math.sin(a * 3 + i) * sway + rnd() * jitter;
+    c.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  c.closePath();
+}
+
+const disc = (c: Ctx, x: number, y: number, r: number, fill: string | CanvasGradient | CanvasPattern): void => {
+  c.beginPath();
+  c.arc(x, y, r, 0, TAU);
+  c.fillStyle = fill;
+  c.fill();
+};
+
+function radial(c: Ctx, x0: number, y0: number, r0: number, r1: number, stops: [number, string][]): CanvasGradient {
+  const g = c.createRadialGradient(x0, y0, r0, 0, 0, r1);
+  for (const [at, color] of stops) g.addColorStop(at, color);
+  return g;
+}
+
+/** A pond, its lily pads (some in flower) on it; sizes in units are of a pond of radius 200. */
+function paintPond(g: Ctx, murky: boolean, v: number): void {
+  const R = 200;
+  disc(g, 0, 0, 1 + 12 / R, murky ? '#7a6e48' : '#d8c891');
+  disc(g, 0, 0, 1, radial(g, -0.2, -0.2, 0.1, 1, [[0, murky ? '#7a9a6a' : '#79c3e0'], [1, murky ? '#3e5a40' : '#3f90bd']]));
+  const rnd = seeded(1000 + v + (murky ? 7 : 0));
+  for (let k = 0; k < 4; k++) {
+    const a = rnd() * TAU;
+    const d = 0.45 + rnd() * 0.4;
+    const x = Math.cos(a) * d;
+    const y = Math.sin(a) * d;
+    const r = (12 + rnd() * 10) / R;
+    const notch = rnd() * TAU;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.arc(x, y, r, notch + 0.5, notch + TAU - 0.1);
+    g.closePath();
+    g.fillStyle = '#5aa04a';
+    g.fill();
+    if (rnd() < 0.5) disc(g, x + 3 / R, y - 3 / R, 4 / R, '#f6c5dc');
+  }
+}
+
+/** A crag on land in a biome's look, or a reef (look null): its shadow, a lumpy outline, a flat top, and cracks or
+ * coral; sizes in units are of a crag of radius 85. */
+function paintCrag(g: Ctx, look: string | null, v: number): void {
+  const R = 85;
+  const rnd = seeded((look ? 500 : 700) + v);
+  g.beginPath();
+  g.ellipse(10 / R, 14 / R, 1.02, 0.95, 0, 0, TAU);
+  g.fillStyle = look ? 'rgba(20,40,20,0.25)' : 'rgba(10,40,70,0.25)';
+  g.fill();
+  g.beginPath();
+  for (let n = 0; n <= 16; n++) {
+    const a = (n / 16) * TAU;
+    const r = 0.9 + rnd() * 0.12;
+    g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  g.closePath();
+  const l = look ? ROCK_LOOK[look]! : ['#e07a6a', '#9a4038', '#f0a08a', ''];
+  g.fillStyle = l[0]!;
+  g.fill();
+  g.strokeStyle = l[1]!;
+  g.lineWidth = 4 / R;
+  g.stroke();
+  disc(g, -0.12, -0.12, 0.68, l[2]!);
+  const oval = (x: number, y: number, rx: number, ry: number, a: number, fill: string): void => {
+    g.beginPath();
+    g.ellipse(x, y, rx, ry, a, 0, TAU);
+    g.fillStyle = fill;
+    g.fill();
+  };
+  if (look === 'tundra') oval(-0.2, -0.25, 0.5, 0.32, -0.3, '#f6fafc'); // a cap of snow
+  if (look === 'volcano') oval(-0.25, -0.3, 0.28, 0.08, -0.5, 'rgba(200,180,255,0.45)'); // a glassy gleam
+  if (!look) {
+    for (let n = 0; n < 9; n++) {
+      const a = rnd() * TAU;
+      const d = rnd() * 0.7;
+      disc(g, Math.cos(a) * d, Math.sin(a) * d, (5 + rnd() * 6) / R, ['#f6c26a', '#c86ad0', '#fff0e0'][n % 3]!);
+    }
+    return;
+  }
+  g.strokeStyle = l[3]!;
+  g.lineWidth = 2.5 / R;
+  for (let n = 0; n < 3; n++) {
+    const a = rnd() * TAU;
+    g.beginPath();
+    g.moveTo(Math.cos(a) * 0.15, Math.sin(a) * 0.15);
+    g.lineTo(Math.cos(a + 0.3) * 0.5, Math.sin(a + 0.3) * 0.5);
+    g.lineTo(Math.cos(a) * 0.75, Math.sin(a) * 0.75);
+    g.stroke();
+  }
+}
+
+/** An ice sheet, pale and glassy, with shine and cracks; sizes in units are of a sheet of radius 240. */
+function paintIce(g: Ctx, v: number): void {
+  const R = 240;
+  const rnd = seeded(1700 + v);
+  g.beginPath();
+  for (let k = 0; k <= 18; k++) {
+    const a = (k / 18) * TAU;
+    const r = 0.92 + rnd() * 0.1;
+    g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  g.closePath();
+  g.fillStyle = 'rgba(196,232,250,0.9)';
+  g.fill();
+  g.strokeStyle = '#9ccae4';
+  g.lineWidth = 5 / R;
+  g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.8)';
+  g.lineWidth = 6 / R;
+  g.lineCap = 'round';
+  for (let k = 0; k < 3; k++) {
+    const x = -0.4 + rnd() * 0.5;
+    const y = -0.4 + rnd() * 0.5;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + 0.25, y - 0.12);
+    g.stroke();
+  }
+  g.strokeStyle = '#a8d0e8';
+  g.lineWidth = 2 / R;
+  for (let k = 0; k < 4; k++) {
+    let x = rnd() - 0.5;
+    let y = rnd() - 0.5;
+    g.beginPath();
+    g.moveTo(x, y);
+    for (let n = 0; n < 3; n++) {
+      x += (rnd() - 0.5) * 0.4;
+      y += (rnd() - 0.5) * 0.4;
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+}
+
+/** Dashes along x from 0 to `len`, `on` long every `period`, `width` wide, in `color`. */
+function dashes(name: string, k: number, len: number, on: number, period: number, width: number, color: string): void {
+  const m = 2 / k;
+  cell(name, k, -m, -width / 2 - m, len + m, width / 2 + m, (g) => {
+    g.fillStyle = color;
+    for (let x = 0; x < len; x += period) g.fillRect(x, -width / 2, Math.min(on, len - x), width);
+  });
+}
+
+/** A cross-section: bands from the middle out, [half width, colour] widest first, `len` long. */
+function bands(name: string, k: number, len: number, list: [number, number, string][]): void {
+  const x0 = Math.min(...list.map(([a]) => a));
+  const x1 = Math.max(...list.map(([, b]) => b));
+  const m = 2 / k;
+  cell(name, k, x0 - m, -len / 2 - m, x1 + m, len / 2 + m, (g) => {
+    for (const [a, b, color] of list) {
+      g.fillStyle = color;
+      g.fillRect(a, -len / 2, b - a, len);
+    }
+  });
+}
+
+function mapPieces(data: Record<string, unknown>): void {
+  for (const murky of [false, true]) for (let v = 0; v < MAP.pond; v++) cell(`pond:${murky ? 'murky' : 'clear'}:${v}`, 160, -1.1, -1.1, 1.1, 1.1, (g) => paintPond(g, murky, v));
+  for (let v = 0; v < MAP.tar; v++) {
+    cell(`tar:${v}`, 120, -1.12, -1.12, 1.12, 1.12, (g) => {
+      lumpy(g, 24, 0.92, 0.05, 0.04, v, seeded(300 + v));
+      g.fillStyle = '#2a2018';
+      g.fill();
+      g.strokeStyle = '#6b5a3a';
+      g.lineWidth = 8 / 150;
+      g.stroke();
+      g.beginPath();
+      g.ellipse(-0.25, -0.3, 0.35, 0.12, -0.4, 0, TAU);
+      g.fillStyle = 'rgba(255,255,255,0.08)';
+      g.fill();
+    });
+  }
+  for (let v = 0; v < MAP.lava; v++) {
+    cell(`lava:${v}`, 110, -1.25, -1.25, 1.25, 1.25, (g) => { // its halo, its crust and its middle at its dimmest
+      disc(g, 0, 0, 1.22, radial(g, 0, 0, 0.9, 1.22, [[0, 'rgba(255,110,30,0.55)'], [1, 'rgba(255,110,30,0)']]));
+      lumpy(g, 22, 0.95, 0.04, 0.04, v, seeded(1500 + v));
+      g.fillStyle = '#2a1a14';
+      g.fill();
+      disc(g, 0, 0, 0.84, radial(g, 0, 0, 0.1, 0.85, [[0, 'rgb(255,210,80)'], [0.55, '#ff7a1a'], [1, '#b8340e']]));
+    });
+  }
+  cell('lava:crust', 200, -0.14, -0.1, 0.14, 0.1, (g) => {
+    g.beginPath();
+    g.ellipse(0, 0, 0.12, 0.07, 0, 0, TAU);
+    g.fillStyle = 'rgba(60,30,20,0.7)';
+    g.fill();
+  });
+  for (let v = 0; v < MAP.ice; v++) cell(`ice:${v}`, 120, -1.3, -1.3, 1.3, 1.3, (g) => paintIce(g, v));
+  for (const look of Object.keys(ROCK_LOOK)) for (let v = 0; v < MAP.rock; v++) cell(`rock:${look}:${v}`, 90, -1.15, -1.15, 1.3, 1.3, (g) => paintCrag(g, look, v));
+  for (let v = 0; v < MAP.reef; v++) cell(`reef:${v}`, 90, -1.15, -1.15, 1.3, 1.3, (g) => paintCrag(g, null, v));
+  cell('shadow:tree', 60, -1.15, -1.15, 1.15, 1.15, (g) => disc(g, 0, 0, 1.1, 'rgba(20,50,20,0.2)'));
+  cell('island', 180, -1.4, -1.4, 1.4, 1.4, (g) => { // foam, two bands of sand and grass; sizes in units of an island of 300
+    for (const [grow, fill] of [[110, 'rgba(255,255,255,0.35)'], [70, '#e8d6a2'], [40, '#d8c287']] as const) disc(g, 0, 0, 1 + grow / 300, fill);
+    const p = g.createPattern(tileCanvas.grass!, 'repeat')!;
+    p.setTransform(new DOMMatrix().scale(1 / 300));
+    disc(g, 0, 0, 1, p);
+  });
+  // the lake, its radius a unit: its shore of two sands, under the river, and its water, over it
+  cell('lake:shore', 182, -1.07, -1.07, 1.07, 1.07, (g) => {
+    disc(g, 0, 0, 1 + 28 / 520, '#e2cf98');
+    disc(g, 0, 0, 1 + 12 / 520, '#cfb97c');
+  });
+  cell('lake:water', 260, -1.02, -1.02, 1.02, 1.02, (g) => disc(g, 0, 0, 1, radial(g, 0, 0, 0.2, 1, [[0, '#1d6a9e'], [1, '#3f9ccb']])));
+  ring('ripple:lake', 190, 1, 3 / 312, 'rgb(220,245,255)'); // ripples on it and on ponds, in their radii, widths at their middle
+  ring('ripple:pond', 100, 1, 3 / 70, '#ffffff');
+  const h = MAP.riverHalf; // the river across, its middle at 0: two sands, its water and its light middle
+  bands('river', 0.6, 8, [[-h - 28, h + 28, '#e2cf98'], [-h - 11, h + 11, '#cfb97c'], [-h, h, '#3f9ccb'], [-h * 0.55, h * 0.55, '#56b0dc']]);
+  bands('beach', 1, 8, [[-130, -40, '#e8d6a2'], [-40, 0, '#d8c287'], [0, 4, 'rgba(255,255,255,0.75)']]); // west of the waterline
+  dashes('current', 1, MAP.current, 50, 160, 4, 'rgba(235,250,255,0.45)');
+  for (const [theme, rgb] of Object.entries(RIFT_GLOW)) dashes(`rim:${theme}`, 2, MAP.rimDash, 40, 64, 6, `rgb(${rgb})`);
+  glow('rift:glow', 85, 0.2, 1, 'rgba(255,120,30,0.14)', 'rgba(255,60,20,0.05)'); // the inferno's, its radius a unit
+  glow('rift:pulse', 85, 0.2, 1, 'rgba(255,120,30,0.16)', 'rgba(255,120,30,0)');
+  const stone = (name: string, fill: string, stroke: string | null, rx: number, ry: number): void =>
+    cell(name, 2, -rx - 3, -ry - 3, rx + 3, ry + 3, (g) => {
+      g.beginPath();
+      g.ellipse(0, 0, rx, ry, 0, 0, TAU);
+      g.fillStyle = fill;
+      g.fill();
+      if (!stroke) return;
+      g.strokeStyle = stroke;
+      g.lineWidth = 3;
+      g.stroke();
+    });
+  stone('stone:shadow', 'rgba(20,14,28,0.3)', null, 16, 11);
+  ['#5a4e6e', '#6a5c80', '#c8dce8', '#e4f0f6'].forEach((fill, i) => stone(`stone:${i}`, fill, '#2a2236', 15, 10));
+  // the world's dashed border, 18 wide, a dash of 26 every 44 from the corner at -9
+  for (const across of [false, true]) {
+    const cv = document.createElement('canvas');
+    cv.width = across ? 18 : 44;
+    cv.height = across ? 44 : 18;
+    const g = cv.getContext('2d')!;
+    g.fillStyle = '#3f6b37';
+    for (let u = 0; u < 44; u++) if ((u + 9) % 44 < 26) g.fillRect(across ? 0 : u, across ? u : 0, across ? 18 : 1, across ? 1 : 18);
+    tiles[across ? 'border-v' : 'border-h'] = cv.toDataURL('image/png');
+  }
+  data.map = MAP;
+}
+
 // ---- the Rift's runes, effects' particles, dents, a bog's mist, fireflies, the crown
 
 const RIFT_GLOW: Record<string, string> = { calm: '240,200,90', inferno: '255,110,30', blizzard: '255,255,255', flood: '170,230,255', bog: '190,210,90', storm: '255,236,110' };
@@ -1083,6 +1439,23 @@ function particles(data: Record<string, unknown>): void {
     g.fillStyle = 'rgba(230,255,150,0.9)';
     g.fill();
   });
+  statusCells(styled);
+  for (const color of ['#ffd23a', '#e070ff']) { // the HUD's arrow home, in px, pointing along x
+    cell(`arrow:${color}`, 4, -11, -14, 17, 14, (g) => {
+      g.beginPath();
+      g.moveTo(14, 0);
+      g.lineTo(-8, -11);
+      g.lineTo(-3, 0);
+      g.lineTo(-8, 11);
+      g.closePath();
+      g.fillStyle = color;
+      g.fill();
+      g.lineWidth = 2.5;
+      g.lineJoin = 'round'; // its tips' mitres stay in its box
+      g.strokeStyle = 'rgba(28,44,26,0.85)';
+      g.stroke();
+    });
+  }
   cell('crown', 4, -18, -24, 18, 4, (g) => { // a gold crown 22 px wide, its foot's middle at 0, 0
     const s = 11;
     g.beginPath();
@@ -1170,6 +1543,7 @@ window.__bake = () => {
   kelp(data);
   food(data);
   sources(data);
+  mapPieces(data);
   particles(data);
   weather();
   const { png, cells } = pack(2048);
