@@ -18,7 +18,12 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { launchBrowser, startSite, joinArena, collectConsole, ROOT } = require('./lib/browser.cjs');
-const { spikesOf, spikesText } = require('./lib/trace.cjs');
+const { spikesOf, spikesText, startTrace } = require('./lib/trace.cjs');
+
+/** Every step's bound: a healthy page takes a few seconds for any of them, and a swamped one fails here, not at the hang cap. */
+const BOUND_MS = 30000;
+const within = (what, p) =>
+  Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(`${what}: not done in ${BOUND_MS} ms`)), BOUND_MS).unref())]);
 
 /** The trace's categories: every thread's tasks, the main thread's by kind (script, GC, style, layout, paint), the GPU process, the compositors, the sync mark. */
 const TRACE = ['toplevel', 'devtools.timeline', 'blink.user_timing', 'gpu', 'viz', 'cc', 'disabled-by-default-gpu.service'];
@@ -134,19 +139,19 @@ async function play(page, ms) {
   const browser = await launchBrowser();
   const errors = [];
   const open = async (url, init) => {
-    const page = await browser.newPage({ viewport: { width: W, height: H } });
+    const page = await within('opening a page', browser.newPage({ viewport: { width: W, height: H } }));
     if (init) await page.addInitScript(init);
     errors.push(collectConsole(page));
-    await srv.login(page);
-    await page.goto(`${srv.url}/${url}`, { timeout: 120000 });
-    await page.waitForFunction(() => window.__gg, null, { timeout: 120000 });
-    await joinArena(page);
+    await within('logging in', srv.login(page));
+    await page.goto(`${srv.url}/${url}`, { timeout: BOUND_MS });
+    await page.waitForFunction(() => window.__gg, null, { timeout: BOUND_MS });
+    await joinArena(page, BOUND_MS);
     return page;
   };
   try {
     const plain = await open('', timeFrames);
     await play(plain, WARM_MS);
-    await browser.startTracing(plain, { categories: TRACE });
+    const stopTrace = await within('starting the trace', startTrace(browser, TRACE));
     const cpu0 = cpuTimes();
     // the mark's time on the page's clock and on the wall clock (a stall that keeps the wall clock's phase is not the page's)
     const [syncMs, wallMs] = await plain.evaluate((m) => {
@@ -162,9 +167,9 @@ async function play(page, ms) {
       return { t: Array.from(w.t.subarray(0, w.n)), c0: Array.from(w.c0.subarray(0, w.n)), cb: Array.from(w.cb.subarray(0, w.n)) };
     });
     Object.assign(vm, cpuUse(cpu0, cpuTimes()));
-    const raw = await browser.stopTracing();
-    fs.writeFileSync(path.join(OUT, 'trace.json.gz'), zlib.gzipSync(raw));
-    const parsed = JSON.parse(raw.toString());
+    const gz = await within('ending the trace', stopTrace());
+    fs.writeFileSync(path.join(OUT, 'trace.json.gz'), gz);
+    const parsed = JSON.parse(zlib.gunzipSync(gz).toString());
     const traced = spikesOf(Array.isArray(parsed) ? parsed : parsed.traceEvents, frames, syncMs, { sync: SYNC, wallMs });
     const res = await fetch(`${srv.url}/api/tick`);
     if (!res.ok) throw new Error(`/api/tick answered ${res.status}`);
@@ -206,8 +211,7 @@ async function play(page, ms) {
       + `alloc ${f.allocKB === null ? '-' : f.allocKB.toFixed(1)} KB/f, heap ${r.memory.heapMB.toFixed(1)} MB; top: `
       + r.functions.slice(0, 3).map((x) => `${x.name} ${x.ms.toFixed(3)}`).join(', '));
   } finally {
-    await browser.close();
-    await srv.stop();
+    await within('closing the browser', browser.close()).finally(() => srv.stop());
   }
   const bad = errors.flat();
   if (bad.length) {
