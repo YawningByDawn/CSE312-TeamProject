@@ -45,8 +45,9 @@ export type Node =
   | { bend: [u: number, step: number, wig: number, w: number, ph: number]; n: Node[][] }
   /** Feet, each cell c, planted (src/rig.ts plant) or pattering at rate, amp radii, each at its phase. */
   | { feet: { at: number[]; reach: number; wait: number[]; rate: number; amp: number; ph: number[] }; c: string }
-  /** A serpent's body from `from` to `to`, its segments' cells (sheen to one side, the middle, the other), then its head. */
-  | { snake: [from: number, to: number, amp: number]; segs: string[][]; head: Node[] }
+  /** A serpent's body from `from` to `to` in n pieces: a ribbon w thick at its head, in fill and stroke, the cells of
+   * what lies along each piece, then its head. */
+  | { snake: [from: number, to: number, amp: number, n: number]; body: [w: number, fill: string, stroke: string]; segs: string[]; head: Node[] }
   /** Parts set at local x on a serpent's body. */
   | { on: number; n: Node[] };
 
@@ -124,6 +125,61 @@ function lightCell(l: (Cell | undefined)[]): Cell | undefined {
   const det = a * d - b * c;
   const dir = Math.atan2((-b * LX + a * LY) / det, (d * LX - c * LY) / det); // the light, in the frame
   return l[((Math.round((dir / TAU) * LIGHTS) % LIGHTS) + LIGHTS) % LIGHTS];
+}
+
+/** This creature's serpent body, placed as the cell RIBBON: its line (src/rig.ts serpentLine) and its points' headings,
+ * its look, the light's direction in its frame and its ring's grown width, in its own units. */
+const RIBBON: Cell = [0, 0, 0, 0, 1, 0, 0];
+const rib = { a: new Float64Array(32), n: 0, w: 0, fill: '', stroke: '', lx: 0, ly: 0, grow: 0 };
+const RING_COLOR: Record<string, string> = { r: '#ff3b30', g: '#3ddc57' }; // as the bake's silhouettes (scripts/bake/creatures.ts)
+const RING_GROW = 3.5 / 0.8; // the silhouettes' growth, world units: RING css px at the view scale RING_AT
+
+/** Continues the path along the ribbon's edge `side(i)` across its line, i from i0 to i1, smoothly: a curve through
+ * each midpoint, bent at each point. */
+function edge(c: CanvasRenderingContext2D, side: (i: number) => number, i0: number, i1: number): void {
+  const x = (i: number): number => line[i * 2]! - Math.sin(rib.a[i]!) * side(i);
+  const y = (i: number): number => line[i * 2 + 1]! + Math.cos(rib.a[i]!) * side(i);
+  const s = Math.sign(i1 - i0);
+  c.lineTo(x(i0), y(i0));
+  for (let i = i0 + s; i !== i1; i += s) c.quadraticCurveTo(x(i), y(i), (x(i) + x(i + s)) / 2, (y(i) + y(i + s)) / 2);
+  c.lineTo(x(i1), y(i1));
+}
+
+/** The ribbon `half(i)` either side of a middle pushed `mid(i)` across the line, its tail end rounded, as the path. */
+function ribbonPath(c: CanvasRenderingContext2D, mid: (i: number) => number, half: (i: number) => number): void {
+  const n = rib.n;
+  c.beginPath();
+  edge(c, (i) => mid(i) + half(i), 0, n);
+  edge(c, (i) => mid(i) - half(i), n, 0);
+  const a = rib.a[0]!;
+  c.arc(line[0]! - Math.sin(a) * mid(0), line[1]! + Math.cos(a) * mid(0), half(0), a - Math.PI / 2, a + Math.PI / 2, true);
+  c.closePath();
+}
+
+/** Draws the serpent body under the transform `at` (6 numbers in mats): its ring, or itself and its sheen. */
+function ribbon(c: CanvasRenderingContext2D, at: number, ringKey: string): void {
+  const n = rib.n;
+  const half = (i: number): number => rib.w * (0.19 + (0.31 * i) / n);
+  c.save();
+  c.setTransform(mats[at]!, mats[at + 1]!, mats[at + 2]!, mats[at + 3]!, mats[at + 4]!, mats[at + 5]!);
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  ribbonPath(c, () => 0, half);
+  if (ringKey) {
+    c.strokeStyle = RING_COLOR[ringKey]!;
+    c.lineWidth = rib.grow * 2;
+    c.stroke();
+  } else {
+    c.fillStyle = rib.fill;
+    c.fill();
+    c.strokeStyle = rib.stroke;
+    c.lineWidth = 0.08;
+    c.stroke();
+    ribbonPath(c, (i) => (Math.cos(rib.a[i]!) * rib.ly - Math.sin(rib.a[i]!) * rib.lx) * half(i) * 0.45, (i) => half(i) * 0.22);
+    c.fillStyle = 'rgba(255,255,255,0.16)';
+    c.fill();
+  }
+  c.restore();
 }
 
 let ring = ''; // the rings' colour key this creature ('r' or 'g'), or ''
@@ -215,11 +271,22 @@ function walk(nodes: Node[]): void {
         top--;
       }
     } else if ('snake' in n) {
-      const [from, to, amp] = n.snake;
-      const segs = n.segs.length;
+      const [from, to, amp, segs] = n.snake;
       serpentLine(RIG, T, MV, from, to, amp, segs, line);
+      for (let i = 0; i <= segs; i++) {
+        const j = Math.max(0, i - 1);
+        const k = Math.min(segs, i + 1);
+        rib.a[i] = Math.atan2(line[k * 2 + 1]! - line[j * 2 + 1]!, line[k * 2]! - line[j * 2]!);
+      }
+      const o = top * 6;
+      const a = stack[o]!, b = stack[o + 1]!, c = stack[o + 2]!, d = stack[o + 3]!;
+      const det = a * d - b * c;
+      const dir = Math.atan2((-b * LX + a * LY) / det, (d * LX - c * LY) / det); // the light, in its frame
+      [rib.w, rib.fill, rib.stroke] = n.body;
+      Object.assign(rib, { n: segs, lx: Math.cos(dir), ly: Math.sin(dir) });
+      place(RIBBON);
       const nominal = (to - from) / segs;
-      for (let i = 0; i < segs; i++) {
+      for (let i = 0; i < n.segs.length; i++) {
         const x0 = line[i * 2]!;
         const y0 = line[i * 2 + 1]!;
         const dx = line[i * 2 + 2]! - x0;
@@ -228,10 +295,8 @@ function walk(nodes: Node[]): void {
         push();
         move(x0, y0);
         mul(dx / nominal, dy / nominal, -dy / len, dx / len, 0, 0);
-        // the light across the segment, as the world sees it: its sheen on that side
-        const o = top * 6;
-        const side = (stack[o + 2]! * LX + stack[o + 3]! * LY) / Math.hypot(stack[o + 2]!, stack[o + 3]!);
-        placeArt(n.segs[i]![side < -0.5 ? 0 : side > 0.5 ? 2 : 1]!, false);
+        move(-(from + nominal * i), 0); // a cell is anchored at the creature's origin: its piece back to the piece's start
+        placeArt(n.segs[i]!, false);
         top--;
       }
       const hx = line[segs * 2]!;
@@ -275,6 +340,11 @@ function lay(c: CanvasRenderingContext2D, stone: string): void {
   };
   if (ring) {
     for (let i = 0; i < count; i++) {
+      if (cells[i] === RIBBON) {
+        setAlpha(a0 * alphas[i]! * 0.95);
+        ribbon(c, i * 6, ring);
+        continue;
+      }
       const r = rings[i];
       if (!r) continue;
       setAlpha(a0 * alphas[i]! * 0.95);
@@ -284,7 +354,8 @@ function lay(c: CanvasRenderingContext2D, stone: string): void {
   if (stone) c.filter = stone;
   for (let i = 0; i < count; i++) {
     setAlpha(a0 * alphas[i]!);
-    draw(cells[i]!, i);
+    if (cells[i] === RIBBON) ribbon(c, i * 6, '');
+    else draw(cells[i]!, i);
   }
   if (stone) c.filter = 'none';
   setAlpha(a0);
@@ -340,6 +411,7 @@ export function drawAnimal(c: CanvasRenderingContext2D, name: string, x: number,
   ring = ringKey;
   lit = Math.hypot(stack[0]!, stack[1]!) >= 9; // too small to see its light: keep it cheap
   alpha = 1;
+  rib.grow = RING_GROW / r;
   count = 0;
   body = null;
   walk((M.species[name] ?? DEFAULT).parts);

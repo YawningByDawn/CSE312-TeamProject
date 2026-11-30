@@ -316,64 +316,27 @@ export function tailFin(c: Ctx, x: number, h: number, fill: string, stroke: stri
 /** The pieces a serpent's body is cut into, between SEGMENTS + 1 points. */
 export const SEGMENTS = 18;
 
-/** A long body from `from` (its tail end, behind) to `to` (its head), thick at the front and thin at the tail: snakes
- * and serpents. At run time it lies on its head's trail (src/rig.ts serpentLine), each of its SEGMENTS pieces placed
- * between two of its points, with a sheen on the side toward the light (painted on either side and in the middle).
- * `marks` paints what lies along it, given its straight body line; `head` the head in its own frame (the origin at the
- * head, facing +x). */
+/** A long body from `from` (its tail end, behind) to `to` (its head), `w` thick at the front and thin at the tail:
+ * snakes and serpents. At run time it lies on its head's trail (src/rig.ts serpentLine), drawn as one smooth ribbon in
+ * `fill` and `stroke` with a sheen toward the light (src/animals.ts ribbon). `marks` paints what lies along it, given its
+ * straight body line, baked a piece for each of its SEGMENTS and placed between two of its points; `head` the head in
+ * its own frame (the origin at the head, facing +x). */
 export function serpent(c: Ctx, from: number, to: number, w: number, fill: string, stroke: string, amp: number, head: () => void, marks?: (line: { x: number; y: number; a: number }[]) => void): void {
   const n = SEGMENTS;
   const pts: [number, number][] = [];
   for (let i = 0; i <= n; i++) pts.push([from + ((to - from) * i) / n, 0]);
   const line = bodyLine(pts);
-  const half = (i: number): number => w * (0.19 + (0.31 * i) / n);
-  const band = (k: number, s: number): void => { // a strip from the tail end to the head, its tail end round
-    c.beginPath();
-    c.moveTo(from, k * half(0) - s * half(0));
-    c.lineTo(to, k * half(n) - s * half(n));
-    c.lineTo(to, k * half(n) + s * half(n));
-    c.lineTo(from, k * half(0) + s * half(0));
-    c.arc(from, k * half(0), s * half(0), Math.PI / 2, (Math.PI * 3) / 2);
-    c.closePath();
-    lastEll.on = false;
-  };
-  const body = (sheen: number): void => {
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
-    c.lineWidth = 0.08;
-    band(0, 1);
-    paint(c, fill, stroke);
-    band(0.45 * sheen, 0.22);
-    fillWith(c, 'rgba(255,255,255,0.16)');
-    marks?.(line);
-  };
-  const segs: string[][] = [];
-  for (let i = 0; i < n; i++) {
-    const x0 = pts[i]![0];
-    const x1 = pts[i + 1]![0];
+  const segs = marks ? pts.slice(0, n).map(([x0], i) => rec().cell(() => {
     const lo = i === 0 ? from - 1 : x0;
-    const hi = i === n - 1 ? to + 1 : x1;
-    segs.push([-1, 0, 1].map((sheen) => rec().cell(() => {
-      // its own stretch of the body, cut square at its tail end, rounded at its head end so a bend shows no gap
-      c.save();
-      c.beginPath();
-      c.rect(lo, -2, hi - lo, 4);
-      c.clip();
-      body(sheen);
-      c.restore();
-      if (i < n - 1) {
-        c.save();
-        c.beginPath();
-        c.rect(x1, -2, 2, 4);
-        c.clip();
-        c.lineWidth = 0.08;
-        ell(c, x1, 0, half(i + 1), half(i + 1));
-        paint(c, fill, stroke);
-        c.restore();
-      }
-    }, x0)));
-  }
-  rec().add({ snake: [from, to, amp], segs, head: rec().into(head, true) });
+    const hi = i === n - 1 ? to + 1 : pts[i + 1]![0];
+    c.save();
+    c.beginPath();
+    c.rect(lo, -2, hi - lo, 4);
+    c.clip();
+    marks(line);
+    c.restore();
+  }, x0)) : [];
+  rec().add({ snake: [from, to, amp, n], body: [w, fill, stroke], segs, head: rec().into(head, true) });
 }
 
 /** Paints `part` (legs, wings) as set at local x on a serpent: moved and turned at run time to where x lies on its
