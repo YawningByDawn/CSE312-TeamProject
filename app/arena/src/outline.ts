@@ -37,8 +37,8 @@ export function beginSprite(c: Ctx, x: number, y: number, r: number, scale: numb
   return g;
 }
 
-/** Places the sprite on the screen under `c`'s current alpha, in `ring`'s outline. `filter` is for the body only. */
-export function endSprite(c: Ctx, ring: string, scale: number, filter = 'none'): void {
+/** Places the sprite on the screen under `c`'s current alpha, in `ring`'s outline; `stone` is a filter for the body only. */
+export function endSprite(c: Ctx, ring: string, scale: number, stone?: string): void {
   const m = c.getTransform();
   const w = WIDTH * (m.a / scale);
   const h = halo.g;
@@ -54,8 +54,8 @@ export function endSprite(c: Ctx, ring: string, scale: number, filter = 'none'):
   c.globalAlpha = alpha * 0.95;
   c.drawImage(halo.cv, 0, 0, side, side, ox, oy, side, side);
   c.globalAlpha = alpha;
-  c.filter = filter;
+  if (stone) c.filter = stone;
   c.drawImage(body.cv, 0, 0, side, side, ox, oy, side, side);
-  c.filter = 'none';
+  if (stone) c.filter = 'none';
   c.setTransform(m);
 }

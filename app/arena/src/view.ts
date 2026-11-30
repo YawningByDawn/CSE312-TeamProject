@@ -343,12 +343,12 @@ export class View {
     }
     const still = d.flags & (STUNNED | FROZEN); // a stopped creature does not breathe or step
     const shake = d.flags & FEARED ? Math.sin(t * 55 + d.id) * r * 0.05 : 0; // a frightened one trembles
-    const stone = d.flags & STONE ? 'grayscale(1) brightness(0.82) contrast(1.2)' : 'none';
+    const stone = d.flags & STONE ? 'grayscale(1) brightness(0.82) contrast(1.2)' : '';
     const g = ring ? beginSprite(c, d.x + shake, d.y, r, scale) : c;
-    if (!ring) c.filter = stone;
+    if (stone && !ring) c.filter = stone;
     drawAnimal(g, d.s.name, d.x + shake, d.y, r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, this.rig(d));
     if (ring) endSprite(c, ring, scale, stone);
-    else c.filter = 'none';
+    else if (stone) c.filter = 'none';
     this.statuses(c, d, t, scale);
     if (d.flags & HURT) {
       c.beginPath();
