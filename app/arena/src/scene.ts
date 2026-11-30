@@ -1,5 +1,5 @@
-import { bakeData, type Cell, cell, cellOrNull, put, sheet } from './art';
-import { biomeOf, coastRows, grass, inView, layoutOf, place, placeGround, type Rect, RIFT_RIM, riftMood, seeded, SIDES, SOURCE_R, TAU, touches, turned } from './ground';
+import { bakeData, type Cell, cell, cellOrNull, put } from './art';
+import { biomeOf, coastRows, grass, inView, layoutOf, placeGround, type Rect, RIFT_RIM, riftMood, seeded, SIDES, SOURCE_R, TAU, touches, turned } from './ground';
 import type { Circle, FoodKind, World } from './types';
 
 export { type Rect, setRiftTheme } from './ground';
@@ -20,7 +20,7 @@ const world = (c: Ctx, v: Rect): void => c.setTransform(v.k, 0, 0, v.k, -v.x0 * 
 /** Dashes along the current space's x from 0 to len, from `u` along a baked dash strip. */
 function dash(c: Ctx, k: Cell, u: number, len: number): void {
   const px = k.sw / k.w;
-  c.drawImage(sheet, k.sx + (u - k.x) * px, k.sy, len * px, k.sh, 0, k.y, len, k.h);
+  c.drawImage(k.img, k.sx + (u - k.x) * px, k.sy, len * px, k.sh, 0, k.y, len, k.h);
 }
 
 // ---- the ground
@@ -200,7 +200,7 @@ export function drawTerrain(c: Ctx, w: World, v: Rect, t: number): void {
     for (let k = 0; k < 5; k++) { // drifting crust
       const a = l[k * 2]! + t * 0.05 * (k % 2 ? 1 : -1);
       turned(c, v, p.x + Math.cos(a) * l[k * 2 + 1]!, p.y + Math.sin(a) * l[k * 2 + 1]!, a, p.r, p.r);
-      place(c, LAVA_CRUST);
+      put(c, LAVA_CRUST);
     }
     world(c, v);
     for (let b = 0; b < 4; b++) { // bubbles that swell and pop
@@ -313,7 +313,7 @@ export function drawKelp(c: Ctx, w: World, v: Rect, t: number): void {
       const uy = Math.sin(a - sway) * L;
       const across = ((k.r * 0.18) / (KELP.frondW * L)) * (sway < 0 ? -1 : 1); // the frond's width, and its mirror
       c.setTransform(m * ux, m * uy, -m * uy * across, m * ux * across, m * k.x + e, m * k.y + f);
-      place(c, cl);
+      put(c, cl);
     }
     c.setTransform(m, 0, 0, m, e, f);
     put(c, PODS[i % KELP.pods]!, k.x, k.y, k.r / KELP.r);

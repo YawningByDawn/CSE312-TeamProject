@@ -1,5 +1,5 @@
 import { BODY_COLOR, drawAnimal, drawShadow, type World as Placing } from './animals';
-import { type Cell, cell, put, sheet } from './art';
+import { type Cell, cell, put } from './art';
 import { Fx } from './fx';
 import { STYLE_COLOR } from './palette';
 import { type Rig, stepRig } from './rig';
@@ -198,7 +198,7 @@ export class View {
   /** A cell turned by a about x, y, scaled s; the context is left under the world's transform. */
   private turned(c: CanvasRenderingContext2D, k: Cell, x: number, y: number, a: number, s: number, sy = s): void {
     this.turn(c, x, y, a, s, sy);
-    c.drawImage(sheet, k.sx, k.sy, k.sw, k.sh, k.x, k.y, k.w, k.h);
+    put(c, k);
     const m = this.world;
     c.setTransform(m.k, 0, 0, m.k, m.e, m.f);
   }

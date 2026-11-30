@@ -1,4 +1,4 @@
-import { bakeData, type Cell, cell, put, sheet, tiles } from './art';
+import { bakeData, type Cell, cell, pattern, put, tile } from './art';
 import { biomeAt, coastX, riverDist } from './geo';
 import type { Biome, Circle, Theme, World } from './types';
 
@@ -248,18 +248,6 @@ export function layoutOf(w: World): Layout {
 
 // ---- placing
 
-const tile = (name: string): HTMLCanvasElement => {
-  const t = tiles.get(name);
-  if (!t) throw new Error(`no baked tile ${name}`);
-  return t;
-};
-const flat = new Map<string, CanvasPattern>();
-/** A tile repeating square to the world. */
-function tiled(c: Ctx, name: string): CanvasPattern {
-  let p = flat.get(name);
-  if (!p) flat.set(name, (p = c.createPattern(tile(name), 'repeat')!));
-  return p;
-}
 
 /** The tile for band i of a set of sheared bands (`key`), kept square to the world under the shear `shear` sets, made
  * once. */
@@ -294,12 +282,9 @@ export function turned(c: Ctx, v: Rect, x: number, y: number, a: number, sx: num
   c.setTransform(k * cos * sx, k * sin * sx, -k * sin * sy, k * cos * sy, k * x - v.x0 * k, k * y - v.y0 * k);
 }
 
-/** A cell placed with its origin at 0, 0 of the current space. */
-export const place = (c: Ctx, k: Cell): void => c.drawImage(sheet, k.sx, k.sy, k.sw, k.sh, k.x, k.y, k.w, k.h);
-
 /** A cross-section cell's middle row stretched over x, y to x + w, y + h of the current space. */
 const stretch = (c: Ctx, k: Cell, x: number, y: number, w: number, h: number): void =>
-  c.drawImage(sheet, k.sx, k.sy + k.sh / 2 - 0.5, k.sw, 1, x, y, w, h);
+  c.drawImage(k.img, k.sx, k.sy + k.sh / 2 - 0.5, k.sw, 1, x, y, w, h);
 
 const REGION_TILE: Record<Region, string> = { swamp: 'tile-swamp', volcano: 'tile-volcano', tundra: 'tile-tundra' };
 const REGION_EDGE: Record<Region, string> = { swamp: 'rgba(50,70,40,0.35)', volcano: 'rgba(40,30,25,0.35)', tundra: 'rgba(255,255,255,0.55)' };
@@ -356,7 +341,7 @@ function rift(c: Ctx, L: Layout, v: Rect, theme: Theme): void {
   const rim = L.rim;
   if (far < inner) { // the view is all Rift
     world(c, v);
-    c.fillStyle = tiled(c, name);
+    c.fillStyle = pattern(c, name);
     c.fillRect(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0);
   } else {
     for (let j = 0; j < SIDES; j++) {
@@ -370,7 +355,7 @@ function rift(c: Ctx, L: Layout, v: Rect, theme: Theme): void {
       if (r.x - n - dw > v.x1 || r.x + n + dw < v.x0) continue;
       const s = (w1 - w0) / (y1 - y0);
       world(c, v);
-      c.fillStyle = tiled(c, name);
+      c.fillStyle = pattern(c, name);
       c.fillRect(r.x - n, y0, n * 2, y1 - y0);
       if (r.x + n < v.x1) {
         c.fillStyle = sheared(c, L, right, name, j, s, y0, true);
@@ -404,9 +389,9 @@ function rift(c: Ctx, L: Layout, v: Rect, theme: Theme): void {
     const y = st[i + 1]!;
     if (x < v.x0 - 40 || x > v.x1 + 40 || y < v.y0 - 40 || y > v.y1 + 40) continue;
     turned(c, v, x + 5, y + 7, st[i + 2]!, 1, 1);
-    place(c, STONE_SHADOW);
+    put(c, STONE_SHADOW);
     turned(c, v, x, y, st[i + 2]!, 1, 1);
-    place(c, STONE[ice + (st[i + 3]! % 2)]!);
+    put(c, STONE[ice + (st[i + 3]! % 2)]!);
   }
 }
 
@@ -462,7 +447,7 @@ function coast(c: Ctx, L: Layout, v: Rect, i0: number, i1: number, beach: boolea
     const d = east - Math.min(a, b);
     if (d > 0) c.fillRect(a, y, d, cs + 1); // one past the step so the next sheared fill covers the AA seam
     if (beach) stretch(c, BEACH, a + BEACH.x, y, BEACH.w, cs + 1);
-    else c.drawImage(sheet, BEACH.sx - BEACH.x * px, BEACH.sy + BEACH.sh / 2 - 0.5, 4 * px, 1, a, y, 4, cs);
+    else c.drawImage(BEACH.img, BEACH.sx - BEACH.x * px, BEACH.sy + BEACH.sh / 2 - 0.5, 4 * px, 1, a, y, 4, cs);
   }
 }
 
@@ -496,7 +481,7 @@ export function placeGround(c: Ctx, w: World, v: Rect, t: number): void {
   world(c, v);
   const x0 = Math.max(0, v.x0);
   const y0 = Math.max(0, v.y0);
-  c.fillStyle = tiled(c, 'tile-grass');
+  c.fillStyle = pattern(c, 'tile-grass');
   c.fillRect(x0, y0, Math.min(W, v.x1) - x0, Math.min(H, v.y1) - y0);
   region(c, L, v, 'swamp');
   region(c, L, v, 'volcano');
@@ -513,7 +498,7 @@ export function placeGround(c: Ctx, w: World, v: Rect, t: number): void {
   for (const i of inView(w.islands, v, 0, 1.4)) {
     const isl = w.islands[i]!;
     turned(c, v, isl.x, isl.y, i * 2.4, isl.r, isl.r);
-    place(c, ISLAND);
+    put(c, ISLAND);
   }
   const lake = w.lake;
   const lakeIn = touches(lake, v, 60);
@@ -557,12 +542,12 @@ function border(c: Ctx, w: World, v: Rect): void {
   const yb = Math.min(w.h + 18, v.y1);
   if (xb <= xa || yb <= ya) return;
   if (v.y0 < 0 || v.y1 > w.h) {
-    c.fillStyle = tiled(c, 'border-h');
+    c.fillStyle = pattern(c, 'border-h');
     if (v.y0 < 0) c.fillRect(xa, -18, xb - xa, 18);
     if (v.y1 > w.h) c.fillRect(xa, w.h, xb - xa, 18);
   }
   if (v.x0 < 0 || v.x1 > w.w) {
-    c.fillStyle = tiled(c, 'border-v');
+    c.fillStyle = pattern(c, 'border-v');
     if (v.x0 < 0) c.fillRect(-18, ya, 18, yb - ya);
     if (v.x1 > w.w) c.fillRect(w.w, ya, 18, yb - ya);
   }
@@ -570,6 +555,6 @@ function border(c: Ctx, w: World, v: Rect): void {
 
 /** Grass over the view with no map: the menu's ground. */
 export function grass(c: Ctx, v: Rect): void {
-  c.fillStyle = tiled(c, 'tile-grass');
+  c.fillStyle = pattern(c, 'tile-grass');
   c.fillRect(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0);
 }

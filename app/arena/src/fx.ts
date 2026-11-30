@@ -1,5 +1,5 @@
 import type { World as Camera } from './animals';
-import { bakeData, type Cell, cell, pattern, put, sheet, tiles } from './art';
+import { bakeData, type Cell, cell, pattern, put, tile } from './art';
 import { STYLE_COLOR } from './palette';
 import type { Biome, Theme } from './types';
 
@@ -153,7 +153,7 @@ function keep<T>(a: T[], f: (x: T) => boolean): void {
 /** Places cell k in the frame whose x axis is (ax, ay) and y axis (bx, by), at x, y in the world, under the camera. */
 function placeIn(c: CanvasRenderingContext2D, cam: Camera, k: Cell, ax: number, ay: number, bx: number, by: number, x: number, y: number): void {
   c.setTransform(cam.k * ax, cam.k * ay, cam.k * bx, cam.k * by, cam.k * x + cam.e, cam.k * y + cam.f);
-  c.drawImage(sheet, k.sx, k.sy, k.sw, k.sh, k.x, k.y, k.w, k.h);
+  put(c, k);
 }
 
 /** A stroke w wide from x0, y0 to x1, y1 in the current fill, its ends run on by half its width: a turned rect. */
@@ -190,7 +190,6 @@ export class Fx {
   private weatherKind: Weather = null;
   private flash = 0; // a lightning flash, fading
   private bolt: [number, number][] = [];
-  private sheets = new Map<string, CanvasPattern>(); // the weather's tiles as patterns
 
   /** Throws n particles of a style out from x, y. */
   emit(style: string, x: number, y: number, n: number, speed: number, spread = TAU, dir = 0): void {
@@ -465,9 +464,8 @@ export class Fx {
     if (scroll) {
       for (let li = 0; li < 2; li++) {
         const name = `weather-${kind}-${li}`;
-        let pat = this.sheets.get(name);
-        if (!pat) this.sheets.set(name, (pat = pattern(c, name)));
-        const T = tiles.get(name)!.width;
+        const pat = pattern(c, name);
+        const T = tile(name).width;
         const sway = kind === 'tundra' ? Math.sin(t + li * 2) * 15 : 0; // snow drifts side to side as it falls
         const ox = (((t * scroll[li * 2]! + sway) % T) + T) % T;
         const oy = (((t * scroll[li * 2 + 1]!) % T) + T) % T;

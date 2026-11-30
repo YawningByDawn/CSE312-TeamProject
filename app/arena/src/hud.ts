@@ -1,5 +1,5 @@
 import { drawAnimal } from './animals';
-import { cell, put, sheet } from './art';
+import { cell, put } from './art';
 import type { Frame } from './view';
 import { BIOME_NAME, nearestIn } from './geo';
 import { crown } from './view';
@@ -443,7 +443,7 @@ export class Hud {
     const sin = Math.sin(a) * dpr;
     c.setTransform(cos, sin, -sin, cos, (f.mine.x + Math.cos(a) * d) * dpr, (f.mine.y + Math.sin(a) * d) * dpr);
     const k = wasting ? ARROW_WASTING : ARROW;
-    c.drawImage(sheet, k.sx, k.sy, k.sw, k.sh, k.x, k.y, k.w, k.h);
+    put(c, k);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
