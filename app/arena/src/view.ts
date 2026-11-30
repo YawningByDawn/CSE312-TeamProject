@@ -6,7 +6,7 @@ import { type Rig, stepRig } from './rig';
 import { biomeAt } from './geo';
 import type { Net } from './net';
 import type { Apex } from './types';
-import { drawCover, drawFood, drawKelp, drawGround, drawPonds, drawTerrain, type Rect, setRiftTheme } from './scene';
+import { drawCover, drawFood, drawKelp, drawGround, type Rect, setRiftTheme } from './ground';
 import { BLEEDING, BLINDED, BOOSTING, BOT, BURNING, CHARGING, CHILLED, DAZED, DIVING, FEARED, FROZEN, GUARDED, HIDDEN, HURT, POISONED, SHOCKED, STONE, STUNNED, TAIL_BIT, USING, WET, type Biome, type BoardRow, type Creature, type Food, type MeAlive, type MeDead, type Snap, type Species, type World } from './types';
 
 // The world as one frame sees it: a little in the past, between the two snapshots either side of that moment, so
@@ -287,8 +287,6 @@ export class View {
     const scale = Math.max(h / (this.viewH * (h > w ? 1.25 : 1)), w / (this.viewH * MAX_ASPECT));
     const v = this.place(c, w, h, dpr, this.camX, this.camY, scale, world, t);
 
-    drawPonds(c, world, v, t);
-    drawTerrain(c, world, v, t);
     // the food of `cur`: the socket's but what came in after it, and what left after it
     for (const f of net.food.values()) if (f.t <= cur.t) this.food(c, world, v, t, f);
     for (const s of snaps) if (s.t > cur.t) for (const f of s.gone) if (f.t <= cur.t) this.food(c, world, v, t, f);

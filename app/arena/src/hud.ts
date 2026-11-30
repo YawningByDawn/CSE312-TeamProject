@@ -3,7 +3,7 @@ import { cell, put } from './art';
 import type { Frame } from './view';
 import { BIOME_NAME, nearestIn } from './geo';
 import { crown } from './view';
-import type { Biome, MeAlive, Status, Theme, World } from './types';
+import type { Biome, Circle, MeAlive, Status, Theme, World } from './types';
 
 // The heads-up display, drawn on the canvas over the world in CSS pixels: what the player is, the leaderboard, the
 // minimap, the bars and dials, and the messages that come and go. The evolution choice and the stat buttons are DOM
@@ -141,9 +141,16 @@ function dial(c: CanvasRenderingContext2D, x: number, y: number, ready: number, 
 
 /** The minimap's map: biomes, the Rift, water and terrain, mw by mh at the top left of c, k px a world px. */
 function paintMap(c: CanvasRenderingContext2D, world: World, mw: number, mh: number, k: number): void {
-  const x = 0;
-  const y = 0;
-  rounded(c, x, y, mw, mh, 10);
+  /** Each of a list as a dot at least `min` px round. */
+  const dots = (list: readonly Circle[], fill: string, min: number): void => {
+    c.fillStyle = fill;
+    for (const p of list) {
+      c.beginPath();
+      c.arc(p.x * k, p.y * k, Math.max(min, p.r * k), 0, TAU);
+      c.fill();
+    }
+  };
+  rounded(c, 0, 0, mw, mh, 10);
   c.fillStyle = 'rgba(40,70,36,0.6)';
   c.fill();
   c.save();
@@ -153,98 +160,47 @@ function paintMap(c: CanvasRenderingContext2D, world: World, mw: number, mh: num
   for (const [which, fill] of [['swamp', 'rgba(70,96,52,0.85)'], ['volcano', 'rgba(80,62,54,0.9)'], ['tundra', 'rgba(225,236,244,0.85)']] as const) {
     c.beginPath();
     if (which === 'swamp') {
-      c.moveTo(x, y);
-      e.swamp.forEach((sx, i) => c.lineTo(x + sx * k, y + i * e.step * k));
-      c.lineTo(x, y + mh);
+      c.moveTo(0, 0);
+      e.swamp.forEach((sx, i) => c.lineTo(sx * k, i * e.step * k));
+      c.lineTo(0, mh);
     } else {
       const line = which === 'volcano' ? e.volcano : e.tundra;
-      const far = which === 'volcano' ? y : y + mh;
-      c.moveTo(x, far);
-      line.forEach((sy, i) => c.lineTo(x + i * e.step * k, y + sy * k));
-      c.lineTo(x + mw, far);
+      const far = which === 'volcano' ? 0 : mh;
+      c.moveTo(0, far);
+      line.forEach((sy, i) => c.lineTo(i * e.step * k, sy * k));
+      c.lineTo(mw, far);
     }
     c.closePath();
     c.fillStyle = fill;
     c.fill();
   }
-  c.beginPath(); // the Titan's Rift
-  c.arc(x + world.rift.x * k, y + world.rift.y * k, world.rift.r * k, 0, TAU);
-  c.fillStyle = 'rgba(110,70,160,0.9)';
-  c.fill();
+  dots([world.rift], 'rgba(110,70,160,0.9)', 0); // the Titan's Rift
   c.lineWidth = 1.5;
   c.strokeStyle = 'rgba(240,200,90,0.9)';
   c.stroke();
   c.beginPath(); // the river, and the lake it runs from
-  for (const [px, py] of world.river.pts) c.lineTo(x + px * k, y + py * k);
+  for (const [px, py] of world.river.pts) c.lineTo(px * k, py * k);
   c.lineWidth = Math.max(1.5, world.river.half * 2 * k);
   c.lineCap = 'round';
   c.strokeStyle = 'rgba(60,140,200,0.95)';
   c.stroke();
+  dots([world.lake], 'rgba(60,140,200,0.95)', 2);
+  dots(world.lava, 'rgba(255,120,30,0.95)', 1.5);
+  dots(world.ice, 'rgba(170,220,245,0.95)', 1.5);
   c.beginPath();
-  c.arc(x + world.lake.x * k, y + world.lake.y * k, Math.max(2, world.lake.r * k), 0, TAU);
-  c.fillStyle = 'rgba(60,140,200,0.95)';
-  c.fill();
-  c.fillStyle = 'rgba(255,120,30,0.95)';
-  for (const p of world.lava) {
-    c.beginPath();
-    c.arc(x + p.x * k, y + p.y * k, Math.max(1.5, p.r * k), 0, TAU);
-    c.fill();
-  }
-  c.fillStyle = 'rgba(170,220,245,0.95)';
-  for (const p of world.ice) {
-    c.beginPath();
-    c.arc(x + p.x * k, y + p.y * k, Math.max(1.5, p.r * k), 0, TAU);
-    c.fill();
-  }
-  c.beginPath();
-  for (const [i, cx] of world.coast.entries()) c.lineTo(x + cx * k, y + i * world.coastStep * k);
-  c.lineTo(x + mw, y + mh + 10);
-  c.lineTo(x + mw, y);
+  for (const [i, cx] of world.coast.entries()) c.lineTo(cx * k, i * world.coastStep * k);
+  c.lineTo(mw, mh + 10);
+  c.lineTo(mw, 0);
   c.closePath();
   c.fillStyle = 'rgba(60,140,200,0.75)';
   c.fill();
-  c.fillStyle = 'rgba(120,190,230,0.75)';
-  for (const p of world.ponds) {
-    c.beginPath();
-    c.arc(x + p.x * k, y + p.y * k, Math.max(2, p.r * k), 0, TAU);
-    c.fill();
-  }
-  c.fillStyle = 'rgba(110,180,90,0.7)';
-  for (const b of world.bushes) {
-    c.beginPath();
-    c.arc(x + b.x * k, y + b.y * k, Math.max(1.2, b.r * k), 0, TAU);
-    c.fill();
-  }
-  c.fillStyle = 'rgba(150,200,110,0.95)';
-  for (const b of world.islands) {
-    c.beginPath();
-    c.arc(x + b.x * k, y + b.y * k, Math.max(2, b.r * k), 0, TAU);
-    c.fill();
-  }
-  c.fillStyle = 'rgba(30,22,15,0.9)';
-  for (const b of world.tar) {
-    c.beginPath();
-    c.arc(x + b.x * k, y + b.y * k, Math.max(1.5, b.r * k), 0, TAU);
-    c.fill();
-  }
-  c.fillStyle = 'rgba(200,196,186,0.95)';
-  for (const b of world.rocks) {
-    c.beginPath();
-    c.arc(x + b.x * k, y + b.y * k, Math.max(1.2, b.r * k), 0, TAU);
-    c.fill();
-  }
-  c.fillStyle = 'rgba(240,140,120,0.95)';
-  for (const b of world.reefs) {
-    c.beginPath();
-    c.arc(x + b.x * k, y + b.y * k, Math.max(1.2, b.r * k), 0, TAU);
-    c.fill();
-  }
-  c.fillStyle = 'rgba(60,120,70,0.8)';
-  for (const b of world.kelp) {
-    c.beginPath();
-    c.arc(x + b.x * k, y + b.y * k, Math.max(1.2, b.r * k), 0, TAU);
-    c.fill();
-  }
+  dots(world.ponds, 'rgba(120,190,230,0.75)', 2);
+  dots(world.bushes, 'rgba(110,180,90,0.7)', 1.2);
+  dots(world.islands, 'rgba(150,200,110,0.95)', 2);
+  dots(world.tar, 'rgba(30,22,15,0.9)', 1.5);
+  dots(world.rocks, 'rgba(200,196,186,0.95)', 1.2);
+  dots(world.reefs, 'rgba(240,140,120,0.95)', 1.2);
+  dots(world.kelp, 'rgba(60,120,70,0.8)', 1.2);
   c.restore();
 }
 
