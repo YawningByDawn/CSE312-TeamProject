@@ -144,6 +144,36 @@ export interface Layout {
 
 let layoutNow: Layout | null = null;
 
+/** The river's course as the map draws it (a quadratic from each point's midpoint to the next, through the point),
+ * sampled 16 times a curve and merged into straight pieces that each turn at most 0.04 rad. */
+function knots(pts: readonly (readonly [number, number])[]): [number, number][] {
+  if (pts.length < 2) return pts.map(([x, y]) => [x, y]);
+  const path: [number, number][] = [[pts[0]![0], pts[0]![1]]];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [sx, sy] = path.at(-1)!;
+    const [cx, cy] = pts[i]!;
+    const ex = (cx + pts[i + 1]![0]) / 2;
+    const ey = (cy + pts[i + 1]![1]) / 2;
+    for (let k = 1; k <= 16; k++) {
+      const t = k / 16;
+      const u = 1 - t;
+      path.push([u * u * sx + 2 * u * t * cx + t * t * ex, u * u * sy + 2 * u * t * cy + t * t * ey]);
+    }
+  }
+  path.push([pts.at(-1)![0], pts.at(-1)![1]]);
+  const dir = (k: number): number => Math.atan2(path[k + 1]![1] - path[k]![1], path[k + 1]![0] - path[k]![0]);
+  const out = [path[0]!];
+  let base = dir(0);
+  for (let k = 1; k + 1 < path.length; k++) {
+    const d = dir(k);
+    if (Math.abs(Math.atan2(Math.sin(d - base), Math.cos(d - base))) <= 0.04) continue;
+    out.push(path[k]!);
+    base = d;
+  }
+  out.push(path.at(-1)!);
+  return out;
+}
+
 export function layoutOf(w: World): Layout {
   if (layoutNow?.w === w) return layoutNow;
   const r = w.rift;
@@ -171,14 +201,15 @@ export function layoutOf(w: World): Layout {
   let my1 = -Infinity;
   let along = 0;
   const lake = w.lake;
-  const angle = (i: number): number => Math.atan2(pts[i + 1]![1] - pts[i]![1], pts[i + 1]![0] - pts[i]![0]);
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const [x, y] = pts[i]!;
-    const [nx, ny] = pts[i + 1]!;
+  const kn = knots(pts);
+  const angle = (i: number): number => Math.atan2(kn[i + 1]![1] - kn[i]![1], kn[i + 1]![0] - kn[i]![0]);
+  for (let i = 0; i + 1 < kn.length; i++) {
+    const [x, y] = kn[i]!;
+    const [nx, ny] = kn[i + 1]!;
     const a = angle(i);
     const len = Math.hypot(nx - x, ny - y);
     if (x < coastX(w, y)) {
-      const bend = (j: number): number => (j < 0 || j + 1 >= pts.length ? 0 : reach * Math.tan(Math.abs(Math.atan2(Math.sin(angle(j) - a), Math.cos(angle(j) - a))) / 2) + 1);
+      const bend = (j: number): number => (j < 0 || j + 1 >= kn.length ? 0 : reach * Math.tan(Math.abs(Math.atan2(Math.sin(angle(j) - a), Math.cos(angle(j) - a))) / 2) + 1);
       const e0 = bend(i - 1);
       const e1 = bend(i + 1);
       river.push(x - Math.cos(a) * e0, y - Math.sin(a) * e0, a, len + e0 + e1);
@@ -295,8 +326,8 @@ function region(c: Ctx, L: Layout, v: Rect, which: Region): void {
     if (d <= 0) continue;
     c.fillStyle = sheared(c, L, which, REGION_TILE[which], i, s, u0, across);
     shear(c, v, s, u0, across);
-    if (across) c.fillRect(a - d, u0, d, st);
-    else c.fillRect(u0, which === 'volcano' ? a - d : a, st, d);
+    if (across) c.fillRect(a - d, u0, d, st + 1); // one past the stretch so the next sheared fill covers the AA seam
+    else c.fillRect(u0, which === 'volcano' ? a - d : a, st + 1, d);
   }
   c.fillStyle = REGION_EDGE[which];
   for (let i = i0; i <= i1; i++) {
@@ -306,8 +337,8 @@ function region(c: Ctx, L: Layout, v: Rect, which: Region): void {
     const half = 8 * Math.sqrt(1 + s * s); // 16 wide square to the line
     if (across ? Math.max(a, b) + half < v.x0 || Math.min(a, b) - half > v.x1 : Math.max(a, b) + half < v.y0 || Math.min(a, b) - half > v.y1) continue;
     shear(c, v, s, i * st, across);
-    if (across) c.fillRect(a - half, i * st, half * 2, st);
-    else c.fillRect(i * st, a - half, st, half * 2);
+    if (across) c.fillRect(a - half, i * st, half * 2, st + 1);
+    else c.fillRect(i * st, a - half, st + 1, half * 2);
   }
 }
 
@@ -422,8 +453,8 @@ function coast(c: Ctx, L: Layout, v: Rect, i0: number, i1: number, beach: boolea
     const y = i * cs;
     shear(c, v, (b - a) / cs, y, true);
     const d = east - Math.min(a, b);
-    if (d > 0) c.fillRect(a, y, d, cs);
-    if (beach) stretch(c, BEACH, a + BEACH.x, y, BEACH.w, cs);
+    if (d > 0) c.fillRect(a, y, d, cs + 1); // one past the step so the next sheared fill covers the AA seam
+    if (beach) stretch(c, BEACH, a + BEACH.x, y, BEACH.w, cs + 1);
     else c.drawImage(sheet, BEACH.sx - BEACH.x * px, BEACH.sy + BEACH.sh / 2 - 0.5, 4 * px, 1, a, y, 4, cs);
   }
 }
