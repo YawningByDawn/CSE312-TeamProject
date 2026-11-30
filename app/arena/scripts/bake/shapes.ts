@@ -5,7 +5,7 @@
 
 import type { Move, Node } from '../../src/animals';
 import { HIP, JOINTS, LINK, type Rig, spine as rigSpine, TAU } from '../../src/rig';
-import { curve, ink } from './sheet';
+import { curve, fillWith, ink } from './sheet';
 
 export { TAU };
 export type Ctx = CanvasRenderingContext2D;
@@ -49,11 +49,8 @@ export function ell(c: Ctx, x: number, y: number, rx: number, ry: number, rot = 
 
 /** Fills the current path and strokes it. A big solid ellipse takes a gloss toward the light (creatures.ts). */
 export function paint(c: Ctx, fill: string, stroke?: string): void {
-  c.fillStyle = fill;
-  c.fill();
-  if (stroke) {
-    ink(c, stroke);
-  }
+  fillWith(c, fill);
+  if (stroke) ink(c, stroke);
   const e = lastEll;
   const glossy = e.on && fill.length === 7 && fill[0] === '#' && e.rx * e.ry >= 0.06;
   e.on = false;
@@ -238,12 +235,10 @@ export function eyes(c: Ctx, x: number, y: number, r: number, fill = '#24170e'):
       continue;
     }
     ell(c, x, s * y, r, r);
-    c.fillStyle = fill;
-    c.fill();
+    fillWith(c, fill);
     lastEll.on = false;
     ell(c, x + r * 0.35, s * y - r * 0.35, r * 0.35, r * 0.35);
-    c.fillStyle = 'rgba(255,255,255,0.85)';
-    c.fill();
+    fillWith(c, 'rgba(255,255,255,0.85)');
     lastEll.on = false;
   }
 }
@@ -255,8 +250,7 @@ export function glowEyes(c: Ctx, x: number, y: number, r: number, color: string)
   c.shadowBlur = 8;
   for (const s of [-1, 1]) {
     ell(c, x, s * y, r, bake.shut ? r * 0.15 : r * 0.8);
-    c.fillStyle = color;
-    c.fill();
+    fillWith(c, color);
     lastEll.on = false;
   }
   c.restore();
@@ -350,8 +344,7 @@ export function serpent(c: Ctx, from: number, to: number, w: number, fill: strin
     band(0, 1);
     paint(c, fill, stroke);
     band(0.45 * sheen, 0.22);
-    c.fillStyle = 'rgba(255,255,255,0.16)';
-    c.fill();
+    fillWith(c, 'rgba(255,255,255,0.16)');
     marks?.(line);
   };
   const segs: string[][] = [];

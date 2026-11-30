@@ -13,7 +13,7 @@
 import { BODY_COLOR, DRAWS } from './animals';
 import type { Manifest, Node } from '../../src/animals';
 import { bake, type Ctx, type Recorder } from './shapes';
-import { bounds, canvas, ctx, ink, pack, type Pic } from './sheet';
+import { bounds, canvas, ctx, fillWith, ink, pack, type Pic } from './sheet';
 import { LIGHTS, TAU } from '../../src/rig';
 
 const PX = 1.35;
@@ -174,8 +174,7 @@ class Species implements Recorder {
       g.shadowBlur = 0;
       g.beginPath();
       g.arc(0, 0, 1, 0, TAU);
-      g.fillStyle = grad;
-      g.fill();
+      fillWith(g, grad);
       g.restore();
     }
   }
@@ -258,8 +257,7 @@ class Species implements Recorder {
       }
       g.globalAlpha = st.globalAlpha;
       g.globalCompositeOperation = s.role === 'mask' && solid ? 'source-over' : 'destination-out';
-      g.fillStyle = '#fff';
-      g.fill();
+      fillWith(g, '#fff');
       g.globalCompositeOperation = 'source-over';
     }
   }
@@ -417,8 +415,7 @@ export function files(radii: Record<string, number>): Record<string, string> {
   const g = ctx(sh);
   g.beginPath();
   g.arc(34, 34, 32, 0, TAU);
-  g.fillStyle = 'rgba(20,50,20,0.18)';
-  g.fill();
+  fillWith(g, 'rgba(20,50,20,0.18)');
   pics.set('shadow', { cv: sh, x: 0, y: 0, w: 68, h: 68, k: 32, ox: 34, oy: 34 });
   const { cv, cells } = pack(pics, 4096);
   const manifest = { file: 'creatures.png', cells, species, shadow: 'shadow' };

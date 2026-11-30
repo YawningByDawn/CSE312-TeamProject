@@ -5,7 +5,7 @@
 // and lake, ponds, tar, lava, ice and crags) is these tiles and cells placed where the map has them (src/ground.ts).
 import creatures from '../../src/creatures/creatures.json';
 import { STYLE_COLOR } from '../../src/palette';
-import { bounds, canvas, ctx, type Ctx, curve, ink, pack, type Pic } from './sheet';
+import { bounds, canvas, ctx, type Ctx, curve, fillWith, ink, pack, type Pic } from './sheet';
 
 /** Each species' main colour, from the creature bake: the sparks when it is eaten. */
 const BODY_COLOR = Object.fromEntries(Object.entries(creatures.species as Record<string, { color: string }>).map(([k, v]) => [k, v.color]));
@@ -310,8 +310,7 @@ function snowdrift(c: Ctx, r: number, rnd: () => number): void {
       c.lineTo(-(1 - k) * r * 0.2 + Math.cos(a) * rr, -(1 - k) * r * 0.25 + Math.sin(a) * rr);
     }
     c.closePath();
-    c.fillStyle = fill;
-    c.fill();
+    fillWith(c, fill);
   }
 }
 
@@ -396,8 +395,7 @@ function kelp(data: Record<string, unknown>): void {
         g.moveTo(x + 4, y);
         g.arc(x, y, 4, 0, TAU);
       }
-      g.fillStyle = '#c9b84a';
-      g.fill();
+      fillWith(g, '#c9b84a');
     });
   }
   data.kelp = { r: KELP_R, disc: 110, pods: PODS, bends: BENDS, frondW: FROND_W };
@@ -456,8 +454,7 @@ function paintFood(c: Ctx, name: string): void {
       c.moveTo(0, 0.7);
       c.arc(0, 0.3, 1, Math.PI * 1.15, Math.PI * 1.85);
       c.closePath();
-      c.fillStyle = '#e8dccb';
-      c.fill();
+      fillWith(c, '#e8dccb');
       ink(c, '#9a8a72');
       c.beginPath();
       for (let k = -2; k <= 2; k++) {
@@ -468,8 +465,7 @@ function paintFood(c: Ctx, name: string): void {
       break;
     case 'fish':
       curve(c, 1, 0, 0.2, -0.65, -0.55, 0, 0.2, 0.65, 1, 0);
-      c.fillStyle = '#f0a83a';
-      c.fill();
+      fillWith(c, '#f0a83a');
       ink(c, '#a8681a');
       c.beginPath();
       c.moveTo(-0.45, 0);
@@ -493,8 +489,7 @@ function paintFood(c: Ctx, name: string): void {
       c.moveTo(0, 0);
       c.arc(0, 0, 1, 0.4, TAU - 0.1);
       c.closePath();
-      c.fillStyle = '#5aa04a';
-      c.fill();
+      fillWith(c, '#5aa04a');
       for (let k = 0; k < 6; k++) {
         const a = (k / 6) * TAU;
         oval(c, Math.cos(a) * 0.25, Math.sin(a) * 0.25, 0.32, 0.15, a, '#f6b8d8');
@@ -568,8 +563,7 @@ function paintFood(c: Ctx, name: string): void {
       blob(-0.24, -0.2, 0.3, '#fff0b0', '#fff0b0');
       c.beginPath(); // a violet leaf
       c.ellipse(0.3, -0.85, 0.32, 0.14, -0.6, 0, TAU);
-      c.fillStyle = '#9a6ad8';
-      c.fill();
+      fillWith(c, '#9a6ad8');
       break;
     case 'starfruit': // rare, and it glows (and turns)
       c.save();
@@ -582,8 +576,7 @@ function paintFood(c: Ctx, name: string): void {
         c.lineTo(Math.cos(a) * r, Math.sin(a) * r);
       }
       c.closePath();
-      c.fillStyle = '#ffd23a';
-      c.fill();
+      fillWith(c, '#ffd23a');
       ink(c, '#c8901a', 0.1);
       c.restore();
       break;
@@ -591,9 +584,7 @@ function paintFood(c: Ctx, name: string): void {
       oval(c, 0, 0, 1, 0.72, 0, '#c4544a');
       ink(c, '#86302a');
       oval(c, -0.1, -0.1, 0.5, 0.3, 0, '#e07a6c');
-      for (const s of [-1, 1]) {
-        disc(c, s * 1.05, 0, 0.26, '#f4ecdc');
-      }
+      for (const s of [-1, 1]) disc(c, s * 1.05, 0, 0.26, '#f4ecdc');
       break;
     default:
       throw new Error(`no painter for food ${name}`);
@@ -649,8 +640,7 @@ function paintSource(c: Ctx, kind: string, r: number): void {
         c.lineTo(tx - nx * 0.4, ty - ny * 0.4);
         c.lineTo(bx - nx, by - ny);
         c.closePath();
-        c.fillStyle = k % 2 ? '#b48ae8' : '#d8b4ff';
-        c.fill();
+        fillWith(c, k % 2 ? '#b48ae8' : '#d8b4ff');
         ink(c, '#5a3a8a', 2);
         c.beginPath(); // a glint down its middle
         c.moveTo(bx, by);
@@ -668,8 +658,7 @@ function paintSource(c: Ctx, kind: string, r: number): void {
           c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
         }
         c.closePath();
-        c.fillStyle = fill;
-        c.fill();
+        fillWith(c, fill);
       }
       for (let n = 0; n < 5; n++) {
         const a = n * 1.3;
@@ -695,8 +684,7 @@ function paintSource(c: Ctx, kind: string, r: number): void {
         oval(c, x - rx * 0.2, y - ry * 0.25, rx * 0.55, ry * 0.45, rot, '#d9685c');
         c.beginPath(); // a streak of fat
         c.ellipse(x + rx * 0.15, y + ry * 0.1, rx * 0.35, ry * 0.12, rot + 0.4, 0, TAU);
-        c.fillStyle = 'rgba(255,235,220,0.75)';
-        c.fill();
+        fillWith(c, 'rgba(255,235,220,0.75)');
       };
       oval(c, 6, 8, r * 1.2, r * 0.85, 0, 'rgba(60,20,15,0.18)');
       meat(-r * 0.1, 0, r * 0.85, r * 0.26, 0);
@@ -721,9 +709,7 @@ function paintSource(c: Ctx, kind: string, r: number): void {
       }
       for (let n = 0; n < 4; n++) meat(-r * 0.55 + n * r * 0.36, (n % 2 ? 1 : -1) * r * 0.18, r * 0.1, r * 0.08, n); // bits on the bone
       oval(c, r * 0.95, 0, r * 0.32, r * 0.24, 0, '#efe6d2');
-      for (const side of [-1, 1]) {
-        disc(c, r * 1.02, side * r * 0.1, r * 0.07, '#5a4a3a');
-      }
+      for (const side of [-1, 1]) disc(c, r * 1.02, side * r * 0.1, r * 0.07, '#5a4a3a');
       break;
     }
     case 'hole': // a fishing hole cut in the ice
@@ -747,8 +733,7 @@ function paintTree(c: Ctx, r: number, phase: number): void {
       c.arc(0, 0, r * 1.05, a - 0.3, a + 0.3);
       c.closePath();
     }
-    c.fillStyle = odd ? '#d8c03a' : '#c4b030';
-    c.fill();
+    fillWith(c, odd ? '#d8c03a' : '#c4b030');
   }
   disc(c, 0, 0, r * 0.6, '#b09a28');
   disc(c, 0, 0, r * 0.22, '#6b4a2a');
@@ -824,8 +809,7 @@ function statusCells(styled: Set<string>): void {
     g.beginPath();
     for (let k = 0; k < 6; k++) g.lineTo(Math.cos((k / 6) * TAU + Math.PI / 6) * 1.3, Math.sin((k / 6) * TAU + Math.PI / 6) * 1.15);
     g.closePath();
-    g.fillStyle = 'rgba(200,240,255,0.5)';
-    g.fill();
+    fillWith(g, 'rgba(200,240,255,0.5)');
     ink(g, 'rgba(255,255,255,0.9)', 0.06);
     g.beginPath(); // glints
     g.moveTo(-0.7, -0.55);
@@ -862,8 +846,7 @@ function statusCells(styled: Set<string>): void {
       g.beginPath();
       for (let m = 0; m < 10; m++) g.lineTo(Math.cos((m / 10) * TAU - Math.PI / 2) * (m % 2 ? 2.5 : 6), Math.sin((m / 10) * TAU - Math.PI / 2) * (m % 2 ? 2.5 : 6));
       g.closePath();
-      g.fillStyle = color;
-      g.fill();
+      fillWith(g, color);
       ink(g, 'rgba(60,40,10,0.5)', 1);
     });
   }
@@ -927,8 +910,7 @@ function paintPond(g: Ctx, murky: boolean, v: number): void {
     g.moveTo(x, y);
     g.arc(x, y, r, notch + 0.5, notch + TAU - 0.1);
     g.closePath();
-    g.fillStyle = '#5aa04a';
-    g.fill();
+    fillWith(g, '#5aa04a');
     if (rnd() < 0.5) disc(g, x + 3 / R, y - 3 / R, 4 / R, '#f6c5dc');
   }
 }
@@ -947,8 +929,7 @@ function paintCrag(g: Ctx, look: string | null, v: number): void {
   }
   g.closePath();
   const l = look ? ROCK_LOOK[look]! : ['#e07a6a', '#9a4038', '#f0a08a', ''];
-  g.fillStyle = l[0]!;
-  g.fill();
+  fillWith(g, l[0]!);
   ink(g, l[1]!, 4 / R);
   disc(g, -0.12, -0.12, 0.68, l[2]!);
   if (look === 'tundra') oval(g, -0.2, -0.25, 0.5, 0.32, -0.3, '#f6fafc'); // a cap of snow
@@ -984,8 +965,7 @@ function paintIce(g: Ctx, v: number): void {
     g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
   }
   g.closePath();
-  g.fillStyle = 'rgba(196,232,250,0.9)';
-  g.fill();
+  fillWith(g, 'rgba(196,232,250,0.9)');
   ink(g, '#9ccae4', 5 / R);
   g.strokeStyle = 'rgba(255,255,255,0.8)';
   g.lineWidth = 6 / R;
@@ -1041,8 +1021,7 @@ function mapPieces(data: Record<string, unknown>): void {
   for (let v = 0; v < MAP.tar; v++) {
     cell(`tar:${v}`, 120, -1.12, -1.12, 1.12, 1.12, (g) => {
       lumpy(g, 24, 0.92, 0.05, 0.04, v, seeded(300 + v));
-      g.fillStyle = '#2a2018';
-      g.fill();
+      fillWith(g, '#2a2018');
       ink(g, '#6b5a3a', 8 / 150);
       oval(g, -0.25, -0.3, 0.35, 0.12, -0.4, 'rgba(255,255,255,0.08)');
     });
@@ -1051,8 +1030,7 @@ function mapPieces(data: Record<string, unknown>): void {
     cell(`lava:${v}`, 110, -1.25, -1.25, 1.25, 1.25, (g) => { // its halo, its crust and its middle at its dimmest
       disc(g, 0, 0, 1.22, radial(g, 0, 0, 0.9, 1.22, [[0, 'rgba(255,110,30,0.55)'], [1, 'rgba(255,110,30,0)']]));
       lumpy(g, 22, 0.95, 0.04, 0.04, v, seeded(1500 + v));
-      g.fillStyle = '#2a1a14';
-      g.fill();
+      fillWith(g, '#2a1a14');
       disc(g, 0, 0, 0.84, radial(g, 0, 0, 0.1, 0.85, [[0, 'rgb(255,210,80)'], [0.55, '#ff7a1a'], [1, '#b8340e']]));
     });
   }
@@ -1140,8 +1118,7 @@ function particles(data: Record<string, unknown>): void {
         g.lineTo(1, 0);
         g.lineTo(0, 0.5);
         g.closePath();
-        g.fillStyle = color;
-        g.fill();
+        fillWith(g, color);
       });
     }
     cell(`streak:${color}`, DOT_K * 3, -0.2, -0.2, 1.2, 0.2, (g) => { // its tail at 0, 0 and its head at 1, 0, a third as wide
@@ -1196,8 +1173,7 @@ function particles(data: Record<string, unknown>): void {
       g.lineTo(-3, 0);
       g.lineTo(-8, 11);
       g.closePath();
-      g.fillStyle = color;
-      g.fill();
+      fillWith(g, color);
       g.lineWidth = 2.5;
       g.lineJoin = 'round'; // its tips' mitres stay in its box
       ink(g, 'rgba(28,44,26,0.85)');
@@ -1214,8 +1190,7 @@ function particles(data: Record<string, unknown>): void {
     g.lineTo(s, -s * 0.95);
     g.lineTo(s, 0);
     g.closePath();
-    g.fillStyle = '#ffd23a';
-    g.fill();
+    fillWith(g, '#ffd23a');
     ink(g, '#8a5a10', 2);
     g.fillStyle = '#e0303a';
     g.beginPath();
@@ -1252,8 +1227,7 @@ function weather(): void {
             g.beginPath();
             if (kind === 'tundra') {
               g.arc(px, py, r, 0, TAU);
-              g.fillStyle = 'rgba(255,255,255,0.85)';
-              g.fill();
+              fillWith(g, 'rgba(255,255,255,0.85)');
               continue;
             }
             if (kind === 'blizzard') { // driven snow: streaks

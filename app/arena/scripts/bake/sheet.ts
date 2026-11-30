@@ -114,3 +114,9 @@ export function curve(c: Ctx, x: number, y: number, ...quads: number[]): void {
   c.moveTo(x, y);
   for (let i = 0; i < quads.length; i += 4) c.quadraticCurveTo(quads[i]!, quads[i + 1]!, quads[i + 2]!, quads[i + 3]!);
 }
+
+/** Fills the current path with `style`. */
+export function fillWith(c: Ctx, style: string | CanvasGradient | CanvasPattern): void {
+  c.fillStyle = style;
+  c.fill();
+}

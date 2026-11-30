@@ -316,8 +316,6 @@ export class Fx {
       const p = (t - k.t0) / 0.9;
       if (p >= 1) return false;
       c.globalAlpha = 1 - p;
-      c.strokeStyle = k.color;
-      c.lineWidth = 4 * (1 - p) + 1;
       c.fillStyle = k.color;
       const width = 4 * (1 - p) + 1;
       const grow = Math.min(1, p * 5);

@@ -48,7 +48,7 @@ interface Toast {
   panel: Panel;
 }
 
-function rounded(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+export function rounded(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   c.beginPath();
   c.roundRect(x, y, w, h, r);
 }
