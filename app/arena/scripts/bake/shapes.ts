@@ -38,10 +38,12 @@ function setEll(x: number, y: number, rx: number, ry: number, rot: number): void
   Object.assign(lastEll, { on: true, x, y, rx, ry, rot });
 }
 
-export function ell(c: Ctx, x: number, y: number, rx: number, ry: number, rot = 0): void {
+/** An ellipse as the current path; given a fill, painted at once (paint). */
+export function ell(c: Ctx, x: number, y: number, rx: number, ry: number, rot = 0, fill?: string, stroke?: string): void {
   c.beginPath();
   c.ellipse(x, y, rx, ry, rot, 0, TAU);
   setEll(x, y, rx, ry, rot);
+  if (fill !== undefined) paint(c, fill, stroke);
 }
 
 /** Fills the current path and strokes it. A big solid ellipse takes a gloss toward the light (bake.ts). */
@@ -58,7 +60,8 @@ export function paint(c: Ctx, fill: string, stroke?: string): void {
   if (glossy) rec().gloss(e.x, e.y, e.rx, e.ry, e.rot);
 }
 
-export function poly(c: Ctx, pts: readonly (readonly [number, number])[]): void {
+/** A polygon as the current path; given a fill, painted at once (paint). */
+export function poly(c: Ctx, pts: readonly (readonly [number, number])[], fill?: string, stroke?: string): void {
   c.beginPath();
   for (const [i, [x, y]] of pts.entries()) {
     if (i === 0) c.moveTo(x, y);
@@ -66,6 +69,7 @@ export function poly(c: Ctx, pts: readonly (readonly [number, number])[]): void 
   }
   c.closePath();
   lastEll.on = false;
+  if (fill !== undefined) paint(c, fill, stroke);
 }
 
 /** A row of teeth down each side of a jaw, from x0 to before x1, each `w` wide every `step`, roots at ±root and tips
