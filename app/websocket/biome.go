@@ -226,5 +226,5 @@ func (a *arena) lavaBurns(c *creature, dt float64) bool {
 
 // onIce says whether a creature slides: on ice, unless it flies or the tundra is its home.
 func (a *arena) onIce(c *creature) bool {
-	return c.kind().Habitat != air && c.kind().Home != tundra && (a.ice.at(c.x, c.y) != nil || a.theme == blizzard && a.inRift(c))
+	return c.kind().Habitat != air && c.kind().Home != tundra && (a.ice.at(c.x, c.y) != nil || a.theme == blizzard && a.grounded(c))
 }

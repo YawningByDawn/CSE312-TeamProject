@@ -1321,6 +1321,25 @@ func TestTheRiftTakesItsApexsNature(t *testing.T) {
 	}
 }
 
+func TestTheRiftsMoodsSpareMythicsAndWater(t *testing.T) {
+	a := newTestArena()
+	x, y := a.rift.X+a.rift.R*0.7, a.rift.Y
+	worm := put(t, a, "ann", "Jormungandr", x, y)
+	frog := put(t, a, "bea", "Devil Frog", a.lake.X, a.lake.Y)
+	for _, theme := range []string{inferno, blizzard, bog, storm} {
+		a.theme = theme
+		ox, oy := worm.x, worm.y
+		a.gale(worm, 1)
+		if a.scorched(worm) || a.onIce(worm) || a.tarPaceOf(worm) != 1 || worm.x != ox || worm.y != oy {
+			t.Fatalf("a %s Rift hampers a Jormungandr", theme)
+		}
+	}
+	a.theme = inferno
+	if a.scorched(frog) {
+		t.Fatal("the Inferno burns a frog in the lake")
+	}
+}
+
 func TestTheRiftsMoodsFavourTheirApex(t *testing.T) {
 	a := newTestArena()
 	x, y := a.rift.X+a.rift.R*0.7, a.rift.Y

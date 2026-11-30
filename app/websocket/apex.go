@@ -16,7 +16,8 @@ import (
 //   - bog (a Mirewood apex): the Rift is a bog that slows all but Mirewood's own;
 //   - storm (a Fernlands apex, of the sky): a gale drags everything on the ground round the Rift;
 //   - calm, with no apex.
-// Fliers are above all of it.
+// Fliers are above all of it, and the Rift is every mythical creature's home: its hazards (the burning, the ice, the
+// bog, the gale) are for lesser creatures only, and the Inferno never burns in water.
 
 // The Rift's themes.
 const (
@@ -128,14 +129,14 @@ func (a *arena) inRift(c *creature) bool {
 	return math.Abs(c.x-a.rift.X) < a.rift.R && math.Hypot(c.x-a.rift.X, c.y-a.rift.Y) < a.rift.R
 }
 
-// grounded says whether the Rift's theme reaches a creature: it is in the Rift, and does not fly.
+// grounded says whether the Rift's theme reaches a creature: it is in the Rift, does not fly, and is not mythical.
 func (a *arena) grounded(c *creature) bool {
-	return c.kind().Habitat != air && a.inRift(c)
+	return c.kind().Habitat != air && c.tier() < mythicTier && a.inRift(c)
 }
 
-// scorched says whether the Inferno burns a creature.
+// scorched says whether the Inferno burns a creature: on the ground, never in water.
 func (a *arena) scorched(c *creature) bool {
-	return a.theme == inferno && !c.kind().Fireproof && a.grounded(c)
+	return a.theme == inferno && !c.kind().Fireproof && a.grounded(c) && a.terrain(c.x, c.y) == ground
 }
 
 // gale drags a creature in a stormy Rift round its middle.
