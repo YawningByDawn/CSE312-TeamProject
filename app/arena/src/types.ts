@@ -155,9 +155,12 @@ export interface BoardRow {
   bot?: boolean;
 }
 
-/** id, x, y, angle, species, hp %, flags, name, skill level */
-export type CreatureRow = [number, number, number, number, number, number, number, string, number];
-/** id, x, y, kind */
+/**
+ * id, x, y, angle, species, hp %, flags, name, skill level as a creature comes into view or changes species; else id, x,
+ * y, angle, hp %, flags, skill level, its species and name those of the last state
+ */
+export type CreatureRow = [number, number, number, number, number, number, number, string, number] | [number, number, number, number, number, number, number];
+/** id, x, y, kind: food as it comes into view, sent once */
 export type FoodRow = [number, number, number, number];
 /** 0 food or 1 creature, its id, the id of who ate it */
 export type EatRow = [number, number, number];
@@ -172,6 +175,7 @@ export interface StateMessage {
   me: MeAlive | MeDead | null;
   c: CreatureRow[];
   f: FoodRow[];
+  g?: number[]; // the ids of the food that left the view (eaten or out of it), when any did
   p: ShotRow[];
   e: EatRow[];
   lb: BoardRow[];
@@ -219,6 +223,7 @@ export interface Food {
   x: number;
   y: number;
   kind: number;
+  t: number; // the server time of the state it came into view with
 }
 
 export interface Shot {
@@ -236,7 +241,7 @@ export interface Snap {
   y: number;
   me: MeAlive | MeDead | null;
   creatures: Map<number, Creature>;
-  food: Map<number, Food>;
+  gone: Food[]; // the food that left the view with this state; what is in it is the socket's `food`
   shots: Map<number, Shot>;
   eaten: EatRow[];
   board: BoardRow[];

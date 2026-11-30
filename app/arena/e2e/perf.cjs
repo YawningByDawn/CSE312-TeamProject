@@ -60,15 +60,19 @@ const WARM_MS = 5000, PLAY_MS = 20000;
 const R = 260, PERIOD_MS = 4000, STEP_MS = 50;
 fs.mkdirSync(OUT, { recursive: true });
 
-/** In the page before it boots: while `on`, each frame's rAF stamp, callback start and ms, its interval from the last, the heap's growth and when each socket message came. */
+/** In the page before it boots: while `on`, each frame's rAF stamp, callback start and ms, its interval from the last, the heap's growth and when each socket message came and its length. */
 function timeFrames() {
   const raf = window.requestAnimationFrame.bind(window), mem = performance.memory, MAX = 8192;
-  const w = (window.__frames = { on: false, n: 0, last: -1, t: new Float64Array(MAX), c0: new Float64Array(MAX), cb: new Float64Array(MAX), iv: new Float64Array(MAX), bytes: 0, gcs: 0, msgs: [] });
+  const w = (window.__frames = { on: false, n: 0, last: -1, t: new Float64Array(MAX), c0: new Float64Array(MAX), cb: new Float64Array(MAX), iv: new Float64Array(MAX), bytes: 0, gcs: 0, msgs: [], msgBytes: 0 });
   const Socket = window.WebSocket;
   window.WebSocket = class extends Socket {
     constructor(...a) {
       super(...a);
-      this.addEventListener('message', () => { if (w.on) w.msgs.push(performance.now()); });
+      this.addEventListener('message', (e) => {
+        if (!w.on) return;
+        w.msgs.push(performance.now());
+        w.msgBytes += e.data.length; // the JSON text's characters: its bytes, as the arena sends ASCII but for a player's name
+      });
     }
   };
   window.requestAnimationFrame = (cb) => raf((t) => {
@@ -94,7 +98,8 @@ function timeFrames() {
 /**
  * The window's numbers: callback mean, p95, p99, worst and how many ran over a 60 Hz frame (16.7 ms); interval median,
  * mean, p95, p99 and how many ran over 20 ms (a dropped frame); the gap between socket messages, median, p95 and worst,
- * and how many outran the view's snapshot buffer (`starveMs`: the view draws that far behind the server).
+ * and how many outran the view's snapshot buffer (`starveMs`: the view draws that far behind the server); the bytes a
+ * message and a second.
  */
 function frameStats(starveMs) {
   const w = window.__frames;
@@ -104,7 +109,8 @@ function frameStats(starveMs) {
   return { frames: w.n, cb: mean(cb), cbP95: pct(cb, 0.95), cbP99: pct(cb, 0.99), cbWorst: cb[cb.length - 1], cbLong: cb.filter((v) => v > 16.7).length,
     interval: pct(iv, 0.5), intervalMean: mean(iv), intervalP95: pct(iv, 0.95), intervalP99: pct(iv, 0.99), long: iv.filter((v) => v > 20).length,
     allocKB: w.bytes / 1024 / w.n, gcs: w.gcs,
-    msgs: w.msgs.length, gap: pct(gap, 0.5), gapP95: pct(gap, 0.95), gapWorst: gap[gap.length - 1], starved: gap.filter((v) => v > starveMs).length };
+    msgs: w.msgs.length, gap: pct(gap, 0.5), gapP95: pct(gap, 0.95), gapWorst: gap[gap.length - 1], starved: gap.filter((v) => v > starveMs).length,
+    msgBytes: w.msgBytes / w.msgs.length, msgBytesPerSec: w.msgBytes / ((w.msgs[w.msgs.length - 1] - w.msgs[0]) / 1000) };
 }
 
 /** Steer for `ms`: the pointer round its circle every STEP_MS, Play again on a death. Returns the deaths. */
@@ -169,7 +175,8 @@ async function play(page, ms) {
     console.log(`game  ${game.frames} frames: cb ${game.cb.toFixed(3)} ms (p95 ${game.cbP95.toFixed(3)}, p99 ${game.cbP99.toFixed(3)}, worst ${game.cbWorst.toFixed(2)}, `
       + `${game.cbLong} over 16.7 ms), interval ${game.interval.toFixed(2)} ms (mean ${game.intervalMean.toFixed(2)}, p95 ${game.intervalP95.toFixed(2)}, `
       + `p99 ${game.intervalP99.toFixed(2)}, ${game.long} over 20 ms), alloc ${game.allocKB.toFixed(1)} KB/f, ${game.gcs} GCs, ${deaths} deaths`);
-    console.log(`net   ${game.msgs} messages: gap ${game.gap.toFixed(1)} ms (p95 ${game.gapP95.toFixed(1)}, worst ${game.gapWorst.toFixed(1)}), ${game.starved} outran the buffer`);
+    console.log(`net   ${game.msgs} messages: gap ${game.gap.toFixed(1)} ms (p95 ${game.gapP95.toFixed(1)}, worst ${game.gapWorst.toFixed(1)}), ${game.starved} outran the buffer, `
+      + `${game.msgBytes.toFixed(0)} B a message, ${(game.msgBytesPerSec / 1024).toFixed(1)} KB/s`);
     const t = server.tick;
     console.log(`tick  ${server.ticks} ticks at ${server.rate} Hz: p50 ${t.p50.toFixed(3)} ms, p95 ${t.p95.toFixed(3)}, max ${t.max.toFixed(3)}; `
       + Object.entries(server.phases).map(([k, v]) => `${k} ${v.p50.toFixed(3)}`).join(', '));

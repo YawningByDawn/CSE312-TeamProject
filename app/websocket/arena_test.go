@@ -536,6 +536,50 @@ func TestAFullArenaRuns(t *testing.T) {
 	}
 }
 
+func TestAViewSendsOnlyWhatItsClientDoesNotHold(t *testing.T) {
+	a := newTestArena()
+	ann := put(t, a, "ann", "Devil Frog", 1000, 1000)
+	bea := put(t, a, "bea", "Millipede", 1100, 1000)
+	a.food = []*foodItem{{id: a.id(), x: 1200, y: 1000}, {id: a.id(), x: 1300, y: 1000}}
+	held := &seen{}
+	view := func() (rows map[int]int, f [][]int, g []int) {
+		var got struct {
+			C [][]any
+			F [][]int
+			G []int
+		}
+		data := a.view(viewer{cr: ann, seen: held})
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatalf("%v in %s", err, data)
+		}
+		rows = map[int]int{} // each creature's id to its row's length
+		for _, r := range got.C {
+			rows[int(r[0].(float64))] = len(r)
+		}
+		return rows, got.F, got.G
+	}
+	if rows, f, g := view(); rows[ann.id] != 9 || rows[bea.id] != 9 || len(f) != 2 || g != nil {
+		t.Fatalf("first view: rows %v, food %v, gone %v", rows, f, g)
+	}
+	if rows, f, g := view(); rows[ann.id] != 7 || rows[bea.id] != 7 || len(f) != 0 || g != nil {
+		t.Fatalf("second view: rows %v, food %v, gone %v", rows, f, g)
+	}
+	eaten := a.food[0]
+	a.food = append(a.food[1:], &foodItem{id: a.id(), kind: 1, x: 900, y: 1000})
+	bea.sp = spOf(t, "Devil Frog")
+	if rows, f, g := view(); rows[ann.id] != 7 || rows[bea.id] != 9 || len(f) != 1 || f[0][0] != a.food[1].id || f[0][3] != 1 || len(g) != 1 || g[0] != eaten.id {
+		t.Fatalf("after one food went, one came and bea evolved: rows %v, food %v, gone %v", rows, f, g)
+	}
+	bea.x = 3900
+	if rows, _, _ := view(); len(rows) != 1 || rows[ann.id] != 7 {
+		t.Fatalf("bea out of view: rows %v", rows)
+	}
+	bea.x = 1100
+	if rows, _, _ := view(); rows[bea.id] != 9 {
+		t.Fatalf("bea back in view: rows %v", rows)
+	}
+}
+
 func TestTheViewIsJSONAndOnlyWhatIsNear(t *testing.T) {
 	a := newTestArena()
 	c := put(t, a, "ann", "Devil Frog", 1000, 1000)

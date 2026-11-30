@@ -22,6 +22,7 @@ type player struct {
 	died       *death    // how their last creature died; nil until it has
 	camX, camY float64   // where their view stays while they are dead
 	client     *client   // nil while disconnected
+	seen       seen      // what that connection's client holds from its views
 	leftAt     time.Time
 }
 
@@ -61,7 +62,7 @@ func RunHub() {
 				}
 				close(p.client.send)
 			}
-			p.client = c
+			p.client, p.seen = c, seen{}
 			deliver(players, c.username, encodeHello(c.username))
 			deliver(players, c.username, ar.world)
 			if host, ok := lb.of[c.username]; ok { // a takeover tab picks up the lobby
@@ -144,7 +145,7 @@ func tick(players map[string]*player, lb *lobbies, ar *arena, dt float64) {
 			p.died, p.camX, p.camY, p.cr = p.cr.dead, p.cr.x, p.cr.y, nil
 		}
 		if p.client != nil {
-			deliver(players, name, ar.view(viewer{cr: p.cr, died: p.died, camX: p.camX, camY: p.camY, follow: p.cr == nil && p.died == nil}))
+			deliver(players, name, ar.view(viewer{cr: p.cr, died: p.died, camX: p.camX, camY: p.camY, follow: p.cr == nil && p.died == nil, seen: &p.seen}))
 		}
 	}
 	ar.prof.lap(phViews)
