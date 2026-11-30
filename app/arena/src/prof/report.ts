@@ -1,4 +1,5 @@
-import { N, count, frame, frames, heapExact, idle, nameOf, type Node } from './probe';
+import { canvases } from './canvas';
+import { KINDS, N, SOURCES, count, frame, frames, heapExact, idle, nameOf, type Node } from './probe';
 
 // The report over the window's frames: times from the timed frames, bytes from the heap frames, counts from all.
 
@@ -15,7 +16,9 @@ export interface ProfReport {
     cb: number; cbP95: number; cbWorst: number; interval: number; dropped: number; probes: number;
     unattributed: number; attributed: number; calls: number; draws: number; allocKB: number | null; gcs: number;
   };
-  memory: { heapMB: number; domNodes: number };
+  memory: { heapMB: number; domNodes: number; canvases: number; canvasMB: number };
+  /** Canvas calls a frame: all, the most in one frame, by kind, and by source (each by kind). */
+  census: { calls: number; worst: number; kinds: Record<string, number>; sources: { src: string; calls: number; kinds: Record<string, number> }[] };
   tick: { perFrame: number; ms: number; rows: ProfRow[] };
   functions: ProfRow[];
   between: ProfRow[];
@@ -91,6 +94,38 @@ function inclusive(n: Node, slots: number[]): number {
   return t;
 }
 
+/** The census over the window's frames: calls a frame by kind and by source; `redundant` and `offscreen` count others again. */
+function censusOf(slots: number[]): ProfReport['census'] {
+  const S = SOURCES.length, K = KINDS.length, n = Math.max(1, slots.length);
+  const sum = new Float64Array(S * K);
+  let worst = 0;
+  for (const s of slots) {
+    let calls = 0;
+    for (let i = 0; i < S * K; i++) {
+      const v = frames.census[s * S * K + i]!;
+      sum[i] = sum[i]! + v;
+      if (i % K < KINDS.indexOf('redundant')) calls += v;
+    }
+    worst = Math.max(worst, calls);
+  }
+  const kindsOf = (src: number | null): Record<string, number> => {
+    const out: Record<string, number> = {};
+    KINDS.forEach((k, j) => {
+      let v = 0;
+      for (let i = 0; i < S; i++) if (src === null || src === i) v += sum[i * K + j]!;
+      out[k] = v / n;
+    });
+    return out;
+  };
+  const own = (k: Record<string, number>): number => KINDS.slice(0, KINDS.indexOf('redundant')).reduce((t, x) => t + k[x]!, 0);
+  const kinds = kindsOf(null);
+  const sources = SOURCES.map((src, i) => {
+    const k = kindsOf(i);
+    return { src, calls: own(k), kinds: k };
+  }).filter((x) => x.calls > 0).sort((a, b) => b.calls - a.calls);
+  return { calls: own(kinds), worst, kinds, sources };
+}
+
 let resolution = 0;
 /** The clock's step, measured once at install. */
 export const setResolution = (ms: number): void => { resolution = ms; };
@@ -148,6 +183,7 @@ export function report(): ProfReport {
   walk(frame, 0);
 
   const work = cb - probes;
+  const cvs = canvases();
   const last = (count - 1 + N) % N;
   return {
     frames: slots.length, timer: resolution, heapExact,
@@ -159,7 +195,8 @@ export function report(): ProfReport {
       calls: tot.calls / per.all, draws: tot.draws / per.all,
       allocKB: heapExact && per.a ? tot.alloc / per.a / 1024 : null, gcs: heaped.reduce((t, s) => t + frames.gcs[s]!, 0),
     },
-    memory: { heapMB: frames.heapMB[last]!, domNodes: document.getElementsByTagName('*').length },
+    memory: { heapMB: frames.heapMB[last]!, domNodes: document.getElementsByTagName('*').length, canvases: cvs.n, canvasMB: cvs.mb },
+    census: censusOf(slots),
     tick: {
       perFrame: steps.calls / per.all, ms: steps.callsT ? tickMs / steps.callsT : 0,
       rows: rows(tick, { t: steps.callsT, a: steps.callsA, all: Math.max(1, steps.calls) }, 0).map((r) => ({ ...r, worst: 0 })),
@@ -185,7 +222,10 @@ export function text(r: ProfReport = report()): string {
     `  named functions ${f(x.attributed, 1)}% of the callback without probes; unattributed ${f(x.unattributed, 3)} ms; probes ${f(x.probes)} ms (the profiler's own cost)`,
     `  ${f(x.calls, 0)} calls/f, ${x.allocKB === null ? '-' : f(x.allocKB, 1)} KB/f allocated, ${x.gcs} GCs in the heap frames`,
     `canvas: ${f(x.draws, 1)} draw calls/f`,
-    `memory: heap ${f(r.memory.heapMB, 1)} MB, ${r.memory.domNodes} DOM nodes`,
+    `memory: heap ${f(r.memory.heapMB, 1)} MB, ${r.memory.domNodes} DOM nodes, ${r.memory.canvases} canvases alive, ${f(r.memory.canvasMB, 1)} MB canvas backing`,
+    `census: ${f(r.census.calls, 0)} canvas calls/f (worst frame ${r.census.worst}); `
+      + KINDS.map((k) => `${k} ${f(r.census.kinds[k]!, 1)}`).join(', '),
+    ...r.census.sources.map((x) => `  ${f(x.calls, 1).padStart(8)}  ${x.src.padEnd(10)} ` + KINDS.filter((k) => x.kinds[k]! > 0).map((k) => `${k} ${f(x.kinds[k]!, 1)}`).join(', ')),
     `net: ${f(r.tick.perFrame)} server messages/f, ${f(r.tick.ms, 3)} ms a message`,
     '', 'FUNCTIONS per frame, by self time', head, ...r.functions.map(line),
     '', 'SERVER MESSAGE per message', head, ...r.tick.rows.map(line),

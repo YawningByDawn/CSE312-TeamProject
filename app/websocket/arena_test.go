@@ -176,6 +176,29 @@ func TestSpawnProtectionKeepsANewCreatureFromBeingEaten(t *testing.T) {
 	}
 }
 
+func TestACrowdStandsRoundASpawnedPlayerOnlyWhenAsked(t *testing.T) {
+	a := newArena(rand.New(rand.NewPCG(1, 2)), 20)
+	before := len(a.creatures)
+	a.spawn("ann")
+	if len(a.creatures) != before+1 {
+		t.Fatalf("no crowd asked, yet %d creatures came with the player", len(a.creatures)-before-1)
+	}
+	a.crowd = 30
+	c := a.spawn("bea")
+	n := 0
+	for _, o := range a.creatures {
+		if o.bot != nil && math.Hypot(o.x-c.x, o.y-c.y) < crowdReach {
+			n++
+			if o.tier() > botTopTier && o != a.apexBot {
+				t.Fatalf("a crowd bot above botTopTier: %s", o.kind().Name)
+			}
+		}
+	}
+	if n < 30 {
+		t.Fatalf("%d bots round the player, want 30", n)
+	}
+}
+
 func TestCreaturesOfOneTierPushApartAndOnlyBiteWithABoost(t *testing.T) {
 	a := newTestArena()
 	p := put(t, a, "ann", "Sabertooth", 1000, 1000)

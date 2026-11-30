@@ -110,7 +110,11 @@ function lerpAngle(a: number, b: number, k: number): number {
 interface Drawn extends Creature {
   mv: number; // 0 to 1, for the legs
   s: Species;
+  rig: Rig | undefined; // its spine and planted feet
 }
+
+/** Smaller tiers first, and fliers over walkers of their tier. */
+const drawOrder = (p: Drawn, q: Drawn): number => p.s.tier - q.s.tier || (p.s.habitat === 'air' ? 1 : 0) - (q.s.habitat === 'air' ? 1 : 0);
 
 export class View {
   private viewH = SPECTATOR_VIEW;
@@ -121,7 +125,9 @@ export class View {
   private floats: Float[] = [];
   private fx = new Fx();
   private echoes = new Map<number, { x: number; y: number; a: number }[]>(); // where charging creatures just were
-  private rigs = new Map<number, Rig>(); // each creature's spine and planted feet
+  private byId = new Map<number, Drawn>(); // the creatures in the frame's snapshot, each updated in place
+  private drawn: Drawn[] = []; // the same, in drawing order
+  private at = (id: number): Drawn | undefined => this.byId.get(id);
   private last: MeAlive | MeDead | null = null;
   private drift = 0; // the menu's slow pan with no server
   private rt = NaN; // the render clock: the server time the frame draws
@@ -158,23 +164,30 @@ export class View {
     const apex = cur.apex;
     setRiftTheme(apex.theme, t);
 
-    // creatures, between A and B
-    const drawn: Drawn[] = [];
-    const byId = new Map<number, Drawn>();
+    // creatures, between A and B: each one's Drawn kept while it is in B, updated in place
+    const byId = this.byId;
+    const drawn = this.drawn;
+    drawn.length = 0;
+    for (const id of byId.keys()) if (!B.creatures.has(id)) byId.delete(id);
     const span = Math.max(0.001, B.t - A.t);
     for (const cb of B.creatures.values()) {
       const ca = A.creatures.get(cb.id);
       const s = world.species[cb.sp]!;
-      const d: Drawn = ca
-        ? { ...cb, s, x: lerp(ca.x, cb.x, k), y: lerp(ca.y, cb.y, k), a: lerpAngle(ca.a, cb.a, k), mv: Math.min(1, Math.hypot(cb.x - ca.x, cb.y - ca.y) / span / s.speed) }
-        : { ...cb, s, mv: 0 };
-      const rig = stepRig(this.rigs.get(d.id), d.x, d.y, d.a, s.r, dt);
-      this.rigs.set(d.id, rig);
-      d.a = rig.a; // drawn turning smoothly toward where it steers
+      let d = byId.get(cb.id);
+      if (!d) byId.set(cb.id, (d = { ...cb, s, mv: 0, rig: undefined }));
+      Object.assign(d, cb);
+      d.s = s;
+      if (ca) {
+        d.x = lerp(ca.x, cb.x, k);
+        d.y = lerp(ca.y, cb.y, k);
+        d.a = lerpAngle(ca.a, cb.a, k);
+        d.mv = Math.min(1, Math.hypot(cb.x - ca.x, cb.y - ca.y) / span / s.speed);
+      } else d.mv = 0;
+      d.rig = stepRig(d.rig, d.x, d.y, d.a, s.r, dt);
+      d.a = d.rig.a; // drawn turning smoothly toward where it steers
       drawn.push(d);
-      byId.set(d.id, d);
     }
-    drawn.sort((p, q) => p.s.tier - q.s.tier || (p.s.habitat === 'air' ? 1 : 0) - (q.s.habitat === 'air' ? 1 : 0));
+    drawn.sort(drawOrder);
     const myId = me?.alive ? me.id : -1;
     const mine = byId.get(myId);
     const mySpecies = me?.alive ? world.species[me.sp]! : null;
@@ -216,7 +229,7 @@ export class View {
       const lift = d.s.habitat === 'air' ? 0.7 : 0; // fliers cast their shadow further off
       drawShadow(c, d.x + d.s.r * lift, d.y + d.s.r * lift * 1.3, d.s.r * (1 - lift * 0.25));
     }
-    this.fx.drawGround(c, t, (id) => byId.get(id)); // shockwaves, cracks and vortices, under the creatures
+    this.fx.drawGround(c, t, this.at); // shockwaves, cracks and vortices, under the creatures
     const myTier = mySpecies ? mySpecies.tier : -1;
     const ring = (d: Drawn): string | null => (myTier < 0 || d === mine || d.s.tier === myTier ? null : d.s.tier > myTier ? PREDATOR : PREY);
     for (const d of drawn) {
@@ -238,7 +251,6 @@ export class View {
     }
     for (const id of this.echoes.keys()) if (!byId.get(id) || !(byId.get(id)!.flags & CHARGING)) this.echoes.delete(id);
     drawCover(c, world, v, t);
-    for (const id of this.rigs.keys()) if (!byId.has(id)) this.rigs.delete(id);
     if (mine && mine.flags & HIDDEN) {
       this.creature(c, mine, t, 0.6, null, scale);
       c.beginPath();
@@ -250,7 +262,7 @@ export class View {
       c.setLineDash([]);
     }
     this.shots(c, A, B, k, world, t);
-    this.effects(c, world, byId, t, dt, v.k);
+    this.effects(c, world, t, dt, v.k);
     const biome = biomeAt(world, this.camX, this.camY);
 
     // the weather, then names and hp, in screen space
@@ -355,7 +367,7 @@ export class View {
     const stone = d.flags & STONE ? 'grayscale(1) brightness(0.82) contrast(1.2)' : '';
     const g = ring ? beginSprite(c, d.x + shake, d.y, r, scale) : c;
     if (stone && !ring) c.filter = stone;
-    drawAnimal(g, d.s.name, d.x + shake, d.y, r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, this.rigs.get(d.id));
+    drawAnimal(g, d.s.name, d.x + shake, d.y, r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, d.rig);
     if (ring) endSprite(c, ring, scale, stone);
     else if (stone) c.filter = 'none';
     this.statuses(c, d, t, scale);
@@ -644,8 +656,9 @@ export class View {
     }
   }
 
-  private effects(c: CanvasRenderingContext2D, world: World, byId: Map<number, Drawn>, t: number, dt: number, k: number): void {
-    this.fx.draw(c, t, dt, (id) => byId.get(id));
+  private effects(c: CanvasRenderingContext2D, world: World, t: number, dt: number, k: number): void {
+    const byId = this.byId;
+    this.fx.draw(c, t, dt, this.at);
     this.ghosts = this.ghosts.filter((g) => {
       const p = (t - g.t0) / g.dur;
       if (p >= 1) return false;

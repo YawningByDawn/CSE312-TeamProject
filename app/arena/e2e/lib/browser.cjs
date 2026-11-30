@@ -130,10 +130,12 @@ function jwt(privateKey, name) {
   return `${body}.${crypto.sign('sha256', Buffer.from(body), privateKey).toString('base64url')}`;
 }
 
-/** Into the arena as a logged-in player does (after `login`): the socket opens on load, then Play. */
+/** Into the arena as a logged-in player does (after `login`): the socket opens on load and the first state comes; a
+ * player whose creature still lives (the hub keeps it a grace period after a page goes) plays on with it, any other
+ * presses Play. */
 async function joinArena(page, timeout = 30000) {
-  await page.waitForFunction(() => window.__gg.net.status === 'open', null, { timeout });
-  await page.click('#play');
+  await page.waitForFunction(() => window.__gg.net.snaps.length > 0, null, { timeout });
+  if (!(await page.evaluate(() => window.__gg.net.snaps.at(-1).me?.alive))) await page.click('#play', { timeout });
   await page.waitForFunction(() => window.__gg.net.snaps.at(-1)?.me?.alive, null, { timeout });
 }
 
