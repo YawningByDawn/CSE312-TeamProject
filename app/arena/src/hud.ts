@@ -3,43 +3,7 @@ import type { Frame } from './view';
 import { BIOME_NAME, nearestIn } from './geo';
 import { quality } from './shapes';
 import { crown } from './view';
-import type { Apex, Biome, Circle, MeAlive, Status, Theme, World } from './types';
-
-const within = (set: Circle[], x: number, y: number): boolean => set.some((k) => Math.hypot(x - k.x, y - k.y) < k.r);
-
-/** What the Rift's theme means for a creature on the ground in it, or '' for nothing. */
-function riftHint(theme: Theme, habitat: string, fireproof: boolean, home: string): string {
-  if (habitat === 'air') return '';
-  switch (theme) {
-    case 'inferno':
-      return fireproof ? 'The Rift burns for its apex, but you are fireproof' : 'The Rift burns for its apex: get out, or be fireproof';
-    case 'blizzard':
-      return home === 'tundra' ? 'A blizzard in the Rift: sure-footed, you are at home on its ice' : 'A blizzard: the Rift is ice, and you slide';
-    case 'flood':
-      return habitat === 'land' ? 'The Rift is flooded: you wade' : 'The Rift is flooded: swim!';
-    case 'bog':
-      return home === 'swamp' ? 'The Rift is a bog, and you are at home in it' : 'The Rift is a bog: you slog through it';
-    case 'storm':
-      return 'A storm rages in the Rift: the gale drags you round';
-  }
-  return '';
-}
-
-/** What the ground under a player means for them, if anything special. */
-function terrainHint(world: World, x: number, y: number, tier: number, habitat: string, fireproof: boolean, home: string, apex: Apex | null): string {
-  if (apex && Math.hypot(x - world.rift.x, y - world.rift.y) < world.rift.r) {
-    const hint = riftHint(apex.theme, habitat, fireproof, home);
-    if (hint) return hint;
-  }
-  const climber = tier <= world.climbTier || habitat === 'air';
-  if (within(world.lava, x, y) && habitat !== 'air') return fireproof ? 'Fireproof: the lava cannot hurt you, and few can follow' : 'LAVA! It burns: get out!';
-  if (within(world.ice, x, y) && habitat !== 'air') return home === 'tundra' ? 'Sure-footed on the ice: it is your home' : 'Ice: you slide! Turning and stopping are slow';
-  if (within(world.rocks, x, y) && climber) return 'Up on the rocks: nothing bigger than tier ' + (world.climbTier + 1) + ' can follow (but fliers can)';
-  if (within(world.reefs, x, y) && climber) return 'In the reef: nothing bigger than tier ' + (world.climbTier + 1) + ' fits (but fliers can)';
-  if (within(world.tar, x, y) && habitat !== 'air') return climber ? 'Tar pit: light enough to skitter across. Big ones bog down here' : 'Tar pit: you are bogged down! Get out';
-  if (within(world.islands, x, y)) return 'An island: sea creatures are stranded here';
-  return '';
-}
+import type { Biome, MeAlive, Status, Theme, World } from './types';
 
 // The heads-up display, drawn on the canvas over the world in CSS pixels: what the player is, the leaderboard, the
 // minimap, the bars and dials, and the messages that come and go. The evolution choice and the stat buttons are DOM
@@ -315,19 +279,6 @@ export class Hud {
       if (sp.habitat === 'sea' || sp.habitat === 'amph') { // under: the breath left; up: the wait to dive again
         const ready = me.diving ? me.oxygen / 100 : Math.min(me.oxygen / 100, 1 - me.diveCd / world.diveCooldown);
         dial(c, x + bw - 122, y - 58, ready, me.diving ? '#2f8ae0' : '#5ab8ff', me.diving ? 'UP' : 'DIVE', small ? '' : 'Q', me.diving || me.canDive);
-      }
-      const hint = terrainHint(world, f.camX, f.camY, sp.tier, sp.habitat, sp.fireproof, sp.home, f.apex);
-      if (hint) { // top middle, clear of the evolution choice
-        c.font = `700 ${small ? 12 : 14}px ${FONT}`;
-        const tw = Math.min(w - 24, c.measureText(hint).width + 28);
-        const hy = small ? 108 : 16;
-        rounded(c, (w - tw) / 2, hy, tw, 26, 13);
-        c.fillStyle = 'rgba(28,44,26,0.72)';
-        c.fill();
-        c.fillStyle = '#ffe9a8';
-        c.textAlign = 'center';
-        c.textBaseline = 'middle';
-        c.fillText(hint, w / 2, hy + 14, tw - 20);
       }
     }
 
