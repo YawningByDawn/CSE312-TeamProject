@@ -28,7 +28,7 @@ export interface Node {
 }
 
 /** The census's parts of the picture: a function's own (BY_NAME), else its file's (BY_FILE), else its caller's. */
-export const SOURCES = ['ground', 'river', 'lake', 'terrain', 'bushes', 'kelp', 'food', 'creatures', 'outline', 'fx', 'hud', 'minimap', 'bake', 'view', 'other'] as const;
+export const SOURCES = ['ground', 'river', 'lake', 'terrain', 'bushes', 'kelp', 'food', 'creatures', 'fx', 'hud', 'minimap', 'bake', 'view', 'other'] as const;
 const BY_NAME: Record<string, string> = {
   drawGround: 'ground', drawRift: 'ground', drawRiver: 'river', drawPonds: 'lake', drawTerrain: 'terrain',
   drawCover: 'bushes', drawKelp: 'kelp', drawFood: 'food', bake: 'bake', pump: 'bake',
@@ -36,7 +36,7 @@ const BY_NAME: Record<string, string> = {
   'View.ripples': 'creatures', 'View.shots': 'fx', 'View.effects': 'fx', 'Hud.minimap': 'minimap', paintMap: 'minimap',
 };
 const BY_FILE: Record<string, string> = {
-  'animals.ts': 'creatures', 'beasts.ts': 'creatures', 'shapes.ts': 'creatures', 'outline.ts': 'outline', 'fx.ts': 'fx', 'hud.ts': 'hud',
+  'animals.ts': 'creatures', 'rig.ts': 'creatures', 'fx.ts': 'fx', 'hud.ts': 'hud',
   'panels.ts': 'hud', 'tree.ts': 'hud', 'main.ts': 'other',
 };
 /** The census's kinds of canvas call; `redundant` (a state set that changed nothing) and `offscreen` (a draw wholly off its canvas) count calls of the others again. */

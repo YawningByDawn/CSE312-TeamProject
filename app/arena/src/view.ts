@@ -1,8 +1,8 @@
-import { BODY_COLOR, drawAnimal, drawShadow } from './animals';
-import { cell, put } from './art';
-import { Fx, STYLE_COLOR } from './fx';
-import { beginSprite, endSprite } from './outline';
-import { type Rig, stepRig } from './shapes';
+import { BODY_COLOR, drawAnimal, drawShadow, type World as Placing } from './animals';
+import { type Cell, cell, put } from './art';
+import { Fx } from './fx';
+import { STYLE_COLOR } from './palette';
+import { type Rig, stepRig } from './rig';
 import { biomeAt } from './geo';
 import type { Net } from './net';
 import type { Apex } from './types';
@@ -17,9 +17,6 @@ import { BLEEDING, BLINDED, BOOSTING, BOT, BURNING, CHARGING, CHILLED, DAZED, DI
 
 const TAU = Math.PI * 2;
 const SPECTATOR_VIEW = 1100;
-// outlines while playing: red for what can eat you, green for what you can eat
-const PREDATOR = '#ff3b30';
-const PREY = '#3ddc57';
 const MAX_ASPECT = 2.4; // the hub sends a view up to this many times as wide as it is high
 const LEAN = 2; // the render clock closes this share of its gap to where it should be, a second
 const LEAP = 0.25; // s: a gap wider than this, the render clock jumps across
@@ -63,7 +60,7 @@ interface Particle {
   life: number;
   max: number;
   r: number;
-  color: string;
+  dot: Cell; // the baked dot of its colour
 }
 
 interface Float {
@@ -98,7 +95,67 @@ interface Drawn extends Creature {
 /** Smaller tiers first, and fliers over walkers of their tier. */
 const drawOrder = (p: Drawn, q: Drawn): number => p.s.tier - q.s.tier || (p.s.habitat === 'air' ? 1 : 0) - (q.s.habitat === 'air' ? 1 : 0);
 
+/** A name's colour by its look: mine, my tier's (or everyone's while I play none), what I can eat, what can eat me. */
+const LABEL = ['#fff3a8', '#ffffff', '#c9ffb0', '#ffb3a6'];
+const SHEET_W = 1024;
+const ROWS = 16;
+
+/** Creatures' names as pictures: each name in each look and slant painted once into one sheet of rows, and placed by one
+ * draw call. A full sheet starts again empty. */
+class Labels {
+  private cv = document.createElement('canvas');
+  private g = this.cv.getContext('2d')!;
+  private slots: Map<string, [number, number, number]>[] = Array.from({ length: LABEL.length * 2 }, () => new Map()); // by look and slant: x, y, w
+  private x = 0;
+  private row = 0;
+  private dpr = 0;
+
+  /** Places `name` in its look, slanted for a bot, centred on x, y (CSS px; c in screen space). */
+  place(c: CanvasRenderingContext2D, dpr: number, name: string, look: number, bot: boolean, x: number, y: number): void {
+    const h = Math.ceil(20 * dpr);
+    if (dpr !== this.dpr) {
+      this.dpr = dpr;
+      this.cv.width = SHEET_W;
+      this.cv.height = h * ROWS;
+      this.clear();
+    }
+    const by = this.slots[look * 2 + +bot]!;
+    let s = by.get(name);
+    if (!s) {
+      const g = this.g;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.font = `${bot ? 'italic ' : ''}600 13px ui-rounded, "Nunito", "Segoe UI", system-ui, sans-serif`;
+      const w = Math.min(SHEET_W, Math.ceil((g.measureText(name).width + 6) * dpr));
+      if (this.x + w > SHEET_W && ++this.row >= ROWS) this.clear();
+      if (this.x + w > SHEET_W) this.x = 0;
+      s = [this.x, this.row * h, w];
+      this.x += w;
+      g.setTransform(dpr, 0, 0, dpr, s[0] + w / 2, s[1] + h / 2);
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.lineWidth = 3;
+      g.strokeStyle = 'rgba(30,45,25,0.75)';
+      g.strokeText(name, 0, 0);
+      g.fillStyle = LABEL[look]!;
+      g.fillText(name, 0, 0);
+      by.set(name, s);
+    }
+    const X = Math.round(x * dpr - s[2] / 2) / dpr;
+    const Y = Math.round(y * dpr - h / 2) / dpr;
+    c.drawImage(this.cv, s[0], s[1], s[2], h, X, Y, s[2] / dpr, h / dpr);
+  }
+
+  private clear(): void {
+    this.g.setTransform(1, 0, 0, 1, 0, 0);
+    this.g.clearRect(0, 0, this.cv.width, this.cv.height);
+    for (const m of this.slots) m.clear();
+    this.x = 0;
+    this.row = 0;
+  }
+}
+
 export class View {
+  private labels = new Labels();
   private viewH = SPECTATOR_VIEW;
   private camX = 2000;
   private camY = 3000;
@@ -113,6 +170,7 @@ export class View {
   private last: MeAlive | MeDead | null = null;
   private drift = 0; // the menu's slow pan with no server
   private rt = NaN; // the render clock: the server time the frame draws
+  private world: Placing = { k: 1, e: 0, f: 0 }; // the frame's world transform, set in place(), for the creatures
 
   constructor(private hooks: Hooks) {}
 
@@ -206,14 +264,17 @@ export class View {
     const meDiving = !!(mine && mine.flags & DIVING);
     // a diver is out of sight from the surface: others on it see only ripples
     const unseen = (d: Drawn): boolean => !!(d.flags & DIVING) && d !== mine && !meDiving;
+    const wt = this.world;
     for (const d of drawn) {
       if (!visible(d) || d.flags & WET && d.s.habitat !== 'air') continue;
       const lift = d.s.habitat === 'air' ? 0.7 : 0; // fliers cast their shadow further off
-      drawShadow(c, d.x + d.s.r * lift, d.y + d.s.r * lift * 1.3, d.s.r * (1 - lift * 0.25));
+      drawShadow(c, d.x + d.s.r * lift, d.y + d.s.r * lift * 1.3, d.s.r * (1 - lift * 0.25), wt);
     }
+    c.setTransform(wt.k, 0, 0, wt.k, wt.e, wt.f);
     this.fx.drawGround(c, t, this.at); // shockwaves, cracks and vortices, under the creatures
     const myTier = mySpecies ? mySpecies.tier : -1;
-    const ring = (d: Drawn): string | null => (myTier < 0 || d === mine || d.s.tier === myTier ? null : d.s.tier > myTier ? PREDATOR : PREY);
+    // rings while playing: red ('r') round what can eat you, green ('g') round what you can eat
+    const ring = (d: Drawn): string => (myTier < 0 || d === mine || d.s.tier === myTier ? '' : d.s.tier > myTier ? 'r' : 'g');
     for (const d of drawn) {
       if (!visible(d) || d === mine && d.flags & HIDDEN) continue;
       if (unseen(d)) {
@@ -221,7 +282,7 @@ export class View {
         continue;
       }
       if (d.flags & DIVING) { // under the water: dim and blue
-        this.creature(c, d, t, 0.55, null, scale);
+        this.creature(c, d, t, 0.55, '', scale);
         c.beginPath();
         c.arc(d.x, d.y, d.s.r * 1.05, 0, TAU);
         c.fillStyle = 'rgba(20,70,130,0.35)';
@@ -229,13 +290,13 @@ export class View {
         if (Math.random() < 0.15) this.fx.emit('water', d.x + Math.cos(d.a) * d.s.r * 0.6, d.y + Math.sin(d.a) * d.s.r * 0.6, 1, 12);
         continue;
       }
-      this.creature(c, d, t, d.flags & HIDDEN && d.flags & WET && d.s.habitat === 'amph' ? 0.3 : 1, d.flags & HIDDEN ? null : ring(d), scale);
+      this.creature(c, d, t, d.flags & HIDDEN && d.flags & WET && d.s.habitat === 'amph' ? 0.3 : 1, d.flags & HIDDEN ? '' : ring(d), scale);
     }
     for (const id of this.echoes.keys()) if (!byId.get(id) || !(byId.get(id)!.flags & CHARGING)) this.echoes.delete(id);
     drawCover(c, world, v, t);
     drawKelp(c, world, v, t);
     if (mine && mine.flags & HIDDEN) {
-      this.creature(c, mine, t, 0.6, null, scale);
+      this.creature(c, mine, t, 0.6, '', scale);
       c.beginPath();
       c.arc(mine.x, mine.y, mine.s.r + 6, 0, TAU);
       c.setLineDash([6, 6]);
@@ -252,8 +313,6 @@ export class View {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.fx.weather(c, w, h, biome === 'rift' ? (apex.theme === 'calm' ? null : apex.theme) : biome, t, dt);
     let threat = 0;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
     for (const d of drawn) {
       if (!visible(d) || (d.flags & HIDDEN && d !== mine) || unseen(d)) continue;
       const r = d.s.r;
@@ -264,13 +323,9 @@ export class View {
         threat = Math.max(threat, Math.min(1, 1 - gap / 320));
       }
       const top = sy - r * scale - 12;
-      const label = d === mine ? '#fff3a8' : myTier < 0 || d.s.tier === myTier ? '#ffffff' : d.s.tier < myTier ? '#c9ffb0' : '#ffb3a6';
-      c.font = `${d.flags & BOT ? 'italic ' : ''}600 13px ui-rounded, "Nunito", "Segoe UI", system-ui, sans-serif`;
-      c.lineWidth = 3;
-      c.strokeStyle = 'rgba(30,45,25,0.75)';
-      c.strokeText(d.name, sx, top);
-      c.fillStyle = label;
-      c.fillText(d.name, sx, top);
+      // mine, my tier's (or all, playing none), what I can eat, what can eat me
+      const look = d === mine ? 0 : myTier < 0 || d.s.tier === myTier ? 1 : d.s.tier < myTier ? 2 : 3;
+      this.labels.place(c, dpr, d.name, look, !!(d.flags & BOT), sx, top);
       if (d.id === apex.id) crown(c, sx, top - 18, 1); // the apex
       if (d.hp < 100) {
         const bw = Math.max(30, r * scale * 1.4);
@@ -298,16 +353,20 @@ export class View {
 
   /** Sets the world transform for a camera and draws the ground; returns the world's visible rect. */
   private place(c: CanvasRenderingContext2D, w: number, h: number, dpr: number, cx: number, cy: number, scale: number, world: World | null, t: number): Rect {
-    c.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * (w / 2 - cx * scale), dpr * (h / 2 - cy * scale));
+    const wt = this.world;
+    wt.k = dpr * scale;
+    wt.e = dpr * (w / 2 - cx * scale);
+    wt.f = dpr * (h / 2 - cy * scale);
+    c.setTransform(wt.k, 0, 0, wt.k, wt.e, wt.f);
     const v = { x0: cx - w / 2 / scale, y0: cy - h / 2 / scale, x1: cx + w / 2 / scale, y1: cy + h / 2 / scale, k: dpr * scale };
     drawGround(c, world, v, t);
     return v;
   }
 
-  /** Draws a creature, outlined in `ring` (red: it can eat me; green: I can eat it) and flashing red when just hurt. */
-  private creature(c: CanvasRenderingContext2D, d: Drawn, t: number, alpha: number, ring: string | null, scale: number): void {
+  /** Draws a creature, ringed by `ring` ('r' red: it can eat me; 'g' green: I can eat it) and flashing red when just hurt. */
+  private creature(c: CanvasRenderingContext2D, d: Drawn, t: number, alpha: number, ring: string, scale: number): void {
     const r = d.s.r;
-    c.globalAlpha = alpha;
+    if (alpha !== 1) c.globalAlpha = alpha; // it is 1 between creatures
     if (d.flags & CHARGING) { // afterimages: more, the higher the skill
       const trail = this.echoes.get(d.id) ?? [];
       trail.push({ x: d.x, y: d.y, a: d.a });
@@ -315,7 +374,7 @@ export class View {
       this.echoes.set(d.id, trail);
       for (const [i, e] of trail.slice(0, -1).entries()) {
         c.globalAlpha = alpha * 0.12 * (i + 1);
-        drawAnimal(c, d.s.name, e.x, e.y, r, e.a, t + d.id, 1, 1.15);
+        drawAnimal(c, d.s.name, e.x, e.y, r, e.a, t + d.id, 1, 1.15, null, '', '', this.world);
       }
       c.globalAlpha = alpha;
       this.fx.emit(d.s.ability.style, d.x - Math.cos(d.a) * r, d.y - Math.sin(d.a) * r, 1 + Math.floor(d.lv / 2), 60 + d.lv * 15, 1, d.a + Math.PI);
@@ -348,11 +407,7 @@ export class View {
     const still = d.flags & (STUNNED | FROZEN); // a stopped creature does not breathe or step
     const shake = d.flags & FEARED ? Math.sin(t * 55 + d.id) * r * 0.05 : 0; // a frightened one trembles
     const stone = d.flags & STONE ? 'grayscale(1) brightness(0.82) contrast(1.2)' : '';
-    const g = ring ? beginSprite(c, d.x + shake, d.y, r, scale) : c;
-    if (stone && !ring) c.filter = stone;
-    drawAnimal(g, d.s.name, d.x + shake, d.y, r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, d.rig);
-    if (ring) endSprite(c, ring, scale, stone);
-    else if (stone) c.filter = 'none';
+    drawAnimal(c, d.s.name, d.x + shake, d.y, r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, d.rig, ring, stone, this.world);
     this.statuses(c, d, t, scale);
     if (d.flags & HURT) {
       c.beginPath();
@@ -373,7 +428,7 @@ export class View {
       c.arc(d.x, d.y, r + 8, 0, TAU);
       c.stroke();
     }
-    c.globalAlpha = 1;
+    if (alpha !== 1) c.globalAlpha = 1;
   }
 
   /** What a creature suffers, drawn on it: fire, poison, bleeding, ink, frost, ice, stone, lightning, stars, fear. */
@@ -574,7 +629,7 @@ export class View {
       const y = sa ? lerp(sa.y, sb.y, k) : sb.y;
       const s = world.species[sb.sp]!;
       const ang = sa ? Math.atan2(sb.y - sa.y, sb.x - sa.x) : 0;
-      this.fx.shot(c, sb.id, x, y, ang, (7 + 1.3 * s.tier) * (1 + 0.12 * sb.lv), s.ability.style, sb.lv, t);
+      this.fx.shot(c, this.world, sb.id, x, y, ang, (7 + 1.3 * s.tier) * (1 + 0.12 * sb.lv), s.ability.style, sb.lv, t);
     }
     this.fx.keepTrails(ids);
   }
@@ -632,16 +687,18 @@ export class View {
   }
 
   private burst(x: number, y: number, r: number, color: string, n: number): void {
+    const dot = cell(`dot:${color}`);
     for (let i = 0; i < n; i++) {
       const a = Math.random() * TAU;
       const sp = 60 + Math.random() * 140;
-      this.particles.push({ x: x + Math.cos(a) * r * 0.5, y: y + Math.sin(a) * r * 0.5, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 0.4 + Math.random() * 0.3, r: 2 + Math.random() * 3, color });
+      this.particles.push({ x: x + Math.cos(a) * r * 0.5, y: y + Math.sin(a) * r * 0.5, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 0.4 + Math.random() * 0.3, r: 2 + Math.random() * 3, dot });
     }
   }
 
   private effects(c: CanvasRenderingContext2D, world: World, t: number, dt: number): void {
     const byId = this.byId;
-    this.fx.draw(c, t, dt, this.at);
+    const wt = this.world;
+    this.fx.draw(c, wt, t, dt, this.at);
     this.ghosts = this.ghosts.filter((g) => {
       const p = (t - g.t0) / g.dur;
       if (p >= 1) return false;
@@ -655,26 +712,26 @@ export class View {
         drawFood(c, kind, x, y, 1 - p * 0.7, t, 0);
       } else {
         const s = world.species[g.kind]!;
-        drawAnimal(c, s.name, x, y, s.r * (1 - p * 0.75), g.a + p * 4, t, 0);
+        drawAnimal(c, s.name, x, y, s.r * (1 - p * 0.75), g.a + p * 4, t, 0, 1, null, '', '', this.world);
       }
       c.globalAlpha = 1;
       return true;
     });
-    this.particles = this.particles.filter((q) => {
+    const ps = this.particles;
+    let n = 0;
+    for (const q of ps) {
       q.life += dt;
-      if (q.life >= q.max) return false;
+      if (q.life >= q.max) continue;
       q.x += q.vx * dt;
       q.y += q.vy * dt;
       q.vx *= 1 - dt * 3;
       q.vy *= 1 - dt * 3;
       c.globalAlpha = 1 - q.life / q.max;
-      c.fillStyle = q.color;
-      c.beginPath();
-      c.arc(q.x, q.y, q.r, 0, TAU);
-      c.fill();
-      c.globalAlpha = 1;
-      return true;
-    });
+      put(c, q.dot, q.x, q.y, q.r);
+      ps[n++] = q;
+    }
+    ps.length = n;
+    c.globalAlpha = 1;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     this.floats = this.floats.filter((f) => {

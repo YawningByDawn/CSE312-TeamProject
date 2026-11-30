@@ -222,7 +222,7 @@ export function text(r: ProfReport = report()): string {
     `  named functions ${f(x.attributed, 1)}% of the callback without probes; unattributed ${f(x.unattributed, 3)} ms; probes ${f(x.probes)} ms (the profiler's own cost)`,
     `  ${f(x.calls, 0)} calls/f, ${x.allocKB === null ? '-' : f(x.allocKB, 1)} KB/f allocated, ${x.gcs} GCs in the heap frames`,
     `canvas: ${f(x.draws, 1)} draw calls/f`,
-    `memory: heap ${f(r.memory.heapMB, 1)} MB, ${r.memory.domNodes} DOM nodes, ${r.memory.canvases} canvases alive, ${f(r.memory.canvasMB, 1)} MB canvas backing`,
+    `memory: heap ${f(r.memory.heapMB, 1)} MB, ${r.memory.domNodes} DOM nodes, ${r.memory.canvases} canvases and bitmaps alive, ${f(r.memory.canvasMB, 1)} MB backing`,
     `census: ${f(r.census.calls, 0)} canvas calls/f (worst frame ${r.census.worst}); `
       + KINDS.map((k) => `${k} ${f(r.census.kinds[k]!, 1)}`).join(', '),
     ...r.census.sources.map((x) => `  ${f(x.calls, 1).padStart(8)}  ${x.src.padEnd(10)} ` + KINDS.filter((k) => x.kinds[k]! > 0).map((k) => `${k} ${f(x.kinds[k]!, 1)}`).join(', ')),

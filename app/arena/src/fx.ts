@@ -1,10 +1,21 @@
+import type { World as Camera } from './animals';
+import { bakeData, type Cell, cell, pattern, put, sheet, tiles } from './art';
+import { STYLE_COLOR } from './palette';
 import type { Biome, Theme } from './types';
 
 /** What weather to draw: a biome's, or in the Titan's Rift its theme's; null for none. */
 export type Weather = Biome | Theme | null;
 
-/** How many flakes, embers, drops or fireflies each weather has. */
-const WEATHER_COUNT: Record<string, number> = { tundra: 110, swamp: 26, blizzard: 170, inferno: 55, storm: 130, flood: 90, bog: 22 };
+/** How many embers or fireflies each weather drawn flake by flake has. */
+const WEATHER_COUNT: Record<string, number> = { swamp: 26, inferno: 55, bog: 22 };
+
+/** The weathers that are baked tiles scrolling over the screen, two layers each: each layer's speed, px a second. */
+const SCROLL: Record<string, [vx0: number, vy0: number, vx1: number, vy1: number]> = {
+  tundra: [0, 63, 0, 48],
+  blizzard: [243, 189, 205, 158],
+  storm: [-260, 1230, -260, 1080],
+  flood: [-260, 1230, -260, 1080],
+};
 
 /** A wash of colour over the screen for each weather. */
 const WEATHER_TINT: Record<string, string> = {
@@ -18,25 +29,10 @@ const WEATHER_TINT: Record<string, string> = {
 // Effects: what skills look like going off, and the weather of each biome. Everything here grows with a skill's
 // level (0 to 5): more particles, wider rings, longer trails. What happens on the ground (a stomp's shockwaves, cracks
 // and dent, a pull's vortex) is drawn under the creatures, with drawGround; what flies (debris, sparks, bolts, splashes)
-// over them, with draw. Particles live in world units; weather in screen space.
+// over them, with draw. Particles, dents and shots are baked cells (art/, the world bake) placed; rings, cracks, vortices
+// and bolts are strokes. Particles live in world units; weather in screen space.
 
 const TAU = Math.PI * 2;
-
-/** Each skill style: its main colour and a lighter one. */
-export const STYLE_COLOR: Record<string, [string, string]> = {
-  dust: ['#c9a66b', '#efdcb4'],
-  quake: ['#8a6a3a', '#d8b878'],
-  roar: ['#ffffff', '#fff3a8'],
-  wind: ['#e8f4ff', '#ffffff'],
-  fire: ['#ff7a1a', '#ffe27a'],
-  venom: ['#7fd23a', '#d8ff8a'],
-  ink: ['#3a2250', '#7a5a9a'],
-  water: ['#5fc8f0', '#d8f6ff'],
-  gaze: ['#ffd23a', '#fff8c8'],
-  frost: ['#8adcff', '#f0fcff'],
-  storm: ['#ffe84a', '#e8f4ff'],
-  blood: ['#c8202a', '#ff5a4a'],
-};
 
 type Shape = 'dot' | 'glow' | 'shard' | 'streak' | 'bubble' | 'puff' | 'spark';
 
@@ -48,7 +44,7 @@ interface Particle {
   life: number;
   max: number;
   r: number;
-  color: string;
+  look: readonly Cell[]; // its cell; a shard's, one a turn
   shape: Shape;
   rise: number; // drift up (negative y) a second
   spin: number;
@@ -74,7 +70,7 @@ interface Dent {
   y: number;
   r: number;
   t0: number;
-  color: string;
+  look: Cell;
 }
 
 interface Vortex {
@@ -128,6 +124,38 @@ const STYLE_PARTICLE: Record<string, { shape: Shape; rise: number; life: number;
   blood: { shape: 'dot', rise: -70, life: 0.6, size: 2.5 },
 };
 
+const SHARDS = bakeData.particles.shardTurns;
+const looks = new Map<string, readonly Cell[]>();
+/** The cells a shape in a colour is placed from: a puff is a dot, a shard has one a turn, a streak is its own and a dot
+ * (a streak shorter than wide). */
+function look(shape: Shape, color: string): readonly Cell[] {
+  const key = shape + color;
+  let l = looks.get(key);
+  if (!l) {
+    if (shape === 'shard') l = Array.from({ length: SHARDS }, (_, j) => cell(`shard:${color}:${j}`));
+    else if (shape === 'streak') l = [cell(`streak:${color}`), cell(`dot:${color}`)];
+    else l = [cell(`${shape === 'puff' ? 'dot' : shape}:${color}`)];
+    looks.set(key, l);
+  }
+  return l;
+}
+
+const MIST = cell('weather:mist');
+const FIREFLY = cell('weather:firefly');
+
+/** Keeps the items of `a` that `f` keeps, in place: no new array a frame. */
+function keep<T>(a: T[], f: (x: T) => boolean): void {
+  let n = 0;
+  for (let i = 0; i < a.length; i++) if (f(a[i]!)) a[n++] = a[i]!;
+  a.length = n;
+}
+
+/** Places cell k in the frame whose x axis is (ax, ay) and y axis (bx, by), at x, y in the world, under the camera. */
+function placeIn(c: CanvasRenderingContext2D, cam: Camera, k: Cell, ax: number, ay: number, bx: number, by: number, x: number, y: number): void {
+  c.setTransform(cam.k * ax, cam.k * ay, cam.k * bx, cam.k * by, cam.k * x + cam.e, cam.k * y + cam.f);
+  c.drawImage(sheet, k.sx, k.sy, k.sw, k.sh, k.x, k.y, k.w, k.h);
+}
+
 export class Fx {
   private parts: Particle[] = [];
   private rings: Ring[] = [];
@@ -140,6 +168,7 @@ export class Fx {
   private weatherKind: Weather = null;
   private flash = 0; // a lightning flash, fading
   private bolt: [number, number][] = [];
+  private sheets = new Map<string, CanvasPattern>(); // the weather's tiles as patterns
 
   /** Throws n particles of a style out from x, y. */
   emit(style: string, x: number, y: number, n: number, speed: number, spread = TAU, dir = 0): void {
@@ -150,7 +179,7 @@ export class Fx {
       const v = speed * (0.4 + Math.random() * 0.8);
       this.parts.push({
         x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: p.life * (0.7 + Math.random() * 0.6),
-        r: p.size * (0.6 + Math.random() * 0.8), color: Math.random() < 0.5 ? main : light, shape: p.shape, rise: p.rise,
+        r: p.size * (0.6 + Math.random() * 0.8), look: look(p.shape, Math.random() < 0.5 ? main : light), shape: p.shape, rise: p.rise,
         spin: (Math.random() - 0.5) * 8, rot: Math.random() * TAU,
       });
     }
@@ -167,7 +196,7 @@ export class Fx {
     if (style !== 'water' && style !== 'roar' && style !== 'wind') {
       const n = 6 + lv * 2;
       this.cracks.push({ x, y, angles: Array.from({ length: n }, (_, k) => (k / n) * TAU + Math.random() * 0.4), len: reach * 0.8, t0: t, color: style === 'fire' ? '#ff7a1a' : style === 'frost' ? '#bff0ff' : '#3a2a18' });
-      this.dents.push({ x, y, r: r * 1.3 + reach * 0.25, t0: t, color: style === 'fire' ? '255,110,30' : style === 'frost' ? '220,245,255' : '58,42,24' });
+      this.dents.push({ x, y, r: r * 1.3 + reach * 0.25, t0: t, look: cell(`dent:${style === 'fire' ? '255,110,30' : style === 'frost' ? '220,245,255' : '58,42,24'}`) });
     }
     for (let k = 0; k < 2 + lv; k++) this.emit(style, x, y, 8, reach * 1.6);
     if (style === 'storm' || lv >= 4) this.lightning(x, y, reach, main, 2 + lv);
@@ -187,7 +216,7 @@ export class Fx {
       const swirl = a + Math.PI / 2;
       this.parts.push({
         x: px, y: py, vx: -Math.cos(a) * inward + Math.cos(swirl) * inward * 0.6, vy: -Math.sin(a) * inward + Math.sin(swirl) * inward * 0.6,
-        life: 0, max: 0.55, r: 3 + Math.random() * 4, color: i % 2 ? main : light, shape: 'dot', rise: 0, spin: 0, rot: 0,
+        life: 0, max: 0.55, r: 3 + Math.random() * 4, look: look('dot', i % 2 ? main : light), shape: 'dot', rise: 0, spin: 0, rot: 0,
       });
     }
   }
@@ -221,37 +250,29 @@ export class Fx {
     }
   }
 
-  /** A shot in flight: a glowing ball with a trail behind it, both bigger with its level. */
-  shot(c: CanvasRenderingContext2D, id: number, x: number, y: number, ang: number, r: number, style: string, lv: number, t: number): void {
+  /** A shot in flight: a glowing ball, longer than wide along its way, with a trail of dots behind it that thin out,
+   * both bigger with its level. Leaves the context under the camera. */
+  shot(c: CanvasRenderingContext2D, cam: Camera, id: number, x: number, y: number, ang: number, r: number, style: string, lv: number, t: number): void {
     const [main, light] = STYLE_COLOR[style] ?? ['#fff', '#fff'];
     const trail = this.trails.get(id) ?? [];
-    trail.push({ x, y });
-    if (trail.length > 8 + lv * 3) trail.shift();
+    const end = trail.length > 8 + lv * 3 ? trail.shift()! : { x: 0, y: 0 };
+    end.x = x;
+    end.y = y;
+    trail.push(end);
     this.trails.set(id, trail);
-    c.save();
-    c.lineCap = 'round';
+    const dark = look('dot', main)[0]!;
+    const pale = look('dot', light)[0]!;
     for (let i = 1; i < trail.length; i++) {
       const k = i / trail.length;
       c.globalAlpha = k * 0.7;
-      c.strokeStyle = i % 2 ? main : light;
-      c.lineWidth = r * 1.6 * k;
-      c.beginPath();
-      c.moveTo(trail[i - 1]!.x, trail[i - 1]!.y);
-      c.lineTo(trail[i]!.x, trail[i]!.y);
-      c.stroke();
+      put(c, i % 2 ? dark : pale, trail[i]!.x, trail[i]!.y, r * 0.8 * k);
     }
     c.globalAlpha = 1;
-    c.shadowColor = main;
-    c.shadowBlur = 14 + lv * 4;
-    c.beginPath();
-    c.ellipse(x, y, r * 1.5, r, ang, 0, TAU);
-    c.fillStyle = main;
-    c.fill();
-    c.beginPath();
-    c.arc(x + Math.cos(ang) * r * 0.3, y + Math.sin(ang) * r * 0.3, r * (0.55 + Math.sin(t * 20) * 0.08), 0, TAU);
-    c.fillStyle = light;
-    c.fill();
-    c.restore();
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+    placeIn(c, cam, look('glow', main)[0]!, cos * r * 1.5, sin * r * 1.5, -sin * r, cos * r, x, y);
+    c.setTransform(cam.k, 0, 0, cam.k, cam.e, cam.f);
+    put(c, pale, x + cos * r * 0.3, y + sin * r * 0.3, r * (0.55 + Math.sin(t * 20) * 0.08));
     if (Math.random() < 0.4 + lv * 0.1) this.emit(style, x, y, 1, 30); // sparks shed along the way
   }
 
@@ -262,20 +283,15 @@ export class Fx {
 
   /** What happens on the ground: dents, cracks, shockwaves and vortices, under the creatures. */
   drawGround(c: CanvasRenderingContext2D, t: number, at: (id: number) => { x: number; y: number } | undefined): void {
-    this.dents = this.dents.filter((d) => {
+    keep(this.dents, (d) => {
       const p = (t - d.t0) / 1.1;
       if (p >= 1) return false;
-      const g = c.createRadialGradient(d.x, d.y, 0, d.x, d.y, d.r);
-      g.addColorStop(0, `rgba(${d.color},${0.45 * (1 - p)})`);
-      g.addColorStop(0.7, `rgba(${d.color},${0.25 * (1 - p)})`);
-      g.addColorStop(1, `rgba(${d.color},0)`);
-      c.fillStyle = g;
-      c.beginPath();
-      c.arc(d.x, d.y, d.r, 0, TAU);
-      c.fill();
+      c.globalAlpha = 1 - p;
+      put(c, d.look, d.x, d.y, d.r);
       return true;
     });
-    this.cracks = this.cracks.filter((k) => {
+    c.globalAlpha = 1;
+    keep(this.cracks, (k) => {
       const p = (t - k.t0) / 0.9;
       if (p >= 1) return false;
       c.globalAlpha = 1 - p;
@@ -300,7 +316,7 @@ export class Fx {
       return true;
     });
     this.drawRings(c, t, at, true);
-    this.vortices = this.vortices.filter((v) => {
+    keep(this.vortices, (v) => {
       const p = (t - v.t0) / v.dur;
       if (p >= 1) return false;
       const pos = at(v.follow);
@@ -333,11 +349,11 @@ export class Fx {
     });
   }
 
-  /** What flies: splashes, bolts and particles, over the creatures. */
-  draw(c: CanvasRenderingContext2D, t: number, dt: number, at: (id: number) => { x: number; y: number } | undefined): void {
+  /** What flies: splashes, bolts and particles, over the creatures; leaves the context under the camera. */
+  draw(c: CanvasRenderingContext2D, cam: Camera, t: number, dt: number, at: (id: number) => { x: number; y: number } | undefined): void {
     this.drawRings(c, t, at, false);
     const now = performance.now() / 1000;
-    this.bolts = this.bolts.filter((b) => {
+    keep(this.bolts, (b) => {
       const p = (now - b.t0) / 0.25;
       if (p >= 1) return false;
       c.save();
@@ -354,7 +370,12 @@ export class Fx {
       c.restore();
       return true;
     });
-    this.parts = this.parts.filter((q) => {
+    let turned = false; // a streak set its own transform
+    const straight = (): void => {
+      if (turned) c.setTransform(cam.k, 0, 0, cam.k, cam.e, cam.f);
+      turned = false;
+    };
+    keep(this.parts, (q) => {
       q.life += dt;
       if (q.life >= q.max) return false;
       q.x += q.vx * dt;
@@ -363,74 +384,47 @@ export class Fx {
       q.vy *= 1 - dt * 3;
       q.rot += q.spin * dt;
       const k = 1 - q.life / q.max;
-      c.globalAlpha = k;
-      c.fillStyle = q.color;
-      c.strokeStyle = q.color;
+      c.globalAlpha = q.shape === 'puff' ? k * 0.55 : k;
+      if (q.shape === 'streak') { // from where it was 0.06 s ago to where it is, q.r wide; shorter than wide, a dot
+        const vx = q.vx * 0.06;
+        const vy = q.vy * 0.06;
+        const len = Math.hypot(vx, vy);
+        if (len >= q.r) {
+          const w = (q.r * 3) / len;
+          placeIn(c, cam, q.look[0]!, vx, vy, -vy * w, vx * w, q.x - vx, q.y - vy);
+          turned = true;
+          return true;
+        }
+      }
+      straight();
       switch (q.shape) {
         case 'glow':
-          c.save();
-          c.shadowColor = q.color;
-          c.shadowBlur = 10;
-          c.beginPath();
-          c.arc(q.x, q.y, q.r * (0.5 + k * 0.5), 0, TAU);
-          c.fill();
-          c.restore();
+          put(c, q.look[0]!, q.x, q.y, q.r * (0.5 + k * 0.5));
           break;
-        case 'shard':
-          c.save();
-          c.translate(q.x, q.y);
-          c.rotate(q.rot);
-          c.beginPath();
-          c.moveTo(-q.r, 0);
-          c.lineTo(0, -q.r * 0.5);
-          c.lineTo(q.r, 0);
-          c.lineTo(0, q.r * 0.5);
-          c.closePath();
-          c.fill();
-          c.restore();
+        case 'shard': // a diamond is the same turned half a turn: the nearest of its turns
+          put(c, q.look[Math.round((((q.rot % Math.PI) + Math.PI) % Math.PI) / (Math.PI / SHARDS)) % SHARDS]!, q.x, q.y, q.r);
           break;
         case 'streak':
-          c.lineWidth = q.r;
-          c.lineCap = 'round';
-          c.beginPath();
-          c.moveTo(q.x, q.y);
-          c.lineTo(q.x - q.vx * 0.06, q.y - q.vy * 0.06);
-          c.stroke();
-          break;
-        case 'bubble':
-          c.lineWidth = 1.5;
-          c.beginPath();
-          c.arc(q.x, q.y, q.r, 0, TAU);
-          c.stroke();
+          put(c, q.look[1]!, q.x, q.y, q.r / 2);
           break;
         case 'puff':
-          c.globalAlpha = k * 0.55;
-          c.beginPath();
-          c.arc(q.x, q.y, q.r * (1.6 - k * 0.6), 0, TAU);
-          c.fill();
+          put(c, q.look[0]!, q.x, q.y, q.r * (1.6 - k * 0.6));
           break;
-        case 'spark':
-          c.lineWidth = 2;
-          c.beginPath();
-          c.moveTo(q.x - q.r, q.y);
-          c.lineTo(q.x + q.r, q.y);
-          c.moveTo(q.x, q.y - q.r);
-          c.lineTo(q.x, q.y + q.r);
-          c.stroke();
+        case 'dot':
+          put(c, q.look[0]!, q.x, q.y, q.r * k + 0.5);
           break;
-        default:
-          c.beginPath();
-          c.arc(q.x, q.y, q.r * k + 0.5, 0, TAU);
-          c.fill();
+        default: // bubble, spark
+          put(c, q.look[0]!, q.x, q.y, q.r);
       }
-      c.globalAlpha = 1;
       return true;
     });
+    straight();
+    c.globalAlpha = 1;
   }
 
   /** The rings on the ground, or the ones in the air. */
   private drawRings(c: CanvasRenderingContext2D, t: number, at: (id: number) => { x: number; y: number } | undefined, ground: boolean): void {
-    this.rings = this.rings.filter((g) => {
+    keep(this.rings, (g) => {
       if (!!g.ground !== ground) return true;
       const p = (t - g.t0) / g.dur;
       if (p >= 1) return false;
@@ -451,115 +445,67 @@ export class Fx {
   }
 
   /** The weather where the camera is, over the whole screen: snow in Frostmarch, fireflies in Mirewood, and in the
-   * Titan's Rift whatever its apex brings: a blizzard, rising embers, a thunderstorm, rain, or a misty bog. All plain
-   * shapes, no blur, so it stays cheap. */
+   * Titan's Rift whatever its apex brings: a blizzard, rising embers, a thunderstorm, rain, or a misty bog. Snow, driven
+   * snow and rain are baked tiles, two layers scrolling at their speeds; fireflies and mist are cells. */
   weather(c: CanvasRenderingContext2D, w: number, h: number, kind: Weather, t: number, dt: number): void {
     if (kind !== this.weatherKind) {
       this.weatherKind = kind;
       this.flakes = [];
     }
-    const want = WEATHER_COUNT[kind ?? ''] ?? 0;
-    while (this.flakes.length < want) {
-      this.flakes.push({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - 0.5) * 20, vy: 0, r: 1 + Math.random() * 2.5, phase: Math.random() * TAU });
-    }
-    if (this.flakes.length > want) this.flakes.length = want;
-    if (want === 0) return;
     const tint = WEATHER_TINT[kind ?? ''];
     if (tint) {
       c.fillStyle = tint;
       c.fillRect(0, 0, w, h);
     }
-    if (kind === 'bog') { // slow banks of mist
-      for (let k = 0; k < 5; k++) {
-        const x = ((t * 14 + k * 397) % (w + 600)) - 300;
-        const y = h * (0.15 + 0.17 * k);
-        c.fillStyle = 'rgba(210,220,170,0.08)';
-        c.beginPath();
-        c.ellipse(x, y, 320, 90, 0, 0, TAU);
-        c.fill();
+    const scroll = SCROLL[kind ?? ''];
+    if (scroll) {
+      for (let li = 0; li < 2; li++) {
+        const name = `weather-${kind}-${li}`;
+        let pat = this.sheets.get(name);
+        if (!pat) this.sheets.set(name, (pat = pattern(c, name)));
+        const T = tiles.get(name)!.width;
+        const sway = kind === 'tundra' ? Math.sin(t + li * 2) * 15 : 0; // snow drifts side to side as it falls
+        const ox = (((t * scroll[li * 2]! + sway) % T) + T) % T;
+        const oy = (((t * scroll[li * 2 + 1]!) % T) + T) % T;
+        c.translate(ox, oy);
+        c.fillStyle = pat;
+        c.fillRect(-ox, -oy, w, h);
+        c.translate(-ox, -oy);
       }
     }
-    c.lineCap = 'round';
-    // move everything, then draw each kind in as few calls as can be: one path for all the streaks or drops
+    if (kind === 'bog') { // slow banks of mist
+      for (let k = 0; k < 5; k++) put(c, MIST, ((t * 14 + k * 397) % (w + 600)) - 300, h * (0.15 + 0.17 * k));
+    }
+    const want = WEATHER_COUNT[kind ?? ''] ?? 0;
+    while (this.flakes.length < want) {
+      this.flakes.push({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - 0.5) * 20, vy: 0, r: 1 + Math.random() * 2.5, phase: Math.random() * TAU });
+    }
     for (const f of this.flakes) {
-      switch (kind) {
-        case 'tundra':
-          f.x += (f.vx + Math.sin(t + f.phase) * 15) * dt;
-          f.y += (30 + f.r * 12) * dt;
-          break;
-        case 'blizzard':
-          f.x += (160 + f.r * 30 + Math.sin(t * 3 + f.phase) * 30) * dt;
-          f.y += (120 + f.r * 25) * dt;
-          break;
-        case 'inferno':
-          f.x += Math.sin(t * 2 + f.phase) * 18 * dt;
-          f.y -= (40 + f.r * 22) * dt;
-          break;
-        case 'storm':
-        case 'flood':
-          f.x -= 260 * dt;
-          f.y += (900 + f.r * 120) * dt;
-          break;
-        default: // fireflies
-          f.x += Math.sin(t * 0.7 + f.phase) * 12 * dt;
-          f.y += Math.cos(t * 0.9 + f.phase) * 12 * dt;
+      if (kind === 'inferno') {
+        f.x += Math.sin(t * 2 + f.phase) * 18 * dt;
+        f.y -= (40 + f.r * 22) * dt;
+      } else { // fireflies
+        f.x += Math.sin(t * 0.7 + f.phase) * 12 * dt;
+        f.y += Math.cos(t * 0.9 + f.phase) * 12 * dt;
       }
       if (f.y > h + 20) f.y = -20;
       if (f.y < -20) f.y = h + 20;
       if (f.x > w + 20) f.x = -20;
       if (f.x < -20) f.x = w + 20;
     }
-    switch (kind) {
-      case 'tundra':
-        c.fillStyle = 'rgba(255,255,255,0.85)';
-        c.beginPath();
+    if (kind === 'inferno') { // embers, flickering between two colours
+      for (const [hot, color] of [[true, 'rgba(255,190,70,0.9)'], [false, 'rgba(255,100,30,0.85)']] as const) {
+        c.fillStyle = color;
         for (const f of this.flakes) {
-          c.moveTo(f.x + f.r, f.y);
-          c.arc(f.x, f.y, f.r, 0, TAU);
+          if (Math.sin(t * 7 + f.phase) > 0 === hot) c.fillRect(f.x - f.r * 0.7, f.y - f.r * 0.7, f.r * 1.4, f.r * 1.4);
         }
-        c.fill();
-        break;
-      case 'blizzard': // driven snow: streaks
-        c.strokeStyle = 'rgba(255,255,255,0.85)';
-        c.lineWidth = 2;
-        c.beginPath();
-        for (const f of this.flakes) {
-          c.moveTo(f.x, f.y);
-          c.lineTo(f.x - 9 - f.r * 3, f.y - 7 - f.r * 2);
-        }
-        c.stroke();
-        break;
-      case 'inferno': // embers, flickering between two colours
-        for (const [hot, color] of [[true, 'rgba(255,190,70,0.9)'], [false, 'rgba(255,100,30,0.85)']] as const) {
-          c.fillStyle = color;
-          for (const f of this.flakes) {
-            if (Math.sin(t * 7 + f.phase) > 0 === hot) c.fillRect(f.x - f.r * 0.7, f.y - f.r * 0.7, f.r * 1.4, f.r * 1.4);
-          }
-        }
-        break;
-      case 'storm':
-      case 'flood': // rain
-        c.strokeStyle = kind === 'storm' ? 'rgba(200,215,235,0.55)' : 'rgba(220,240,255,0.45)';
-        c.lineWidth = 1.5;
-        c.beginPath();
-        for (const f of this.flakes) {
-          c.moveTo(f.x, f.y);
-          c.lineTo(f.x + 7, f.y - 26);
-        }
-        c.stroke();
-        break;
-      default: // fireflies: a soft dot in a fainter one
-        for (const f of this.flakes) {
-          const k = (Math.sin(t * 2 + f.phase) + 1) / 2;
-          c.fillStyle = `rgba(220,255,120,${0.18 * k})`;
-          c.beginPath();
-          c.arc(f.x, f.y, f.r * 3, 0, TAU);
-          c.fill();
-          c.fillStyle = `rgba(230,255,150,${0.9 * k})`;
-          c.beginPath();
-          c.arc(f.x, f.y, f.r, 0, TAU);
-          c.fill();
-        }
+      }
+    } else if (want) { // fireflies: a soft dot in a fainter one, breathing
+      for (const f of this.flakes) {
+        c.globalAlpha = (Math.sin(t * 2 + f.phase) + 1) / 2;
+        put(c, FIREFLY, f.x, f.y, f.r);
+      }
+      c.globalAlpha = 1;
     }
     if (kind === 'storm') { // now and then, lightning
       if (this.flash <= 0 && Math.random() < dt / 4) {
@@ -574,6 +520,7 @@ export class Fx {
         if (this.flash > 0.6) {
           c.strokeStyle = 'rgba(255,250,210,0.95)';
           c.lineWidth = 4;
+          c.lineCap = 'round';
           c.beginPath();
           for (const [x, y] of this.bolt) c.lineTo(x, y);
           c.stroke();
@@ -582,5 +529,4 @@ export class Fx {
       }
     }
   }
-
 }

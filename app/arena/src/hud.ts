@@ -1,7 +1,6 @@
 import { drawAnimal } from './animals';
 import type { Frame } from './view';
 import { BIOME_NAME, nearestIn } from './geo';
-import { quality } from './shapes';
 import { crown } from './view';
 import type { Biome, MeAlive, Status, Theme, World } from './types';
 
@@ -403,7 +402,7 @@ export class Hud {
 
   /** What the player is, top left: painted again only when what it shows changes. Its lines may run past its box. */
   private card(c: CanvasRenderingContext2D, dpr: number, world: World, spIndex: number, bite: number, ability: number, health: number, regen: number, speed: number, small: boolean): void {
-    const key = `${spIndex},${bite},${ability},${health},${regen},${speed},${small},${quality.shade}`;
+    const key = `${spIndex},${bite},${ability},${health},${regen},${speed},${small}`;
     this.cardPanel.place(c, dpr, world, key, 8, 8, 420, (small ? 46 : 56) + 50, (g) => this.paintCard(g, world, spIndex, bite, ability, health, regen, speed, small));
   }
 

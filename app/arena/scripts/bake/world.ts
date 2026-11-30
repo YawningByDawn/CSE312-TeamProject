@@ -4,8 +4,11 @@
 // places these pictures and never paints them. What depends on the map the server sends (the coast, the borders, the
 // river and lake, ponds, tar, lava, ice and crags, each laid out at random) is composed from them as it comes into view
 // (src/ground.ts).
-import { BODY_COLOR } from '../../src/animals';
-import { STYLE_COLOR } from '../../src/fx';
+import creatures from '../../src/creatures/creatures.json';
+import { STYLE_COLOR } from '../../src/palette';
+
+/** Each species' main colour, from the creature bake: the sparks when it is eaten. */
+const BODY_COLOR = Object.fromEntries(Object.entries(creatures.species as Record<string, { color: string }>).map(([k, v]) => [k, v.color]));
 
 type Ctx = CanvasRenderingContext2D;
 const TAU = Math.PI * 2;

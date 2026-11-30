@@ -24,6 +24,19 @@ This page holds the measured state of Gobble Grove's frame and the arena's tick.
 | allocated a frame, profiled | 88 KB (84-93), 5.4 GCs (2-9) in its heap frames |
 | heap MB (profiled) | 13.4 (11.8-15.5) |
 
+## The frame in a crowd (`CROWD=40`, game VM, `tools/perf_pairs.py`: live-drawn creatures N=5, baked N=4, VM 1-minute load 0.2-2.3)
+
+| measure | creatures drawn live | creatures baked |
+|---|---|---|
+| cb mean ms (p95, p99, worst) | 2.53 (6.6, 9.3, 19.6) | 1.05 (2.5, 5.0, 11.5) |
+| intervals over 20 ms in ~1200 | 6 (1-14) | 3 (1-8) |
+| canvas calls a frame (draw calls) | 4,184 (769) | 1,046 (195) |
+| calls a frame from creatures and their outlines | 2,725 | 108 |
+| redundant state sets a frame | 357 | 52 |
+| heap MB (profiled) | 31.1 | 11.7 |
+| allocated a frame, profiled | 578 KB | 149 KB |
+| canvases and bitmaps alive, MB | 37.8, 12.1 MB | 24.3, 26.9 MB (the creature atlas 18.3 MB of it) |
+
 ## The tick while playing (game VM, N=2 runs of `e2e/perf.cjs`, VM 1-minute load 0.33 before the second)
 
 | measure | run 1 | run 2 |
@@ -57,9 +70,9 @@ How the frame draws (`src/scene.ts`, `src/hud.ts`):
 - **A food kind is one picture** at the bucket, turned and pulsing as it is placed; the ambrosia's glow is its own picture at its breathing alpha. Termites swarm live, in two fills.
 - **Kelp fronds are baked:** one sheet holds a frond in each of its two colours at 17 bends, from straight to the most the sway bends it, at the frame's bucket and the size of the world's longest frond, baked only in a frame with a clump in view. A clump is its disc (one fill), 18 fronds, each one `drawImage` turned to its tip, picked by its sway, mirrored for a negative sway and scaled to its length and width, and its six seed pods (one fill). Each clump's frond angles, lengths and pods are found once.
 - **HUD panels:** the player's card and the leaderboard are canvases painted again only when what they show changes (`Panel`), placed with one draw call each.
-- Rows of one colour in a creature (a glyptodon's shell plates, stripes, gills, every row of teeth via `teeth` in `shapes.ts`) are one path and one draw.
+- **Creatures are baked** (`src/animals.ts`, `src/rig.ts`): the painters in `scripts/bake/` run offline (`python tools/browser_job.py SPECIES="$(node scripts/bake/species.cjs)" node scripts/bake/creatures.cjs`, about 12 s on the game VM) and record each species as a tree of parts and their cells in one atlas, `src/creatures/creatures.png` (4096x1168, 18.3 MB decoded, 2.7 MB PNG) and its manifest. Each cell carries eight light overlays at a quarter resolution and red and green ring silhouettes at 0.35; a tail is a cell per 0.3 rad of bend, a serpent 18 segments laid on its head's trail, feet planted by the rig. A creature is a `setTransform` and a `drawImage` per part, its ring the same per part beneath it; nothing is drawn into another canvas.
 
-The frame's costs by function, the run with the most draw calls (320, at sea), profiled self ms a frame: `place` (baked pictures) 0.11 at 56 draws, `drawFood` 0.09 (53 foods: a save, transform and restore each), `drawCover` 0.08 with 140 draws, nearly all kelp, creatures' `paint` (shapes.ts) 0.04 at 40 draws, HUD bars and dials about 30 draws. A threat outline (`src/outline.ts`) is the creature drawn once into a pooled sprite, its silhouette grown 3.5 px and placed under it: two sprite canvases, ten `drawImage` a ringed creature.
+The frame's costs by function, the run with the most draw calls (320, at sea), profiled self ms a frame: `place` (baked pictures) 0.11 at 56 draws, `drawFood` 0.09 (53 foods: a save, transform and restore each), `drawCover` 0.08 with 140 draws, nearly all kelp, HUD bars and dials about 30 draws.
 
 Baking costs `bake` about 0.04 ms a frame on average while playing, as features come into view, with single frames up to 1.1 ms (profiled) when many enter at once or the zoom crosses a bucket.
 

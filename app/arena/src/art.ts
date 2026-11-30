@@ -15,11 +15,14 @@ export interface Cell {
   readonly h: number;
 }
 
+/** A baked picture by its url, fetched and decoded off the main thread: every atlas loads through this. */
+export const bitmap = async (url: string): Promise<ImageBitmap> => createImageBitmap(await (await fetch(url)).blob());
+
 const urls = import.meta.glob<string>('../art/*.png', { eager: true, query: '?url', import: 'default' });
-const decode = async (name: string): Promise<ImageBitmap> => {
+const decode = (name: string): Promise<ImageBitmap> => {
   const url = urls[`../art/${name}`];
   if (!url) throw new Error(`art/${name} is not in the bundle`);
-  return createImageBitmap(await (await fetch(url)).blob());
+  return bitmap(url);
 };
 
 const [sheetImage, ...tileImages] = await Promise.all([decode(manifest.file), ...manifest.tiles.map((t) => decode(`${t}.png`))]);
