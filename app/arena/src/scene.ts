@@ -383,7 +383,8 @@ function drawRift(c: Ctx, w: World, v: Rect, t: number): void {
 }
 
 /** The river from the Rift's lake to the sea, sandy banks either side and its water flowing east, and the lake. Drawn
- * over the land and clipped to it, so it runs into the sea at the shore. */
+ * over the land and clipped to it, so it runs into the sea at the shore; the lake's shore goes under the river and its
+ * water over it, so the two are one body of water. */
 function drawRiver(c: Ctx, w: World, v: Rect, t: number, first: number, last: number): void {
   const { pts, half } = w.river;
   if (pts.length < 2) return;
@@ -396,6 +397,15 @@ function drawRiver(c: Ctx, w: World, v: Rect, t: number, first: number, last: nu
   }
   const box = { x0: Math.min(pts[0]![0], lake.x - lake.r), x1: pts.at(-1)![0], y0: Math.min(minY, lake.y - lake.r), y1: Math.max(maxY, lake.y + lake.r) };
   if (box.x1 + half < v.x0 || box.x0 - half > v.x1 || box.y1 + half < v.y0 || box.y0 - half > v.y1) return;
+  const lakeInView = touches(lake, v, 60);
+  if (lakeInView) { // the lake's shore first, so the river's water runs over it into the lake
+    for (const [grow, fill] of [[28, '#e2cf98'], [12, '#cfb97c']] as const) {
+      c.beginPath();
+      c.arc(lake.x, lake.y, lake.r + grow, 0, TAU);
+      c.fillStyle = fill;
+      c.fill();
+    }
+  }
   c.save();
   c.beginPath(); // the land in view: west of the coast
   for (let i = first; i <= last; i++) c.lineTo(w.coast[i]!, i * w.coastStep);
@@ -428,13 +438,7 @@ function drawRiver(c: Ctx, w: World, v: Rect, t: number, first: number, last: nu
   c.stroke();
   c.setLineDash([]);
   c.restore();
-  if (touches(lake, v, 60)) {
-    for (const [grow, fill] of [[28, '#e2cf98'], [12, '#cfb97c']] as const) {
-      c.beginPath();
-      c.arc(lake.x, lake.y, lake.r + grow, 0, TAU);
-      c.fillStyle = fill;
-      c.fill();
-    }
+  if (lakeInView) {
     const g = c.createRadialGradient(lake.x, lake.y, lake.r * 0.2, lake.x, lake.y, lake.r);
     g.addColorStop(0, '#1d6a9e');
     g.addColorStop(1, '#3f9ccb');
