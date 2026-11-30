@@ -20,6 +20,8 @@ const SPECTATOR_VIEW = 1100;
 const PREDATOR = '#ff3b30';
 const PREY = '#3ddc57';
 const MAX_ASPECT = 2.4; // the hub sends a view up to this many times as wide as it is high
+const LEAN = 2; // the render clock closes this share of its gap to where it should be, a second
+const LEAP = 0.25; // s: a gap wider than this, the render clock jumps across
 
 export interface Hooks {
   spawned(me: MeAlive): void;
@@ -122,6 +124,7 @@ export class View {
   private rigs = new Map<number, Rig>(); // each creature's spine and planted feet
   private last: MeAlive | MeDead | null = null;
   private drift = 0; // the menu's slow pan with no server
+  private rt = NaN; // the render clock: the server time the frame draws
 
   constructor(private hooks: Hooks) {}
 
@@ -135,7 +138,12 @@ export class View {
       return { me: null, board: [], camX: this.camX, camY: this.camY, scale: 1, mine: null, threat: 0, biome: null, apex: null };
     }
 
-    const rt = net.serverNow() - (1.2 / world.tick + 0.03);
+    // the render clock: steps with the frame and leans toward a little behind the server's now, so neither the frame's own
+    // lateness nor the clock estimate's steps reach the motion; further out than LEAP (a join, a hidden tab) it jumps there
+    const want = net.serverNow(t) - (1.2 / world.tick + 0.03);
+    const gap = want - this.rt;
+    this.rt = Math.abs(gap) <= LEAP ? this.rt + dt + gap * Math.min(1, dt * LEAN) : want;
+    const rt = this.rt;
     let bi = snaps.findIndex((s) => s.t > rt);
     if (bi === -1) bi = snaps.length - 1;
     const A = snaps[Math.max(0, bi - 1)]!;
