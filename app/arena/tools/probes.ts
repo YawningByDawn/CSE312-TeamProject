@@ -16,14 +16,18 @@ export interface Probed { code: string; names: string[] }
 
 type N = { type: string; start: number; end: number; [k: string]: unknown };
 const isFn = (n: unknown): n is N => !!n && /^(FunctionExpression|ArrowFunctionExpression)$/.test((n as N).type);
+/** The registrars whose callbacks the browser calls later (rAF's callbacks are frames of their own: src/prof). */
+const LATER = new Set(['addEventListener', 'setTimeout', 'setInterval', 'queueMicrotask', 'requestIdleCallback', 'then', 'catch', 'finally']);
 const keyName = (k: N, computed: unknown): string | null =>
   computed ? null : k.type === 'Identifier' || k.type === 'PrivateIdentifier' ? (k.name as string) : k.type === 'Literal' ? String(k.value) : null;
 
 /**
  * `code` (TypeScript, `file` relative to src) with `__P.b(id);try{` at the start of each named function's body and
  * `}finally{__P.e()}` at its end, on the same lines. Named: declarations, functions bound to a name, object and class
- * methods (`owner.key`: the object's binding, else the enclosing function). Anonymous callbacks, accessors, async
- * functions and generators are left in the function around them. Relative imports gain `?prof`.
+ * methods (`owner.key`: the object's binding, else the enclosing function), and the callbacks the browser calls later,
+ * between frames, where no function around them is on the stack: one assigned to a property (`Net.connect.onmessage`)
+ * or given to a registrar in LATER (`Input.constructor.addEventListener(pointermove)`). Other anonymous callbacks,
+ * accessors, async functions and generators are left in the function around them. Relative imports gain `?prof`.
  */
 export function instrument(code: string, file: string, first: number): Probed {
   const { program, errors } = parseSync(file, code, { lang: 'ts' });
@@ -99,6 +103,31 @@ export function instrument(code: string, file: string, first: number): Probed {
           return;
         }
         visit(value, null, fn);
+        return;
+      }
+      case 'AssignmentExpression': {
+        const l = node.left as N, r = node.right as N;
+        if (isFn(r) && !r.id && l.type === 'MemberExpression' && !l.computed) {
+          const name = `${fn ?? '{}'}.${(l.property as N).name as string}`;
+          probe(r, name);
+          visit(l, null, fn);
+          visit(r.body, null, name);
+          return;
+        }
+        break;
+      }
+      case 'CallExpression': {
+        const callee = node.callee as N, args = node.arguments as N[];
+        const by = callee.type === 'Identifier' ? (callee.name as string) : callee.type === 'MemberExpression' && !callee.computed ? ((callee.property as N).name as string) : '';
+        if (!LATER.has(by)) break;
+        const what = args[0]?.type === 'Literal' && typeof args[0].value === 'string' ? `(${args[0].value})` : '';
+        visit(callee, null, fn);
+        for (const a of args) {
+          if (!isFn(a) || a.id) { visit(a, null, fn); continue; }
+          const name = `${fn ?? '{}'}.${by}${what}`;
+          probe(a, name);
+          visit(a.body, null, name);
+        }
         return;
       }
       case 'ObjectExpression': visit(node.properties, owner ?? fn, fn); return;

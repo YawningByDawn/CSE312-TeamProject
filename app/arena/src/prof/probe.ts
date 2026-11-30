@@ -25,6 +25,8 @@ export interface Node {
   touched: boolean;
   /** What part of the picture its canvas calls draw (SOURCES). */
   readonly src: number;
+  /** Under `idle`: work between frames. */
+  readonly between: boolean;
 }
 
 /** The census's parts of the picture: a function's own (BY_NAME), else its file's (BY_FILE), else its caller's. */
@@ -43,6 +45,7 @@ const BY_FILE: Record<string, string> = {
 export const KINDS = ['path', 'fill', 'stroke', 'image', 'text', 'clear', 'save', 'transform', 'clip', 'state', 'make', 'read', 'redundant', 'offscreen'] as const;
 const S = SOURCES.length;
 const K = KINDS.length;
+const REDUNDANT = KINDS.indexOf('redundant');
 const OTHER = S - 1;
 
 const names: string[] = [];
@@ -52,10 +55,10 @@ function srcOf(fn: number, caller: number): number {
   const s = m ? (BY_NAME[m[1]!] ?? BY_FILE[m[2]!]) : undefined;
   return s ? SOURCES.indexOf(s as (typeof SOURCES)[number]) : caller;
 }
-const node = (fn: number, label: string, src = OTHER): Node => ({
+const node = (fn: number, label: string, src = OTHER, between = false): Node => ({
   fn, label, kids: new Map(), self: 0, calls: 0, alloc: 0, draws: 0,
   at: new Int32Array(N).fill(-1), hSelf: new Float32Array(N), hCalls: new Float32Array(N), hAlloc: new Float32Array(N),
-  hDraws: new Float32Array(N), touched: false, src,
+  hDraws: new Float32Array(N), touched: false, src, between,
 });
 
 /** Each frame's totals, by ring slot; `heap` 1 marks a heap frame (its times are not used); `census` is S x K a slot. */
@@ -85,7 +88,7 @@ const hCost = exact?.cost ?? 0;
 export const heapExact = exact !== null;
 
 /** Work between frames, and the frames. */
-export const idle = node(-1, 'between frames');
+export const idle = node(-1, 'between frames', OTHER, true);
 export const frame = node(-1, 'frame');
 export const frames: Frames = {
   cb: new Float32Array(N), interval: new Float32Array(N), probes: new Float32Array(N), gcs: new Float32Array(N),
@@ -130,7 +133,7 @@ export const P = {
     credit(t);
     const n0 = top;
     let n = n0.kids.get(id);
-    if (!n) n0.kids.set(id, (n = node(id, '', srcOf(id, n0.src))));
+    if (!n) n0.kids.set(id, (n = node(id, '', srcOf(id, n0.src), n0.between)));
     n.calls++;
     stack[sp++] = n0;
     top = n;
@@ -174,7 +177,7 @@ export function ownEnd(): void {
 /** Run a rAF callback as a segment of the frame at `stamp`: its time outside every probe is its own node's. */
 export function segment(cb: FrameRequestCallback, stamp: number): void {
   if (stamp !== ts) {
-    if (ts >= 0) close();
+    if (ts >= 0) close(stamp);
     lastTs = ts;
     ts = stamp;
   }
@@ -201,9 +204,47 @@ export function segment(cb: FrameRequestCallback, stamp: number): void {
   }
 }
 
-/** The frame ends: every node it touched writes its ring slot; the next frame is timed or reads the heap. */
-export function close(): void {
+/** A long frame: a timed frame whose callback's own work (less the probes') is over LONG_CB ms, or the interval after it over LONG_IV ms. */
+export const LONG_CB = 4, LONG_IV = 20;
+/** Long frames kept. */
+export const SPIKES = 1024;
+export interface Spike {
+  /** The frame's number; its callback's own ms; the probes' ms in it; the interval to the next frame; a GC ran since the frame before (the heap shrank). */
+  frame: number; work: number; probes: number; after: number; gc: boolean;
+  /** Canvas calls (redundant and offscreen not counted again) and draw calls. */
+  calls: number; draws: number;
+  /** Self ms by function, most first: in the callback, and between it and the next frame; the callback's ms outside every probe. */
+  fns: [string, number][]; between: [string, number][]; outside: number;
+}
+/** The long frames, a ring of SPIKES by `spikeCount`. */
+export const spikes: Spike[] = [];
+export let spikeCount = 0;
+
+/** Self ms by name over the touched nodes on one side, most first. */
+function selfBy(between: boolean): [string, number][] {
+  const by = new Map<string, number>();
+  for (const n of touched) if (n.between === between && n.fn >= 0 && n.self > 0) by.set(nameOf(n), (by.get(nameOf(n)) ?? 0) + n.self);
+  return [...by].sort((a, b) => b[1] - a[1]);
+}
+
+/** The frame ends (`next`: the next frame's stamp): a long one is kept whole; every node it touched writes its ring slot; the next frame is timed or reads the heap. */
+export function close(next: number): void {
   const s = count % N;
+  const heapMB = ((performance as Memory).memory?.usedJSHeapSize ?? 0) / (1024 * 1024);
+  const work = cbMs - frameProbeMs, after = next - ts;
+  // a heap frame's reads make it long by themselves
+  if (!heap && (work > LONG_CB || after > LONG_IV)) {
+    let calls = 0, draws = 0, outside = 0;
+    for (let i = 0; i < S * K; i++) if (i % K < REDUNDANT) calls += cen[i]!;
+    for (const n of touched) {
+      if (!n.between) draws += n.draws;
+      if (n.fn < -1) outside += n.self;
+    }
+    spikes[spikeCount++ % SPIKES] = {
+      frame: count, work, probes: frameProbeMs, after, gc: count > 0 && heapMB < frames.heapMB[(s + N - 1) % N]!,
+      calls, draws, fns: selfBy(false), between: selfBy(true), outside,
+    };
+  }
   for (let i = 0; i < touched.length; i++) {
     const n = touched[i]!;
     n.at[s] = count;
@@ -219,7 +260,7 @@ export function close(): void {
   frames.probes[s] = frameProbeMs;
   frames.gcs[s] = gcs;
   frames.heap[s] = heap ? 1 : 0;
-  frames.heapMB[s] = ((performance as Memory).memory?.usedJSHeapSize ?? 0) / (1024 * 1024);
+  frames.heapMB[s] = heapMB;
   frames.census.set(cen, s * S * K);
   cen.fill(0);
   cbMs = frameProbeMs = gcs = 0;
