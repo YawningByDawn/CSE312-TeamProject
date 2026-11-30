@@ -675,6 +675,32 @@ func TestBotsGrazeOnlyFoodTheyCanReach(t *testing.T) {
 	}
 }
 
+func TestRulesBotsHuntOrForageByRole(t *testing.T) {
+	a := newTestArena()
+	x, y, _ := a.pointIn(meadow, 600)
+	chases := func(role int, hunger, gap float64) bool {
+		a.creatures = nil
+		c := put(t, a, "bot", "Sabertooth", x, y)
+		c.bot = &brain{lifespan: 1e9, wary: 1, bold: 0.5, role: role}
+		c.hunger = hunger
+		put(t, a, "prey", "Raptor", x+gap+c.r()+speciesList[spOf(t, "Raptor")].R, y)
+		a.decide(c)
+		return c.bot.mode == chasing
+	}
+	if !chases(hunter, 80, 400) || chases(mixed, 80, 400) {
+		t.Fatal("only a hunter should start after prey 400 px off")
+	}
+	if !chases(mixed, 80, 200) || chases(forager, 80, 200) {
+		t.Fatal("a mixed bot should start after prey 200 px off, and a forager not")
+	}
+	if !chases(forager, 80, 100) || chases(forager, 30, 100) {
+		t.Fatal("a forager should chase prey close by, but not when hungry")
+	}
+	if !chases(hunter, 10, 100) {
+		t.Fatal("a hungry hunter should still hunt")
+	}
+}
+
 func TestAWanderingBotTurnsBeforeTheEdgeOfTheMap(t *testing.T) {
 	a := newTestArena()
 	x := 2000.0

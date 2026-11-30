@@ -20,10 +20,13 @@ import (
 //     safe in one now, and its breath for diving; then, for the same nearest creatures, where their tails are, whether
 //     they are of its own tier, and how much of their health a bite on the tail would take (any tier can be hurt:
 //     the smaller with a bite, its own tier and bigger ones at the tail or with a skill); and its own skill: which
-//     kind, how hard it hits for its size, and how far a stomp or pull reaches.
-//   - act: what it does, four choices made together every decideEvery seconds: one of 8 ways to go or to stop,
-//     whether to boost, whether to use its skill (aimed the way it goes), and whether to be under the water (for
-//     those that dive).
+//     kind, how hard it hits for its size, and how far a stomp or pull reaches; and its role (hunter, mixed or
+//     forager, bots.go), which the rewards it was trained with went by.
+//   - act: what it does, five choices made together every decideEvery seconds: one of 8 ways to go or to stop,
+//     whether to boost, whether to use its skill (aimed the way it goes), whether to be under the water (for those
+//     that dive), and what to aim for: its own way (the first choice), or straight at the nearest prey, to the nearest
+//     food, away from the nearest predator, or to the nearest refuge. Aiming goes straight there, where 8 ways would
+//     zigzag; with nothing of the kind about, it goes its own way.
 //   - policy: the network, two tanh layers and a set of logits for each choice, loaded from policy.json (made by the
 //     trainer and built into the server). The live game samples each choice from its softmax. Small creatures (up to
 //     climbTier, the ones that fit under cover and climb crags) have a network of their own, policy_small.json,
@@ -32,9 +35,9 @@ import (
 // Bots still choose what to evolve into the old way, and learned bots never grow past botTopTier either.
 
 const (
-	obsSize      = 119
-	moveChoices  = 9                       // 8 ways, east first and going clockwise on screen, then staying put
-	logitCount   = moveChoices + 2 + 2 + 2 // move, boost, skill, dive
+	obsSize      = 122
+	moveChoices  = 9                                    // 8 ways, east first and going clockwise on screen, then staying put
+	logitCount   = moveChoices + 2 + 2 + 2 + aimChoices // move, boost, skill, dive, aim
 	refugeRange  = 900.0
 	senseRange   = 900.0
 	foodRange    = 600.0
@@ -44,10 +47,20 @@ const (
 	learnedShare = 1.0 // of new bots, when a policy is built in and BOT_LEARNED does not say otherwise: all of them
 )
 
-// action is a learned bot's choice: a way to go (moveChoices-1 for none), whether to boost and use its skill, and
-// whether it wants to be under the water.
+// What a learned bot can aim for.
+const (
+	ownWay   = iota // the way its move choice says
+	atPrey          // straight at the nearest creature it could eat, leading it a little
+	toFood          // to the nearest food it can eat and reach
+	awayFrom        // straight away from the nearest creature that could eat it
+	toRefuge        // to the nearest refuge it could get to, as observe sees it
+	aimChoices
+)
+
+// action is a learned bot's choice: a way to go (moveChoices-1 for none), whether to boost and use its skill, whether
+// it wants to be under the water, and what it aims for (ownWay to go the way move says).
 type action struct {
-	move               int
+	move, aim          int
 	boost, skill, dive bool
 }
 
@@ -145,31 +158,7 @@ func (a *arena) observe(c *creature) []float32 {
 		put(bad)
 	}
 	// the nearest refuge it could get to, from its middle: 3
-	best, rx, ry := refugeRange, 0.0, 0.0
-	consider := func(set []circle) {
-		for _, k := range set {
-			if math.Abs(k.X-c.x) > best+k.R || math.Abs(k.Y-c.y) > best+k.R {
-				continue
-			}
-			if d := max(0, math.Hypot(k.X-c.x, k.Y-c.y)-k.R*0.6); d < best {
-				best, rx, ry = d, k.X-c.x, k.Y-c.y
-			}
-		}
-	}
-	if sp.Hides { // under ferns or kelp, or for an amphibious one in a pond
-		consider(a.bushes)
-		consider(a.kelp)
-		if sp.Habitat == amph {
-			consider(a.ponds)
-		}
-	}
-	if climbs(c) && sp.Habitat != air {
-		consider(a.rocks)
-		consider(a.reefs)
-	}
-	if sp.Fireproof && sp.Habitat != air {
-		consider(a.lava)
-	}
+	rx, ry, best := a.refuge(c)
 	put(max(-1, min(1, rx/refugeRange)), max(-1, min(1, ry/refugeRange)), best/refugeRange)
 	// whether it is safe where it is: up on a crag it climbs, or in lava it is fireproof against: 2
 	onCrag := climbs(c) && sp.Habitat != air && (inside(a.rocks, c.x, c.y) != nil || inside(a.reefs, c.x, c.y) != nil)
@@ -200,22 +189,116 @@ func (a *arena) observe(c *creature) []float32 {
 		far = reach(c) / senseRange
 	}
 	put(flag(ab.Kind == charge), flag(ab.Kind == stomp), flag(ab.Kind == spit), flag(ab.Kind == pull), min(1, abilityDamage(c)/c.maxHP()), min(1, far))
+	// its role: 3
+	role := -1
+	if c.bot != nil {
+		role = c.bot.role
+	}
+	put(flag(role == hunter), flag(role == mixed), flag(role == forager))
 	return o
+}
+
+// refuge is where the nearest refuge c could get to is from its middle, and how far it has to go to be well in it
+// (refugeRange and nowhere if none is that near): ferns or kelp it fits under (or a pond, for an amphibious one), a
+// crag it can climb, or lava it is fireproof against.
+func (a *arena) refuge(c *creature) (rx, ry, dist float64) {
+	sp := c.kind()
+	dist = refugeRange
+	consider := func(set []circle) {
+		for _, k := range set {
+			if math.Abs(k.X-c.x) > dist+k.R || math.Abs(k.Y-c.y) > dist+k.R {
+				continue
+			}
+			if d := max(0, math.Hypot(k.X-c.x, k.Y-c.y)-k.R*0.6); d < dist {
+				dist, rx, ry = d, k.X-c.x, k.Y-c.y
+			}
+		}
+	}
+	if sp.Hides {
+		consider(a.bushes)
+		consider(a.kelp)
+		if sp.Habitat == amph {
+			consider(a.ponds)
+		}
+	}
+	if climbs(c) && sp.Habitat != air {
+		consider(a.rocks)
+		consider(a.reefs)
+	}
+	if sp.Fireproof && sp.Habitat != air {
+		consider(a.lava)
+	}
+	return rx, ry, dist
+}
+
+// aimFor is the way c goes for what it aims at, and false if there is nothing of the kind about (or it aims its own
+// way). A way of 0, 0 is to stay put: it is in the middle of its refuge.
+func (a *arena) aimFor(c *creature, aim int) (dx, dy float64, ok bool) {
+	sp := c.kind()
+	nearest := func(bigger bool) *creature {
+		var best *creature
+		bd := senseRange
+		for _, o := range a.creatures {
+			if o == c || o.dead != nil || o.hidden || o.diving && !c.diving || bigger != (o.tier() > c.tier()) ||
+				!bigger && (o.tier() == c.tier() || o.guard > 0 || !a.fits(sp.Habitat, o.x, o.y)) ||
+				math.Abs(o.x-c.x) > bd || math.Abs(o.y-c.y) > bd {
+				continue
+			}
+			if d := math.Hypot(o.x-c.x, o.y-c.y); d < bd {
+				best, bd = o, d
+			}
+		}
+		return best
+	}
+	switch aim {
+	case atPrey:
+		if o := nearest(false); o != nil {
+			return o.x + o.vx*0.25 - c.x, o.y + o.vy*0.25 - c.y, true
+		}
+	case awayFrom:
+		if o := nearest(true); o != nil {
+			return c.x - o.x, c.y - o.y, true
+		}
+	case toFood:
+		bd, fx, fy, found := foodRange, 0.0, 0.0, false
+		crags := a.cragsNear(c, foodRange)
+		a.grid.near(c.x, c.y, foodRange, func(f *foodItem) {
+			if f.gone || foodKinds[f.kind].Mythic && c.tier() < mythicTier || !a.fits(sp.Habitat, f.x, f.y) {
+				return
+			}
+			if d := math.Hypot(f.x-c.x, f.y-c.y); d < bd && reaches(c, crags, f.x, f.y) {
+				bd, fx, fy, found = d, f.x, f.y, true
+			}
+		})
+		return fx - c.x, fy - c.y, found
+	case toRefuge:
+		if rx, ry, d := a.refuge(c); d < refugeRange {
+			if math.Hypot(rx, ry) < 15 {
+				return 0, 0, true
+			}
+			return rx, ry, true
+		}
+	}
+	return 0, 0, false
 }
 
 // act carries out a learned bot's choice.
 func (a *arena) act(c *creature, ac action) {
-	if ac.move < 8 {
+	var dx, dy float64
+	if x, y, ok := a.aimFor(c, ac.aim); ok {
+		if m := math.Hypot(x, y); m > 0.001 {
+			dx, dy = x/m, y/m
+		}
+	} else if ac.move < 8 {
 		ang := float64(ac.move) * math.Pi / 4
-		c.dx, c.dy = math.Cos(ang), math.Sin(ang)
-	} else {
-		c.dx, c.dy = 0, 0
+		dx, dy = math.Cos(ang), math.Sin(ang)
 	}
+	c.dx, c.dy = dx, dy
 	if ac.boost {
 		a.boost(c)
 	}
 	if ac.skill {
-		if ac.move < 8 {
+		if c.dx != 0 || c.dy != 0 {
 			c.angle = math.Atan2(c.dy, c.dx)
 		}
 		a.useAbility(c)
@@ -233,7 +316,8 @@ type layer struct {
 	Out int       `json:"out"`
 }
 
-// policy is the trained network: tanh hidden layers, then the logits of the four choices (move, boost, skill, dive).
+// policy is the trained network: tanh hidden layers, then the logits of the five choices (move, boost, skill, dive,
+// aim).
 type policy struct {
 	Obs    int     `json:"obs"`
 	Layers []layer `json:"layers"`
@@ -313,12 +397,47 @@ func sample(rng *rand.Rand, logits []float32) int {
 	return len(ps) - 1
 }
 
+// policyTemp is the temperature the live game samples choices at: below 1, a bot sticks more to what it likes best
+// (less dithering between ways), at the cost of some of the variety it was trained with. (The trainer samples at 1.)
+var policyTemp = 0.5
+
+// SetPolicyTemp sets the temperature choices are sampled at (for evaluations).
+func SetPolicyTemp(t float64) { policyTemp = t }
+
+// aimBest says whether the live game takes the aim the policy likes best rather than sampling it: sampled, a bot torn
+// between prey and food flips between them every few tenths of a second, and zigzags.
+var aimBest = true
+
+// SetAimBest sets aimBest (for evaluations).
+func SetAimBest(b bool) { aimBest = b }
+
+func argmax(l []float32) int {
+	best := 0
+	for i, v := range l {
+		if v > l[best] {
+			best = i
+		}
+	}
+	return best
+}
+
 // choose samples the policy's choice for an observation.
 func (p *policy) choose(rng *rand.Rand, obs []float32) action {
 	l := p.logits(obs)
+	if policyTemp != 1 {
+		for i := range l {
+			l[i] /= float32(policyTemp)
+		}
+	}
 	at := moveChoices
 	pick := func() bool { at += 2; return sample(rng, l[at-2:at]) == 1 }
-	return action{move: sample(rng, l[:moveChoices]), boost: pick(), skill: pick(), dive: pick()}
+	ac := action{move: sample(rng, l[:moveChoices]), boost: pick(), skill: pick(), dive: pick()}
+	if aimBest {
+		ac.aim = argmax(l[at : at+aimChoices])
+	} else {
+		ac.aim = sample(rng, l[at:at+aimChoices])
+	}
+	return ac
 }
 
 // thinkLearned steers a learned bot by its policy, a choice every decideEvery seconds.

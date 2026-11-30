@@ -118,6 +118,7 @@ type creature struct {
 	dx, dy                 float64 // where it is steering; |d| <= 1 is the share of full speed
 	xp                     float64 // all it has gained: its score
 	progress               float64 // xp gained toward its next evolution
+	grazed                 float64 // of its xp, what it gained from food (the rest is from creatures it ate)
 	hp, hunger             float64
 	cooldown, dash, guard  float64         // seconds
 	abilityCd              float64         // seconds until its ability is ready
@@ -568,7 +569,7 @@ func (a *arena) graze() {
 			if f.src != nil {
 				f.src.count--
 			}
-			a.gain(c, k.XP*share)
+			c.grazed += a.gain(c, k.XP*share)
 			c.hunger = min(maxHunger, c.hunger+k.Hunger*share)
 			a.eaten = append(a.eaten, eaten{food: true, id: f.id, by: c.id})
 			f.gone, ate = true, true
@@ -579,13 +580,14 @@ func (a *arena) graze() {
 	}
 }
 
-// gain adds xp, a bot's more slowly.
-func (a *arena) gain(c *creature, xp float64) {
+// gain adds xp, a bot's more slowly, and says how much.
+func (a *arena) gain(c *creature, xp float64) float64 {
 	if c.bot != nil {
 		xp *= botXP
 	}
 	c.xp += xp
 	c.progress += xp
+	return xp
 }
 
 func biteDamage(c *creature) float64 {
@@ -809,7 +811,9 @@ func (a *arena) metabolise(dt float64) {
 		}
 		if c.hp <= 0 || c.bot != nil && a.clock-c.born > c.bot.lifespan {
 			cause := "starved"
-			if burned {
+			if c.hp > 0 {
+				cause = "age" // a bot at the end of its lifespan
+			} else if burned {
 				cause = "lava"
 			} else if scorched {
 				cause = "rift"
@@ -880,7 +884,8 @@ func (a *arena) spawnBot() {
 		biome = meadow
 	}
 	t := speciesList[sp].Tier
-	b := &brain{heading: a.rng.Float64() * 2 * math.Pi, wary: 0.6 + a.rng.Float64()*0.5, bold: 0.2 + a.rng.Float64()*0.5, lifespan: 90 + a.rng.Float64()*180}
+	b := &brain{heading: a.rng.Float64() * 2 * math.Pi, wary: 0.6 + a.rng.Float64()*0.5, bold: 0.2 + a.rng.Float64()*0.5, lifespan: 90 + a.rng.Float64()*180,
+		role: a.rng.IntN(nRoles)}
 	if a.learnedShare > 0 && botPolicy != nil {
 		b.learned = a.rng.Float64() < a.learnedShare
 	}

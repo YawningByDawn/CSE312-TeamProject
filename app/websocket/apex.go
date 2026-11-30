@@ -101,7 +101,7 @@ func (a *arena) spawnApex() {
 	if name == "" {
 		name = a.botName()
 	}
-	b := &brain{heading: a.rng.Float64() * 2 * math.Pi, wary: 1, bold: 0.8, lifespan: math.Inf(1), apex: true}
+	b := &brain{heading: a.rng.Float64() * 2 * math.Pi, wary: 1, bold: 0.8, lifespan: math.Inf(1), apex: true, role: hunter}
 	c := a.add(name, sp, cumulativeXP(topTier)+apexXP, b, rift)
 	// a boss: upgraded as a player would be by the top, and hardest to bring down
 	c.biteLv, c.abilityLv, c.hpLv, c.regenLv, c.speedLv = 3, 3, 4, 3, 1

@@ -1,7 +1,7 @@
 """Behaviour cloning: teaches a policy network to choose as the rule-driven bots do.
 
 `gym -demos FILE` records what the rule-driven bots see and choose (app/websocket/demos.go). This trains the policy
-network on it as a classifier: for each observation, the same way to go, boost, skill and dive as the bot chose. The
+network on it as a classifier: for each observation, the same way to go, boost, skill, dive and aim as the bot chose. The
 moments a predator was near count more (--threat-weight), since that is where the rule bots' hiding shows and where
 learned bots have been worst. The result is a checkpoint train.py can go on from with PPO (--init), and a policy.json.
 
@@ -22,17 +22,17 @@ DIVERS = 85  # the observation's "can ever dive" number: the dive choice only co
 
 def load(path):
     with open(path, 'rb') as f:
-        if f.read(4) != b'DEM1':
-            raise ValueError('not a demonstrations file')
+        if f.read(4) != b'DEM2':
+            raise ValueError('not a demonstrations file, or one from another version: record it again')
         d = int(np.frombuffer(f.read(4), dtype='<i4')[0])
-        rows = np.frombuffer(f.read(), dtype=np.dtype([('obs', '<f4', (d,)), ('act', 'u1', (4,)), ('threat', 'u1')]))
+        rows = np.frombuffer(f.read(), dtype=np.dtype([('obs', '<f4', (d,)), ('act', 'u1', (len(train.HEADS),)), ('threat', 'u1')]))
     return d, rows
 
 
 def losses(policy, obs, act):
     """Each sample's loss: how unlikely the network finds the bot's choices (the dive choice only for divers)."""
     dists = train.heads(policy(obs))
-    loss = sum(-dist.log_prob(act[:, i]) for i, dist in enumerate(dists[:3]))
+    loss = sum(-dists[i].log_prob(act[:, i]) for i in (0, 1, 2, 4))
     return loss - dists[3].log_prob(act[:, 3]) * obs[:, DIVERS]
 
 
@@ -83,7 +83,7 @@ def main():
             near = threat[val] > 0
             print(f'epoch {epoch + 1}: loss {losses(policy, obs[val], act[val]).mean().item():.3f}, matches the bots: '
                   f'move {right[:, 0].mean().item():.1%} ({right[near, 0].mean().item():.1%} with a predator near), '
-                  f'boost {right[:, 1].mean().item():.1%}, skill {right[:, 2].mean().item():.1%}', flush=True)
+                  f'boost {right[:, 1].mean().item():.1%}, skill {right[:, 2].mean().item():.1%}, aim {right[:, 4].mean().item():.1%}', flush=True)
     train.export(policy, d, 0, os.path.join(args.out, 'policy.json'), obs[:8].numpy().copy())
     torch.save({'policy': policy.state_dict(), 'value': value.state_dict()}, os.path.join(args.out, 'checkpoint.pt'))
     print('wrote', os.path.join(args.out, 'policy.json'))

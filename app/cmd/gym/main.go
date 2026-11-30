@@ -1,6 +1,6 @@
 // Command gym runs Gobble Grove's arena headless, for training learned bots (app/training/train.py starts it and
 // talks to it over stdin and stdout); with -eval, pits learned bots against rule-driven ones and prints how each
-// fared as JSON; with -demos, records the rule-driven bots' observations and choices for behaviour cloning
+// fared as JSON, each by role too; with -demos, records the rule-driven bots' observations and choices for behaviour cloning
 // (app/training/clone.py).
 package main
 
@@ -26,6 +26,7 @@ func main() {
 	kill := flag.Float64("kill", d.Kill, "the reward for each creature eaten, times what it was worth")
 	hit := flag.Float64("hit", d.Hit, "the reward for each whole max health of others' taken away, times what they were worth")
 	still := flag.Float64("still", d.Still, "the penalty for each step an agent hardly moves without hiding")
+	hunger := flag.Float64("hunger", d.Hunger, "the penalty for each step with an empty hunger bar while no predator is near (less the nearer its role's mark)")
 	minTier := flag.Int("mintier", d.MinTier, "the lowest tier agents are born at, counting from 0")
 	maxTier := flag.Int("maxtier", d.MaxTier, "the highest tier agents are born at; one that evolves past it ends its life")
 	small := flag.String("small", "", "a small creatures' policy JSON to use instead of the built-in one (for -eval)")
@@ -35,7 +36,13 @@ func main() {
 	policy := flag.String("policy", "", "a policy JSON to use instead of the built-in one (for -eval)")
 	share := flag.Float64("share", 0.5, "the share of bots that are learned (for -eval)")
 	secs := flag.Float64("secs", 600, "seconds of game to run (for -eval)")
+	temp := flag.Float64("temp", 0, "the temperature learned bots sample their choices at, if not the server's 0.5 (for -eval)")
+	aimBest := flag.Bool("aimbest", true, "learned bots take the aim their policy likes best, as the server does, rather than sampling it (for -eval)")
 	flag.Parse()
+	if *temp > 0 {
+		websocket.SetPolicyTemp(*temp)
+	}
+	websocket.SetAimBest(*aimBest)
 	if *policy != "" {
 		data, err := os.ReadFile(*policy)
 		if err != nil {
@@ -68,11 +75,10 @@ func main() {
 		return
 	}
 	if *eval {
-		learned, rule := websocket.Evaluate(*seed, *share, *secs)
-		json.NewEncoder(os.Stdout).Encode(map[string]websocket.EvalResult{"learned": learned, "rule": rule})
+		json.NewEncoder(os.Stdout).Encode(websocket.Evaluate(*seed, *share, *secs))
 		return
 	}
-	cfg := websocket.GymConfig{Agents: *agents, Seed: *seed, Repeat: *repeat, MaxSteps: *maxSteps, Hurt: *hurt, Death: *death, Tier: *tier, Hide: *hide, Kill: *kill, Hit: *hit, Still: *still, MinTier: *minTier, MaxTier: *maxTier}
+	cfg := websocket.GymConfig{Agents: *agents, Seed: *seed, Repeat: *repeat, MaxSteps: *maxSteps, Hurt: *hurt, Death: *death, Tier: *tier, Hide: *hide, Kill: *kill, Hit: *hit, Still: *still, Hunger: *hunger, MinTier: *minTier, MaxTier: *maxTier}
 	if err := websocket.RunGym(cfg, os.Stdin, os.Stdout); err != nil {
 		log.Fatal(err)
 	}

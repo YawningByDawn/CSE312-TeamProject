@@ -26,8 +26,8 @@ import numpy as np
 import torch
 from torch import nn
 
-MOVE, BOOST, SKILL, DIVE = 9, 2, 2, 2  # the four choices, as policy.go makes them
-HEADS = (MOVE, BOOST, SKILL, DIVE)
+MOVE, BOOST, SKILL, DIVE, AIM = 9, 2, 2, 2, 5  # the five choices, as policy.go makes them
+HEADS = (MOVE, BOOST, SKILL, DIVE, AIM)
 
 
 class Gym:
@@ -36,8 +36,8 @@ class Gym:
     def __init__(self, path, agents, seed, extra):
         self.proc = subprocess.Popen([path, '-agents', str(agents), '-seed', str(seed)] + extra,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        if self._read(4) != b'GYM1':
-            raise RuntimeError('not a gym')
+        if self._read(4) != b'GYM2':
+            raise RuntimeError('not a gym, or one from another version: rebuild it')
         self.n, self.obs_size = struct.unpack('<ii', self._read(8))
 
     def _read(self, size):
@@ -142,6 +142,7 @@ def main():
     p.add_argument('--hit', type=float, help="the reward for each whole max health of others' taken away (the gym's default if not given)")
     p.add_argument('--still', type=float, help="the penalty for each step hardly moving without hiding (the gym's default if not given)")
     p.add_argument('--hide', type=float, help="the reward for each step out of reach of every predator near it (the gym's default if not given)")
+    p.add_argument('--hunger', type=float, help="the penalty for each step with an empty hunger bar and no predator near (the gym's default if not given)")
     p.add_argument('--mintier', type=int, help='the lowest tier agents are born at, counting from 0')
     p.add_argument('--maxtier', type=int, help='the highest: an agent that evolves past it ends its life (3 trains the small creatures\' policy)')
     p.add_argument('--init', help='a checkpoint.pt to train on from, rather than starting afresh')
@@ -158,7 +159,7 @@ def main():
     os.makedirs(args.out, exist_ok=True)
 
     extra = []
-    for flag, v in (('-max', args.max_steps), ('-death', args.death), ('-hurt', args.hurt), ('-tier', args.tier), ('-hide', args.hide), ('-kill', args.kill), ('-hit', args.hit), ('-still', args.still),
+    for flag, v in (('-max', args.max_steps), ('-death', args.death), ('-hurt', args.hurt), ('-tier', args.tier), ('-hide', args.hide), ('-kill', args.kill), ('-hit', args.hit), ('-still', args.still), ('-hunger', args.hunger),
                     ('-mintier', args.mintier), ('-maxtier', args.maxtier)):
         if v is not None:
             extra += [flag, str(v)]
