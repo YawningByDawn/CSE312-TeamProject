@@ -141,7 +141,7 @@ export interface MeAlive {
 export interface MeDead {
   alive: false;
   by: string; // '' when they starved or burned
-  cause: 'eaten' | 'starved' | 'lava' | 'burn' | 'poison' | 'bleed' | 'away' | 'rift';
+  cause: 'eaten' | 'starved' | 'lava' | 'burn' | 'poison' | 'bleed' | 'away';
   bySp: number;
   sp: number;
   xp: number;

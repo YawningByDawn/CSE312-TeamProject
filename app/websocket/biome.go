@@ -220,7 +220,7 @@ func (a *arena) lavaBurns(c *creature, dt float64) bool {
 		return false
 	}
 	c.hp -= lavaBurn * c.maxHP() * dt
-	c.hurtAt = a.clock
+	c.wound(a.clock)
 	return true
 }
 
