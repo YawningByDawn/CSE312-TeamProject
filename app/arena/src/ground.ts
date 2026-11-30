@@ -3,11 +3,11 @@ import { biomeAt, riverDist } from './geo';
 import type { Biome, Circle, Theme, World } from './types';
 
 // The ground under everything, as pictures of the map: the server lays the map out at random when it starts, so its
-// ground cannot ship baked. Each 256-unit square of it (a chunk) is composed once from the baked tiles and cells (art/)
-// and the map's shapes when it first comes near the view, at the zoom's bucket, and placed by one draw call a frame
-// after that: grass and the biomes, the Rift in its theme, the beach, sea and islands, the river and lake, ponds, tar,
-// lava, ice, crags and reefs, and what is still of the places food grows. What moves over it is scene.ts's.
-// Cost: the chunks in view and one ring round it, each about (256 x bucket) px square: about twice the screen's pixels.
+// ground cannot ship baked. It is composed from the baked tiles and cells (art/) and the map's shapes into one canvas
+// round the view at the zoom's bucket, and placed by up to four draw calls a frame: grass and the biomes, the Rift in
+// its theme, the beach, sea and islands, the river and lake, ponds, tar, lava, ice, crags and reefs, and what is still
+// of the places food grows. A pan paints only the strip it brings in, between frames; what moves over it is scene.ts's.
+// Cost: one canvas of the screen's size times up to 1.41 (the bucket's slack squared) and a 64 px margin.
 
 type Ctx = CanvasRenderingContext2D;
 export const TAU = Math.PI * 2;
@@ -94,8 +94,6 @@ export function biomeOf(w: World, k: Circle): Biome {
 
 // ---- the Rift's theme
 
-const THEMES: readonly Theme[] = ['calm', 'inferno', 'blizzard', 'flood', 'bog', 'storm'];
-
 /** Each theme's rim: the trench's colour and the glowing ring's. */
 export const RIFT_RIM: Record<Theme, [string, string]> = {
   calm: ['rgba(30,22,40,0.55)', '240,200,90'],
@@ -172,150 +170,237 @@ export function shapesOf(w: World): Shapes {
   return (shapesNow = { w, land, course, stones: Float64Array.from(st), gap, river });
 }
 
-// ---- the chunks
+// ---- the ground's picture: one canvas round the view, that a pan scrolls
 
-const SPAN = 256; // world units a chunk
-const OFF = 64; // chunk indices are offset by this, so a key is a whole number
-const ROW = 1024;
+const SLACK = 2 ** 0.25; // a bucket is a quarter of an octave: the picture is placed shrunk at most this much
+const MARGIN = 64; // px painted past each side of the view, so a pan paints ahead of need
+const BAND = 96; // a band painted between frames is at most this many rows of the window's width
 
-/** The bake scale for k device pixels a unit: k rounded up to a quarter of an octave, so a zoom re-bakes a few times
- * and a pan never, and a chunk is placed shrunk at most 1.19 times. */
+/** The bake scale for k device pixels a unit: k rounded up to a quarter of an octave, so a zoom re-paints a few times
+ * and a pan never. */
 const bucket = (k: number): number => 2 ** (Math.ceil(Math.log2(k) * 4) / 4);
 
-interface Chunk { cv: HTMLCanvasElement; px: number; used: number }
-const chunks = new Map<number, Chunk>();
-let chunkWorld: World | null = null;
-let frame = 0;
-let wantPx = 1;
-const queue = new Set<number>();
+/** The ground over a window of the world round the view, at s px a unit, in a canvas that wraps: world px X (x times s)
+ * is column X mod bw, row Y mod bh, so a window that moves keeps what it still covers and paints only what it brings in. */
+interface Layer {
+  cv: HTMLCanvasElement;
+  g: Ctx;
+  s: number;
+  theme: Theme; // the Rift's, where it is painted
+  bw: number;
+  bh: number;
+  x0: number; // the window's corner, world px
+  y0: number;
+  dirty: number[]; // rects of the window still to paint, world px: x0, y0, x1, y1 each
+}
+
+let world: World | null = null;
+let cur: Layer | null = null; // what is placed
+let old: Layer | null = null; // the Rift's last theme, placed under cur while cur's fades in
+let next: Layer | null = null; // painted between frames, for a new bucket or theme, placed once it is whole
+let fadeT0 = 0;
+const spare: HTMLCanvasElement[] = []; // canvases of dropped layers, emptied
 let pumping = false;
 
-/** A chunk's key: its column and row, and its Rift theme's number (0 for a chunk the Rift does not reach). */
-const keyOf = (cx: number, cy: number, theme: number): number => ((cy + OFF) * ROW + cx + OFF) * 8 + theme;
-
-/** Whether the Rift (its stones and their shadows) reaches the chunk at column cx, row cy. */
-function riftIn(w: World, cx: number, cy: number): boolean {
-  const r = w.rift;
-  const nx = Math.max(cx * SPAN, Math.min(r.x, (cx + 1) * SPAN));
-  const ny = Math.max(cy * SPAN, Math.min(r.y, (cy + 1) * SPAN));
-  return Math.hypot(nx - r.x, ny - r.y) < r.r + 60;
+/** A layer whose window has the view in its middle, all of it to paint. */
+function layer(s: number, theme: Theme, bw: number, bh: number, v: Rect): Layer {
+  const cv = spare.pop() ?? document.createElement('canvas');
+  cv.width = bw;
+  cv.height = bh;
+  const x0 = Math.round(((v.x0 + v.x1) * s - bw) / 2);
+  const y0 = Math.round(((v.y0 + v.y1) * s - bh) / 2);
+  return { cv, g: cv.getContext('2d')!, s, theme, bw, bh, x0, y0, dirty: [x0, y0, x0 + bw, y0 + bh] };
 }
 
-/** Bakes the chunk of `key` at the current bucket. */
-function bake(w: World, key: number): Chunk {
-  const theme = key % 8;
-  const cell = Math.floor(key / 8);
-  const cx = (cell % ROW) - OFF;
-  const cy = Math.floor(cell / ROW) - OFF;
-  const px = wantPx;
-  const n = Math.ceil(SPAN * px);
-  const cv = chunks.get(key)?.cv ?? document.createElement('canvas');
-  cv.width = cv.height = n + 2; // a pixel more each side, so neighbours meet without a seam
-  const g = cv.getContext('2d')!;
-  const sc = n / SPAN;
-  g.setTransform(sc, 0, 0, sc, 1 - cx * SPAN * sc, 1 - cy * SPAN * sc);
-  const pad = 2 / sc;
-  paintGround(g, w, { x0: cx * SPAN - pad, y0: cy * SPAN - pad, x1: (cx + 1) * SPAN + pad, y1: (cy + 1) * SPAN + pad, k: sc }, theme ? THEMES[theme - 1]! : null);
-  const ch = { cv, px, used: frame };
-  chunks.set(key, ch);
-  return ch;
-}
-
-/** Bakes queued chunks between frames, 4 ms at a time. */
-function pump(): void {
-  pumping = false;
-  const w = chunkWorld;
-  if (!w) return queue.clear();
-  const until = performance.now() + 4;
-  for (const key of queue) {
-    queue.delete(key);
-    const ch = chunks.get(key);
-    if (ch?.used === frame && ch.px !== wantPx || !ch && keep(key)) bake(w, key);
-    if (performance.now() > until) break;
+function drop(l: Layer | null): null {
+  if (l) {
+    l.cv.width = l.cv.height = 0; // its memory goes now, not at the next GC
+    spare.push(l.cv);
   }
-  if (queue.size && !pumping) {
-    pumping = true;
-    setTimeout(pump, 0);
-  }
-}
-
-let keepX0 = 0, keepX1 = -1, keepY0 = 0, keepY1 = -1;
-function keep(key: number): boolean {
-  const cell = Math.floor(key / 8);
-  const cx = (cell % ROW) - OFF;
-  const cy = Math.floor(cell / ROW) - OFF;
-  return cx >= keepX0 && cx <= keepX1 && cy >= keepY0 && cy <= keepY1;
-}
-
-function later(key: number): void {
-  queue.add(key);
-  if (!pumping) {
-    pumping = true;
-    setTimeout(pump, 0);
-  }
-}
-
-/** The chunk of `key` to place now: the one kept (re-baked later if its bucket is not the frame's), else baked now. */
-function chunk(w: World, key: number, now: boolean): Chunk | null {
-  const ch = chunks.get(key);
-  if (ch) {
-    ch.used = frame;
-    if (ch.px !== wantPx) later(key);
-    return ch;
-  }
-  if (now) return bake(w, key);
-  later(key);
   return null;
 }
 
-/** Places the ground's chunks over the view, each on whole device pixels; leaves the context in the world's space. */
-export function placeGround(c: Ctx, w: World, v: Rect, t: number): void {
-  if (chunkWorld !== w) {
-    chunks.clear();
-    queue.clear();
-    chunkWorld = w;
+/** The Rift's box (its stones and their shadows), world px at scale s. */
+const riftBox = (w: World, s: number): number[] => {
+  const r = w.rift;
+  const e = r.r + 60;
+  return [Math.floor((r.x - e) * s), Math.floor((r.y - e) * s), Math.ceil((r.x + e) * s), Math.ceil((r.y + e) * s)];
+};
+
+/** Adds the part of rect x0..x1, y0..y1 inside the layer's window to what it has to paint. */
+function dirty(l: Layer, x0: number, y0: number, x1: number, y1: number): void {
+  const a = Math.max(x0, l.x0);
+  const b = Math.max(y0, l.y0);
+  const c = Math.min(x1, l.x0 + l.bw);
+  const d = Math.min(y1, l.y0 + l.bh);
+  if (a < c && b < d) l.dirty.push(a, b, c, d);
+}
+
+/** Moves the layer's window to keep the view inside it with a margin: what it brings in becomes dirty. */
+function follow(l: Layer, v: Rect): void {
+  const s = l.s;
+  const m = MARGIN / 4;
+  if (v.x0 * s >= l.x0 + m && v.x1 * s <= l.x0 + l.bw - m && v.y0 * s >= l.y0 + m && v.y1 * s <= l.y0 + l.bh - m) return;
+  const x0 = Math.round(((v.x0 + v.x1) * s - l.bw) / 2);
+  const y0 = Math.round(((v.y0 + v.y1) * s - l.bh) / 2);
+  const was = l.dirty;
+  const [px0, py0] = [l.x0, l.y0];
+  l.x0 = x0;
+  l.y0 = y0;
+  l.dirty = [];
+  for (let i = 0; i < was.length; i += 4) dirty(l, was[i]!, was[i + 1]!, was[i + 2]!, was[i + 3]!);
+  // what the old window did not cover: up to two strips
+  const px1 = px0 + l.bw;
+  const py1 = py0 + l.bh;
+  if (x0 < px0) dirty(l, x0, y0, px0, y0 + l.bh);
+  if (x0 + l.bw > px1) dirty(l, px1, y0, x0 + l.bw, y0 + l.bh);
+  const ix0 = Math.max(x0, px0);
+  const ix1 = Math.min(x0 + l.bw, px1);
+  if (y0 < py0) dirty(l, ix0, y0, ix1, py0);
+  if (y0 + l.bh > py1) dirty(l, ix0, py1, ix1, y0 + l.bh);
+}
+
+/** Paints world px x0..x1, y0..y1 of the layer, in up to four pieces where it wraps. */
+function paint(w: World, l: Layer, x0: number, y0: number, x1: number, y1: number): void {
+  const { g, s, bw, bh } = l;
+  for (let y = y0; y < y1;) {
+    const r = Math.floor(y / bh);
+    const ye = Math.min(y1, (r + 1) * bh);
+    for (let x = x0; x < x1;) {
+      const q = Math.floor(x / bw);
+      const xe = Math.min(x1, (q + 1) * bw);
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.beginPath();
+      g.rect(x - q * bw, y - r * bh, xe - x, ye - y);
+      g.clip();
+      g.clearRect(x - q * bw, y - r * bh, xe - x, ye - y);
+      g.setTransform(s, 0, 0, s, -q * bw, -r * bh);
+      const pad = 2 / s;
+      paintGround(g, w, { x0: x / s - pad, y0: y / s - pad, x1: xe / s + pad, y1: ye / s + pad, k: s }, l.theme);
+      g.restore();
+      x = xe;
+    }
+    y = ye;
   }
-  frame++;
-  wantPx = bucket(v.k);
-  const cx0 = Math.floor(v.x0 / SPAN);
-  const cx1 = Math.floor(v.x1 / SPAN);
-  const cy0 = Math.floor(v.y0 / SPAN);
-  const cy1 = Math.floor(v.y1 / SPAN);
-  keepX0 = cx0 - 1;
-  keepX1 = cx1 + 1;
-  keepY0 = cy0 - 1;
-  keepY1 = cy1 + 1;
-  const fade = Math.min(1, (t - riftMood.t0) / 2);
-  const from = THEMES.indexOf(riftMood.from) + 1;
-  const to = THEMES.indexOf(riftMood.to) + 1;
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  for (let cy = keepY0; cy <= keepY1; cy++) {
-    const y0 = Math.round((cy * SPAN - v.y0) * v.k);
-    const y1 = Math.round(((cy + 1) * SPAN - v.y0) * v.k);
-    for (let cx = keepX0; cx <= keepX1; cx++) {
-      const shown = cx >= cx0 && cx <= cx1 && cy >= cy0 && cy <= cy1;
-      const rift = riftIn(w, cx, cy);
-      const x0 = Math.round((cx * SPAN - v.x0) * v.k);
-      const x1 = Math.round(((cx + 1) * SPAN - v.x0) * v.k);
-      if (!rift) {
-        const ch = chunk(w, keyOf(cx, cy, 0), shown);
-        if (shown) c.drawImage(ch!.cv, 1, 1, ch!.cv.width - 2, ch!.cv.height - 2, x0, y0, x1 - x0, y1 - y0);
-        continue;
-      }
-      // the Rift turning from one theme to the next: the old ground, the new over it as it fades in (when baked)
-      const next = chunk(w, keyOf(cx, cy, to), shown && fade >= 1);
-      const last = fade < 1 || !next ? chunk(w, keyOf(cx, cy, from), shown && !next) : null;
-      if (!shown) continue;
-      if (last) c.drawImage(last.cv, 1, 1, last.cv.width - 2, last.cv.height - 2, x0, y0, x1 - x0, y1 - y0);
-      if (next) {
-        c.globalAlpha = last ? fade : 1;
-        c.drawImage(next.cv, 1, 1, next.cv.width - 2, next.cv.height - 2, x0, y0, x1 - x0, y1 - y0);
-        c.globalAlpha = 1;
-      }
+}
+
+/** Paints the layer's dirty rects that reach the view, now: the view never shows what is not painted. */
+function paintSeen(w: World, l: Layer, v: Rect): void {
+  const s = l.s;
+  const d = l.dirty;
+  for (let i = 0; i < d.length;) {
+    if (d[i]! < v.x1 * s && d[i + 2]! > v.x0 * s && d[i + 1]! < v.y1 * s && d[i + 3]! > v.y0 * s) {
+      paint(w, l, d[i]!, d[i + 1]!, d[i + 2]!, d[i + 3]!);
+      d.splice(i, 4);
+    } else i += 4;
+  }
+}
+
+/** Paints a band of the layer's first dirty rect, at most BAND rows of the window's width; false when it has none. */
+function paintBand(w: World, l: Layer | null): boolean {
+  const d = l?.dirty;
+  if (!d?.length) return false;
+  const y1 = Math.min(d[3]!, d[1]! + Math.ceil((BAND * l!.bw) / (d[2]! - d[0]!)));
+  paint(w, l!, d[0]!, d[1]!, d[2]!, y1);
+  if (y1 >= d[3]!) d.splice(0, 4);
+  else d[1] = y1;
+  return true;
+}
+
+/** Paints dirty bands between frames, 4 ms at a time: what is placed first, then what is coming. */
+function pump(): void {
+  pumping = false;
+  const w = world;
+  if (!w) return;
+  const until = performance.now() + 4;
+  while (performance.now() < until && (paintBand(w, cur) || paintBand(w, old) || paintBand(w, next)));
+  later();
+}
+
+function later(): void {
+  if (!pumping && (cur?.dirty.length || old?.dirty.length || next?.dirty.length)) {
+    pumping = true;
+    setTimeout(pump, 0);
+  }
+}
+
+/** Places the layer over the view at alpha a: up to four draw calls, where its window wraps. */
+function place(c: Ctx, l: Layer, v: Rect, a: number): void {
+  const { s, bw, bh } = l;
+  const f = v.k / s;
+  const X0 = Math.floor(v.x0 * s);
+  const X1 = Math.ceil(v.x1 * s);
+  const Y1 = Math.ceil(v.y1 * s);
+  c.globalAlpha = a;
+  for (let y = Math.floor(v.y0 * s); y < Y1;) {
+    const r = Math.floor(y / bh);
+    const ye = Math.min(Y1, (r + 1) * bh);
+    for (let x = X0; x < X1;) {
+      const q = Math.floor(x / bw);
+      const xe = Math.min(X1, (q + 1) * bw);
+      c.drawImage(l.cv, x - q * bw, y - r * bh, xe - x, ye - y, (x - v.x0 * s) * f, (y - v.y0 * s) * f, (xe - x) * f, (ye - y) * f);
+      x = xe;
+    }
+    y = ye;
+  }
+  c.globalAlpha = 1;
+}
+
+/** Places the ground's picture over the view; leaves the context in the world's space. A new bucket or a new Rift
+ * theme is painted between frames into a second layer, placed once it is whole (a theme fading in over 2 s). */
+export function placeGround(c: Ctx, w: World, v: Rect, t: number): void {
+  const s = bucket(v.k);
+  const bw = Math.ceil((v.x1 - v.x0) * v.k * SLACK) + 2 * MARGIN;
+  const bh = Math.ceil((v.y1 - v.y0) * v.k * SLACK) + 2 * MARGIN;
+  const theme = riftMood.to;
+  if (world !== w || cur?.bw !== bw || cur.bh !== bh) { // a new map or screen: painted at once
+    world = w;
+    old = drop(old);
+    next = drop(next);
+    drop(cur);
+    cur = layer(s, theme, bw, bh, v);
+  }
+  if (next && (next.s !== s || next.theme !== theme)) next = drop(next);
+  if (!next && (cur.s !== s || cur.theme !== theme)) {
+    const box = riftBox(w, cur.s);
+    const rift = box[0]! < cur.x0 + bw && box[2]! > cur.x0 && box[1]! < cur.y0 + bh && box[3]! > cur.y0;
+    if (cur.s === s && !rift) cur.theme = theme; // the Rift is not in the picture
+    else if (cur.s !== s) next = layer(s, theme, bw, bh, v);
+    else { // the same picture but the Rift's
+      next = layer(s, theme, bw, bh, v);
+      next.x0 = cur.x0;
+      next.y0 = cur.y0;
+      next.g.drawImage(cur.cv, 0, 0);
+      next.dirty = cur.dirty.slice();
+      dirty(next, box[0]!, box[1]!, box[2]!, box[3]!);
     }
   }
+  for (const l of [cur, old, next]) if (l) follow(l, v);
+  // a zoom out past what cur's window holds: next is needed now
+  if (next && (v.x1 - v.x0) * cur.s > bw || next && (v.y1 - v.y0) * cur.s > bh) while (paintBand(w, next));
+  if (next && !next.dirty.length) { // whole: placed from now
+    drop(old);
+    if (next.s === cur.s) {
+      old = cur;
+      fadeT0 = t;
+    } else old = drop(cur);
+    cur = next;
+    next = null;
+  }
+  paintSeen(w, cur, v);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  const fade = Math.min(1, (t - fadeT0) / 2);
+  if (old && fade < 1) {
+    paintSeen(w, old, v);
+    place(c, old, v, 1);
+    place(c, cur, v, fade);
+  } else {
+    old = drop(old);
+    place(c, cur, v, 1);
+  }
   c.setTransform(v.k, 0, 0, v.k, -v.x0 * v.k, -v.y0 * v.k);
-  for (const [key, ch] of chunks) if (ch.used !== frame) chunks.delete(key); // out of the view and its ring, or an old theme
+  later();
 }
 
 // ---- the composer: the ground over a rect, in world units
@@ -445,7 +530,7 @@ export function coastRows(w: World, v: Rect): [number, number] {
 
 /** The ground over the rect: past the world's edge, grass, the swamp, volcano and tundra over it, the Rift, the beach,
  * the sea and its islands, the river and lake, the world's border, then ponds and the terrain. */
-function paintGround(c: Ctx, w: World, v: Rect, theme: Theme | null): void {
+function paintGround(c: Ctx, w: World, v: Rect, theme: Theme): void {
   const W = w.w;
   const H = w.h;
   c.fillStyle = '#4f7d45';
@@ -482,7 +567,7 @@ function paintGround(c: Ctx, w: World, v: Rect, theme: Theme | null): void {
       c.lineWidth = 16;
       c.stroke();
     }
-    if (theme) paintRift(c, w, v, theme);
+    if (touches(w.rift, v, 60)) paintRift(c, w, v, theme);
   }
   if (west - 160 < v.x1) {
     // the beach, two bands of sand west of the waterline, then the sea east of it
@@ -530,13 +615,46 @@ function paintGround(c: Ctx, w: World, v: Rect, theme: Theme | null): void {
     c.stroke();
   }
   paintRiver(c, w, v, first, last);
+  paintBorder(c, w, v);
+  paintPonds(c, w, v);
+  paintTerrain(c, w, v);
+}
+
+/** The world's dashed border, 9 units out: only the part of the side the rect reaches (dashing the whole border is the
+ * cost of a long path), in the dashes' phase along the border; near a corner, all of it. */
+function paintBorder(c: Ctx, w: World, v: Rect): void {
+  const E = 10; // the border's half width, and a unit
+  const R = w.w + 9;
+  const B = w.h + 9;
+  const top = v.y0 < -9 + E && v.y1 > -9 - E;
+  const right = v.x1 > R - E && v.x0 < R + E;
+  const bottom = v.y1 > B - E && v.y0 < B + E;
+  const left = v.x0 < -9 + E && v.x1 > -9 - E;
+  const sides = +top + +right + +bottom + +left;
+  if (!sides) return;
+  const pw = R + 9;
+  const ph = B + 9;
   c.strokeStyle = '#3f6b37';
   c.lineWidth = 18;
   c.setLineDash([26, 18]);
-  c.strokeRect(-9, -9, W + 18, H + 18);
+  c.beginPath();
+  if (sides > 1) c.rect(-9, -9, pw, ph);
+  else if (top || bottom) {
+    const a = Math.max(-9, v.x0 - E);
+    const b = Math.min(R, v.x1 + E);
+    c.lineDashOffset = top ? a + 9 : pw + ph + R - b;
+    c.moveTo(top ? a : b, top ? -9 : B);
+    c.lineTo(top ? b : a, top ? -9 : B);
+  } else {
+    const a = Math.max(-9, v.y0 - E);
+    const b = Math.min(B, v.y1 + E);
+    c.lineDashOffset = right ? pw + a + 9 : 2 * pw + ph + B - b;
+    c.moveTo(right ? R : -9, right ? a : b);
+    c.lineTo(right ? R : -9, right ? b : a);
+  }
+  c.stroke();
   c.setLineDash([]);
-  paintPonds(c, w, v);
-  paintTerrain(c, w, v);
+  c.lineDashOffset = 0;
 }
 
 function paintPonds(c: Ctx, w: World, v: Rect): void {
