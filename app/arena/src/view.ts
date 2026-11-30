@@ -1,7 +1,6 @@
-import { BODY_COLOR, drawAnimal, drawShadow } from './animals';
+import { BODY_COLOR, drawAnimal, drawShadow, type World as Placing } from './animals';
 import { Fx, STYLE_COLOR } from './fx';
-import { beginSprite, endSprite } from './outline';
-import { type Rig, stepRig } from './shapes';
+import { type Rig, stepRig } from './rig';
 import { biomeAt } from './geo';
 import type { Net } from './net';
 import type { Apex } from './types';
@@ -16,9 +15,6 @@ import { BLEEDING, BLINDED, BOOSTING, BOT, BURNING, CHARGING, CHILLED, DAZED, DI
 
 const TAU = Math.PI * 2;
 const SPECTATOR_VIEW = 1100;
-// outlines while playing: red for what can eat you, green for what you can eat
-const PREDATOR = '#ff3b30';
-const PREY = '#3ddc57';
 const MAX_ASPECT = 2.4; // the hub sends a view up to this many times as wide as it is high
 const LEAN = 2; // the render clock closes this share of its gap to where it should be, a second
 const LEAP = 0.25; // s: a gap wider than this, the render clock jumps across
@@ -131,6 +127,7 @@ export class View {
   private last: MeAlive | MeDead | null = null;
   private drift = 0; // the menu's slow pan with no server
   private rt = NaN; // the render clock: the server time the frame draws
+  private world: Placing = { k: 1, e: 0, f: 0 }; // the frame's world transform, set in place(), for the creatures
 
   constructor(private hooks: Hooks) {}
 
@@ -224,14 +221,17 @@ export class View {
     const meDiving = !!(mine && mine.flags & DIVING);
     // a diver is out of sight from the surface: others on it see only ripples
     const unseen = (d: Drawn): boolean => !!(d.flags & DIVING) && d !== mine && !meDiving;
+    const wt = this.world;
     for (const d of drawn) {
       if (!visible(d) || d.flags & WET && d.s.habitat !== 'air') continue;
       const lift = d.s.habitat === 'air' ? 0.7 : 0; // fliers cast their shadow further off
-      drawShadow(c, d.x + d.s.r * lift, d.y + d.s.r * lift * 1.3, d.s.r * (1 - lift * 0.25));
+      drawShadow(c, d.x + d.s.r * lift, d.y + d.s.r * lift * 1.3, d.s.r * (1 - lift * 0.25), wt);
     }
+    c.setTransform(wt.k, 0, 0, wt.k, wt.e, wt.f);
     this.fx.drawGround(c, t, this.at); // shockwaves, cracks and vortices, under the creatures
     const myTier = mySpecies ? mySpecies.tier : -1;
-    const ring = (d: Drawn): string | null => (myTier < 0 || d === mine || d.s.tier === myTier ? null : d.s.tier > myTier ? PREDATOR : PREY);
+    // rings while playing: red ('r') round what can eat you, green ('g') round what you can eat
+    const ring = (d: Drawn): string => (myTier < 0 || d === mine || d.s.tier === myTier ? '' : d.s.tier > myTier ? 'r' : 'g');
     for (const d of drawn) {
       if (!visible(d) || d === mine && d.flags & HIDDEN) continue;
       if (unseen(d)) {
@@ -239,7 +239,7 @@ export class View {
         continue;
       }
       if (d.flags & DIVING) { // under the water: dim and blue
-        this.creature(c, d, t, 0.55, null, scale);
+        this.creature(c, d, t, 0.55, '', scale);
         c.beginPath();
         c.arc(d.x, d.y, d.s.r * 1.05, 0, TAU);
         c.fillStyle = 'rgba(20,70,130,0.35)';
@@ -247,12 +247,12 @@ export class View {
         if (Math.random() < 0.15) this.fx.emit('water', d.x + Math.cos(d.a) * d.s.r * 0.6, d.y + Math.sin(d.a) * d.s.r * 0.6, 1, 12);
         continue;
       }
-      this.creature(c, d, t, d.flags & HIDDEN && d.flags & WET && d.s.habitat === 'amph' ? 0.3 : 1, d.flags & HIDDEN ? null : ring(d), scale);
+      this.creature(c, d, t, d.flags & HIDDEN && d.flags & WET && d.s.habitat === 'amph' ? 0.3 : 1, d.flags & HIDDEN ? '' : ring(d), scale);
     }
     for (const id of this.echoes.keys()) if (!byId.get(id) || !(byId.get(id)!.flags & CHARGING)) this.echoes.delete(id);
     drawCover(c, world, v, t);
     if (mine && mine.flags & HIDDEN) {
-      this.creature(c, mine, t, 0.6, null, scale);
+      this.creature(c, mine, t, 0.6, '', scale);
       c.beginPath();
       c.arc(mine.x, mine.y, mine.s.r + 6, 0, TAU);
       c.setLineDash([6, 6]);
@@ -315,16 +315,20 @@ export class View {
 
   /** Sets the world transform for a camera and draws the ground; returns the world's visible rect. */
   private place(c: CanvasRenderingContext2D, w: number, h: number, dpr: number, cx: number, cy: number, scale: number, world: World | null, t: number): Rect {
-    c.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * (w / 2 - cx * scale), dpr * (h / 2 - cy * scale));
+    const wt = this.world;
+    wt.k = dpr * scale;
+    wt.e = dpr * (w / 2 - cx * scale);
+    wt.f = dpr * (h / 2 - cy * scale);
+    c.setTransform(wt.k, 0, 0, wt.k, wt.e, wt.f);
     const v = { x0: cx - w / 2 / scale, y0: cy - h / 2 / scale, x1: cx + w / 2 / scale, y1: cy + h / 2 / scale, k: dpr * scale };
     drawGround(c, world, v, t);
     return v;
   }
 
-  /** Draws a creature, outlined in `ring` (red: it can eat me; green: I can eat it) and flashing red when just hurt. */
-  private creature(c: CanvasRenderingContext2D, d: Drawn, t: number, alpha: number, ring: string | null, scale: number): void {
+  /** Draws a creature, ringed by `ring` ('r' red: it can eat me; 'g' green: I can eat it) and flashing red when just hurt. */
+  private creature(c: CanvasRenderingContext2D, d: Drawn, t: number, alpha: number, ring: string, scale: number): void {
     const r = d.s.r;
-    c.globalAlpha = alpha;
+    if (alpha !== 1) c.globalAlpha = alpha; // it is 1 between creatures
     if (d.flags & CHARGING) { // afterimages: more, the higher the skill
       const trail = this.echoes.get(d.id) ?? [];
       trail.push({ x: d.x, y: d.y, a: d.a });
@@ -332,7 +336,7 @@ export class View {
       this.echoes.set(d.id, trail);
       for (const [i, e] of trail.slice(0, -1).entries()) {
         c.globalAlpha = alpha * 0.12 * (i + 1);
-        drawAnimal(c, d.s.name, e.x, e.y, r, e.a, t + d.id, 1, 1.15);
+        drawAnimal(c, d.s.name, e.x, e.y, r, e.a, t + d.id, 1, 1.15, null, '', '', this.world);
       }
       c.globalAlpha = alpha;
       this.fx.emit(d.s.ability.style, d.x - Math.cos(d.a) * r, d.y - Math.sin(d.a) * r, 1 + Math.floor(d.lv / 2), 60 + d.lv * 15, 1, d.a + Math.PI);
@@ -365,11 +369,7 @@ export class View {
     const still = d.flags & (STUNNED | FROZEN); // a stopped creature does not breathe or step
     const shake = d.flags & FEARED ? Math.sin(t * 55 + d.id) * r * 0.05 : 0; // a frightened one trembles
     const stone = d.flags & STONE ? 'grayscale(1) brightness(0.82) contrast(1.2)' : '';
-    const g = ring ? beginSprite(c, d.x + shake, d.y, r, scale) : c;
-    if (stone && !ring) c.filter = stone;
-    drawAnimal(g, d.s.name, d.x + shake, d.y, r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, d.rig);
-    if (ring) endSprite(c, ring, scale, stone);
-    else if (stone) c.filter = 'none';
+    drawAnimal(c, d.s.name, d.x + shake, d.y, r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, d.rig, ring, stone, this.world);
     this.statuses(c, d, t, scale);
     if (d.flags & HURT) {
       c.beginPath();
@@ -390,7 +390,7 @@ export class View {
       c.arc(d.x, d.y, r + 8, 0, TAU);
       c.stroke();
     }
-    c.globalAlpha = 1;
+    if (alpha !== 1) c.globalAlpha = 1;
   }
 
   /** What a creature suffers, drawn on it: fire, poison, bleeding, ink, frost, ice, stone, lightning, stars, fear. */
@@ -672,7 +672,7 @@ export class View {
         drawFood(c, kind, x, y, 1 - p * 0.7, t, 0, k);
       } else {
         const s = world.species[g.kind]!;
-        drawAnimal(c, s.name, x, y, s.r * (1 - p * 0.75), g.a + p * 4, t, 0);
+        drawAnimal(c, s.name, x, y, s.r * (1 - p * 0.75), g.a + p * 4, t, 0, 1, null, '', '', this.world);
       }
       c.globalAlpha = 1;
       return true;
