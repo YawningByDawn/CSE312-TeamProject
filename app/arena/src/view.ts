@@ -1,6 +1,6 @@
 import { BODY_COLOR, drawAnimal, drawShadow } from './animals';
 import { Fx, STYLE_COLOR } from './fx';
-import { bakeCells, cell, cellContext, placeCell, startCells } from './outline';
+import { beginSprite, endSprite } from './outline';
 import { type Rig, stepRig } from './shapes';
 import { biomeAt } from './geo';
 import type { Net } from './net';
@@ -110,7 +110,6 @@ function lerpAngle(a: number, b: number, k: number): number {
 interface Drawn extends Creature {
   mv: number; // 0 to 1, for the legs
   s: Species;
-  cell: number; // its picture's cell this frame when outlined or stone (outline.ts), or -1
   rig: Rig | undefined; // its spine and planted feet
 }
 
@@ -175,10 +174,9 @@ export class View {
       const ca = A.creatures.get(cb.id);
       const s = world.species[cb.sp]!;
       let d = byId.get(cb.id);
-      if (!d) byId.set(cb.id, (d = { ...cb, s, mv: 0, cell: -1, rig: undefined }));
+      if (!d) byId.set(cb.id, (d = { ...cb, s, mv: 0, rig: undefined }));
       Object.assign(d, cb);
       d.s = s;
-      d.cell = -1;
       if (ca) {
         d.x = lerp(ca.x, cb.x, k);
         d.y = lerp(ca.y, cb.y, k);
@@ -233,20 +231,7 @@ export class View {
     }
     this.fx.drawGround(c, t, this.at); // shockwaves, cracks and vortices, under the creatures
     const myTier = mySpecies ? mySpecies.tier : -1;
-    // the outlined (red for what can eat me, green for what I can eat) and the stone, each drawn into its cell before any is placed
-    startCells();
-    for (const d of drawn) {
-      if (!visible(d) || unseen(d)) continue;
-      const ring = myTier < 0 || d === mine || d.s.tier === myTier || d.flags & (HIDDEN | DIVING) ? null : d.s.tier > myTier ? PREDATOR : PREY;
-      if (ring || d.flags & STONE) d.cell = cell(c, d.x, d.y, d.s.r, scale, ring, !!(d.flags & STONE));
-    }
-    for (const d of drawn) {
-      if (d.cell < 0) continue;
-      const g = cellContext(d.cell);
-      this.body(g, d, t);
-      g.restore();
-    }
-    bakeCells();
+    const ring = (d: Drawn): string | null => (myTier < 0 || d === mine || d.s.tier === myTier ? null : d.s.tier > myTier ? PREDATOR : PREY);
     for (const d of drawn) {
       if (!visible(d) || d === mine && d.flags & HIDDEN) continue;
       if (unseen(d)) {
@@ -254,7 +239,7 @@ export class View {
         continue;
       }
       if (d.flags & DIVING) { // under the water: dim and blue
-        this.creature(c, d, t, 0.55, scale);
+        this.creature(c, d, t, 0.55, null, scale);
         c.beginPath();
         c.arc(d.x, d.y, d.s.r * 1.05, 0, TAU);
         c.fillStyle = 'rgba(20,70,130,0.35)';
@@ -262,12 +247,12 @@ export class View {
         if (Math.random() < 0.15) this.fx.emit('water', d.x + Math.cos(d.a) * d.s.r * 0.6, d.y + Math.sin(d.a) * d.s.r * 0.6, 1, 12);
         continue;
       }
-      this.creature(c, d, t, d.flags & HIDDEN && d.flags & WET && d.s.habitat === 'amph' ? 0.3 : 1, scale);
+      this.creature(c, d, t, d.flags & HIDDEN && d.flags & WET && d.s.habitat === 'amph' ? 0.3 : 1, d.flags & HIDDEN ? null : ring(d), scale);
     }
     for (const id of this.echoes.keys()) if (!byId.get(id) || !(byId.get(id)!.flags & CHARGING)) this.echoes.delete(id);
     drawCover(c, world, v, t);
     if (mine && mine.flags & HIDDEN) {
-      this.creature(c, mine, t, 0.6, scale);
+      this.creature(c, mine, t, 0.6, null, scale);
       c.beginPath();
       c.arc(mine.x, mine.y, mine.s.r + 6, 0, TAU);
       c.setLineDash([6, 6]);
@@ -336,8 +321,8 @@ export class View {
     return v;
   }
 
-  /** Draws a creature, placing its picture if it has a cell (outlined or stone), and flashing red when just hurt. */
-  private creature(c: CanvasRenderingContext2D, d: Drawn, t: number, alpha: number, scale: number): void {
+  /** Draws a creature, outlined in `ring` (red: it can eat me; green: I can eat it) and flashing red when just hurt. */
+  private creature(c: CanvasRenderingContext2D, d: Drawn, t: number, alpha: number, ring: string | null, scale: number): void {
     const r = d.s.r;
     c.globalAlpha = alpha;
     if (d.flags & CHARGING) { // afterimages: more, the higher the skill
@@ -377,8 +362,14 @@ export class View {
       c.arc(d.x, d.y, r * (1.15 + Math.sin(t * 4 + d.id) * 0.08), 0, TAU);
       c.stroke();
     }
-    if (d.cell >= 0) placeCell(c, d.cell);
-    else this.body(c, d, t);
+    const still = d.flags & (STUNNED | FROZEN); // a stopped creature does not breathe or step
+    const shake = d.flags & FEARED ? Math.sin(t * 55 + d.id) * r * 0.05 : 0; // a frightened one trembles
+    const stone = d.flags & STONE ? 'grayscale(1) brightness(0.82) contrast(1.2)' : '';
+    const g = ring ? beginSprite(c, d.x + shake, d.y, r, scale) : c;
+    if (stone && !ring) c.filter = stone;
+    drawAnimal(g, d.s.name, d.x + shake, d.y, r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, d.rig);
+    if (ring) endSprite(c, ring, scale, stone);
+    else if (stone) c.filter = 'none';
     this.statuses(c, d, t, scale);
     if (d.flags & HURT) {
       c.beginPath();
@@ -400,13 +391,6 @@ export class View {
       c.stroke();
     }
     c.globalAlpha = 1;
-  }
-
-  /** A creature's body, drawn into g once a frame (it steps the rig): a stopped one does not breathe or step, a frightened one trembles. */
-  private body(g: CanvasRenderingContext2D, d: Drawn, t: number): void {
-    const still = d.flags & (STUNNED | FROZEN);
-    const shake = d.flags & FEARED ? Math.sin(t * 55 + d.id) * d.s.r * 0.05 : 0;
-    drawAnimal(g, d.s.name, d.x + shake, d.y, d.s.r, d.a, still ? d.id : t + d.id, still ? 0 : d.mv, d.flags & (BOOSTING | CHARGING) ? 1.1 : 1, d.rig);
   }
 
   /** What a creature suffers, drawn on it: fire, poison, bleeding, ink, frost, ice, stone, lightning, stars, fear. */
