@@ -31,8 +31,11 @@ const (
 	xpReward     = 0.25 // a step's reward for each xp gained (bots gain xp at botXP of the rate)
 	hurtPenalty  = 2.0  // for losing all its health
 	deathPenalty = 25.0 // for dying: about half what a life of eating earns
-	tierReward   = 15.0 // for each tier it evolves up
+	tierReward   = 40.0 // for each tier it evolves up
+	killReward   = 20.0 // for each creature it eats, times what that was worth (preyWorth: little for the much smaller)
 	hideReward   = 0.2  // for each step out of reach of every predator near it
+	stillPenalty = 0.1  // for each step it hardly moves, unless it is out of reach of a predator near it (hiding)
+	stillStep    = 5.0  // px a step under which it hardly moved
 	threatRange  = 400.0
 )
 
@@ -71,6 +74,8 @@ type GymConfig struct {
 	Death    float64 // the penalty for dying
 	Tier     float64 // the reward for each tier it evolves up
 	Hide     float64 // the reward for each step out of reach of every predator near it
+	Kill     float64 // the reward for each creature eaten, times what it was worth
+	Still    float64 // the penalty for each step it hardly moves without hiding
 	MinTier  int     // the tiers agents are born at, counting from 0
 	MaxTier  int     // and the most they may be: an agent that evolves past it ends its life (with the tier reward)
 }
@@ -79,12 +84,13 @@ type agent struct {
 	c                   *creature
 	startXP, lastXP, hp float64
 	startTier, lastTier int
+	x, y, killWorth     float64
 	steps               int
 }
 
 // DefaultGym is the gym as cmd/gym runs it unless told otherwise.
 func DefaultGym() GymConfig {
-	return GymConfig{Agents: 64, Seed: 1, Repeat: 2, MaxSteps: 3000, Hurt: hurtPenalty, Death: deathPenalty, Tier: tierReward, Hide: hideReward,
+	return GymConfig{Agents: 64, Seed: 1, Repeat: 2, MaxSteps: 3000, Hurt: hurtPenalty, Death: deathPenalty, Tier: tierReward, Hide: hideReward, Kill: killReward, Still: stillPenalty,
 		MinTier: 0, MaxTier: botTopTier}
 }
 
@@ -114,7 +120,7 @@ func RunGym(cfg GymConfig, in io.Reader, out io.Writer) error {
 	agents := make([]agent, n)
 	born := func(i int) {
 		c := a.spawnAgent(cfg.MinTier, cfg.MaxTier)
-		agents[i] = agent{c: c, startXP: c.xp, lastXP: c.xp, hp: c.hp, startTier: c.tier(), lastTier: c.tier()}
+		agents[i] = agent{c: c, startXP: c.xp, lastXP: c.xp, hp: c.hp, startTier: c.tier(), lastTier: c.tier(), x: c.x, y: c.y}
 	}
 	for i := range n {
 		born(i)
@@ -164,9 +170,15 @@ func RunGym(cfg GymConfig, in io.Reader, out io.Writer) error {
 			if t := c.tier(); t > g.lastTier {
 				rw += cfg.Tier * float64(t-g.lastTier)
 			}
-			if _, safe := a.refuged(c); safe && c.dead == nil {
+			rw += cfg.Kill * (c.killWorth - g.killWorth)
+			threatened, safe := a.refuged(c)
+			if safe && c.dead == nil {
 				rw += cfg.Hide
 			}
+			if c.dead == nil && math.Hypot(c.x-g.x, c.y-g.y) < stillStep && !(threatened && safe) {
+				rw -= cfg.Still // standing about where hiding does it no good
+			}
+			g.x, g.y, g.killWorth = c.x, c.y, c.killWorth
 			g.lastXP, g.hp, g.lastTier = c.xp, max(0, c.hp), c.tier()
 			dones[i], xps[i], tiers[i] = 0, float32(c.xp-g.startXP), uint8(c.tier()-g.startTier)
 			if c.dead != nil || g.steps >= cfg.MaxSteps || c.tier() > cfg.MaxTier {
@@ -212,6 +224,7 @@ type EvalResult struct {
 	Refuged    float64 `json:"safeWhenThreat"`      // the share of the time a predator was near that it spent out of its reach
 	Threatened float64 `json:"threatShare"`         // the share of its life a predator was near
 	SmallSafe  float64 `json:"smallSafeWhenThreat"` // safeWhenThreat, for the small creatures (up to climbTier) only
+	Idle       float64 `json:"idleShare"`           // the share of its life it hardly moved without hiding from a predator near it
 }
 
 // Evaluate runs an arena for secs seconds with share of its bots learned, and reports how learned and rule-driven bots
@@ -233,7 +246,9 @@ func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 		n, secs, xp, eaten, kills, tiers float64
 		threatened, safe                 float64 // ticks
 		smallThreatened, smallSafe       float64 // and of those, the small creatures' (up to climbTier)
+		idle                             float64 // ticks it hardly moved without hiding from a predator near it
 	}
+	last := map[*creature][2]float64{}
 	end := func(c *creature, l life) {
 		k := 1
 		if c.bot.learned {
@@ -262,11 +277,16 @@ func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 				delete(lives, c)
 				continue
 			}
-			if threatened, safe := a.refuged(c); threatened {
-				k := 1
-				if c.bot.learned {
-					k = 0
-				}
+			k := 1
+			if c.bot.learned {
+				k = 0
+			}
+			threatened, safe := a.refuged(c)
+			if p, ok := last[c]; ok && math.Hypot(c.x-p[0], c.y-p[1]) < stillStep/2 && !(threatened && safe) {
+				sums[k].idle++
+			}
+			last[c] = [2]float64{c.x, c.y}
+			if threatened {
 				sums[k].threatened++
 				if safe {
 					sums[k].safe++
@@ -296,7 +316,8 @@ func Evaluate(seed uint64, share, secs float64) (learned, rule EvalResult) {
 			return EvalResult{}
 		}
 		return EvalResult{Bots: int(s.n), XPPerMin: s.xp / s.secs * 60, Lifetime: s.secs / s.n, EatenShare: s.eaten / s.n, Kills: s.kills / s.secs * 60, Tiers: s.tiers / s.n, Refuged: s.safe / max(1, s.threatened),
-			Threatened: s.threatened * 0.05 / s.secs, SmallSafe: s.smallSafe / max(1, s.smallThreatened)}
+			Threatened: s.threatened * 0.05 / s.secs, SmallSafe: s.smallSafe / max(1, s.smallThreatened),
+			Idle: s.idle * 0.05 / s.secs}
 	}
 	return result(0), result(1)
 }

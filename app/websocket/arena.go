@@ -143,6 +143,7 @@ type creature struct {
 	hpLv, speedLv, regenLv int
 	hidden, wet            bool
 	kills                  int
+	killWorth              float64 // its kills, each counted at what it was worth (preyWorth): for the gym's reward
 	born                   float64 // arena clock
 	dead                   *death  // set the tick it dies
 }
@@ -735,6 +736,7 @@ func (a *arena) eat(eater, prey *creature) {
 	eater.hunger = min(maxHunger, eater.hunger+(25+5*float64(prey.tier()))*min(1, worth))
 	eater.hp = min(eater.maxHP(), eater.hp+0.15*eater.maxHP())
 	eater.kills++
+	eater.killWorth += worth
 	a.eaten = append(a.eaten, eaten{id: prey.id, by: eater.id})
 }
 
