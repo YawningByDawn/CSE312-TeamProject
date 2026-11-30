@@ -1,35 +1,36 @@
-import { across, bodyLine, type Draw, ell, eyes, feet, flippers, glowEyes, onBody, paint, poly, serpent, shag, spine, stride, TAU, tail, tailFin, teeth, wings, type Ctx } from './shapes';
+import { across, bend, type Ctx, type Draw, ell, eyes, feet, flippers, frames, glowEyes, onBody, paint, poly, serpent, shag, spine, stride, swing, tail, tailFin, TAU, teeth, wings } from './shapes';
 
 // The creatures that came with the biomes and the top tiers: the air line from the Meganeura to Quetzalcoatl, the
 // fire-walkers of the Ashen Peaks, the beasts of Frostmarch and Mirewood, more of the sea, and the last myths.
-// Tiamat, Quetzalcoatl and Ymir (tier 12) are out of the game for now; their drawings stay for when they come back. Each
-// at a radius of 1, facing +x.
+// Tiamat, Quetzalcoatl and Ymir (tier 12) are out of the game for now; their painters stay for when they come back (the
+// bake bakes only the server's species). Each at a radius of 1, facing +x, at rest.
 
 /** A giant on two legs, seen from above: a broad back, a head in front, and arms in three parts, shoulder to fist,
  * swinging as it walks. */
-function giant(c: Ctx, t: number, mv: number, skin: string, dark: string, fur: string | null): void {
-  const swing = Math.sin(t * 5) * 0.2 * (0.3 + mv);
+function giant(c: Ctx, skin: string, dark: string, fur: string | null): void {
   for (const s of [-1, 1]) {
-    const step = Math.sin(t * 5 + (s > 0 ? Math.PI : 0)) * 0.22 * mv;
-    ell(c, -0.45 + step, s * 0.3, 0.26, 0.15);
-    paint(c, dark, dark);
+    swing(c, { at: [-0.45, s * 0.3], w: 5, ph: s > 0 ? Math.PI : 0, base: 0, mvk: 1, dx: 0.22 }, () => {
+      ell(c, -0.45, s * 0.3, 0.26, 0.15);
+      paint(c, dark, dark);
+    });
   }
   for (const s of [-1, 1]) {
-    const reach = s > 0 ? swing : -swing;
-    ell(c, -0.05 + reach * 0.4, s * 0.86, 0.3, 0.17, s * -0.35);
-    paint(c, fur ?? skin, dark);
-    ell(c, 0.32 + reach, s * 0.92, 0.28, 0.15, s * 0.15);
-    paint(c, fur ?? skin, dark);
-    ell(c, 0.62 + reach, s * 0.86, 0.17, 0.16);
-    paint(c, skin, dark);
-    c.strokeStyle = dark; // knuckles
-    c.lineWidth = 0.035;
-    c.beginPath();
-    for (const k of [-1, 0, 1]) {
-      c.moveTo(0.7 + reach, s * 0.86 + k * 0.06);
-      c.lineTo(0.78 + reach, s * 0.86 + k * 0.06);
-    }
-    c.stroke();
+    swing(c, { at: [0.3, s * 0.9], w: 5, ph: s > 0 ? 0 : Math.PI, base: 0.3, mvk: 1, dx: 0.17 }, () => {
+      ell(c, -0.05, s * 0.86, 0.3, 0.17, s * -0.35);
+      paint(c, fur ?? skin, dark);
+      ell(c, 0.32, s * 0.92, 0.28, 0.15, s * 0.15);
+      paint(c, fur ?? skin, dark);
+      ell(c, 0.62, s * 0.86, 0.17, 0.16);
+      paint(c, skin, dark);
+      c.strokeStyle = dark; // knuckles
+      c.lineWidth = 0.035;
+      c.beginPath();
+      for (const k of [-1, 0, 1]) {
+        c.moveTo(0.7, s * 0.86 + k * 0.06);
+        c.lineTo(0.78, s * 0.86 + k * 0.06);
+      }
+      c.stroke();
+    });
   }
   c.lineWidth = 0.05;
   if (fur) {
@@ -50,45 +51,31 @@ function giant(c: Ctx, t: number, mv: number, skin: string, dark: string, fur: s
   paint(c, skin, dark);
 }
 
-/** Flames: tongues of fire round a body, flickering. */
-function flames(c: Ctx, t: number, x: number, rx: number, ry: number, n: number): void {
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU;
-    const len = 0.25 + (Math.sin(t * 9 + i * 1.7) + 1) * 0.12;
-    const bx = x + Math.cos(a) * rx;
-    const by = Math.sin(a) * ry;
-    c.beginPath();
-    c.moveTo(bx + Math.sin(a) * 0.08, by - Math.cos(a) * 0.08);
-    c.quadraticCurveTo(bx + Math.cos(a) * len * 0.6 + 0.06, by + Math.sin(a) * len * 0.6, bx + Math.cos(a) * len - 0.2, by + Math.sin(a) * len);
-    c.lineTo(bx - Math.sin(a) * 0.08, by + Math.cos(a) * 0.08);
-    c.closePath();
-    c.fillStyle = i % 2 ? '#ffb02a' : '#ff6a1a';
-    c.fill();
-  }
-}
-
 // ---- the air line
 
-const meganeura: Draw = (c, t) => {
+const meganeura: Draw = (c) => {
   c.lineWidth = 0.04;
   for (const [x, len, k] of [[0.35, 1.55, 0], [-0.05, 1.45, 1]] as const) {
-    for (const s of [-1, 1]) {
-      const buzz = Math.sin(t * 40 + k * 2 + (s > 0 ? 0 : 1)) * 0.12;
-      ell(c, x - 0.15, s * len * 0.52, 0.2, len * 0.5, s * (0.15 + buzz));
-      paint(c, 'rgba(210,235,255,0.55)', 'rgba(120,150,180,0.8)');
-      c.beginPath();
-      c.moveTo(x - 0.15, s * 0.1);
-      c.lineTo(x - 0.15 + s * buzz * 0.5, s * len * 0.98);
-      c.strokeStyle = 'rgba(90,120,150,0.6)';
-      c.stroke();
+    for (const fy of [false, true]) { // each wing buzzing on its own beat
+      swing(c, { at: [x - 0.15, len * 0.52], w: 40, ph: k * 2 + (fy ? 1 : 0), rot: 0.12 }, () => {
+        ell(c, x - 0.15, len * 0.52, 0.2, len * 0.5, 0.15);
+        paint(c, 'rgba(210,235,255,0.55)', 'rgba(120,150,180,0.8)');
+        c.beginPath();
+        c.moveTo(x - 0.15, 0.1);
+        c.lineTo(x - 0.15, len * 0.98);
+        c.strokeStyle = 'rgba(90,120,150,0.6)';
+        c.stroke();
+      }, fy);
     }
   }
   c.lineWidth = 0.06;
-  for (let i = 0; i < 8; i++) { // the long abdomen trails along its flight
-    const p = spine(0.3 + i * 0.16);
-    ell(c, p.x, p.y, 0.1, 0.08 - i * 0.004, p.a);
-    paint(c, i % 2 ? '#2f6f7a' : '#3a8a94', '#1d4048');
-  }
+  bend(c, 1.12, () => { // the long abdomen trails along its flight
+    for (let i = 0; i < 8; i++) {
+      const p = spine(0.3 + i * 0.16);
+      ell(c, p.x, p.y, 0.1, 0.08 - i * 0.004, p.a);
+      paint(c, i % 2 ? '#2f6f7a' : '#3a8a94', '#1d4048');
+    }
+  });
   ell(c, 0.3, 0, 0.3, 0.22);
   paint(c, '#3a8a94', '#1d4048');
   for (const s of [-1, 1]) {
@@ -97,14 +84,14 @@ const meganeura: Draw = (c, t) => {
   }
 };
 
-const archaeopteryx: Draw = (c, t, mv) => {
+const archaeopteryx: Draw = (c) => {
   c.lineWidth = 0.05;
-  wings(c, t, 0.05, 1.45, '#2c4a6a', '#14263a', true);
+  wings(c, 0.05, 1.45, '#2c4a6a', '#14263a', true);
   for (let k = -3; k <= 3; k++) {
     ell(c, -1, k * 0.1, 0.42, 0.08, k * 0.1);
     paint(c, k % 2 ? '#3a6a9a' : '#2c4a6a', '#14263a');
   }
-  stride(c, t, mv, -0.05, 0.25, 0.14, 0.07, '#2a2a2a', '#111');
+  stride(c, -0.05, 0.25, 0.14, 0.07, '#2a2a2a', '#111');
   ell(c, -0.05, 0, 0.55, 0.38);
   paint(c, '#3a6a9a', '#14263a');
   ell(c, 0.5, 0, 0.22, 0.17);
@@ -114,9 +101,9 @@ const archaeopteryx: Draw = (c, t, mv) => {
   eyes(c, 0.58, 0.1, 0.05, '#e8b030');
 };
 
-const pteranodon: Draw = (c, t) => {
+const pteranodon: Draw = (c) => {
   c.lineWidth = 0.05;
-  wings(c, t, 0.1, 1.9, '#c8b49a', '#6e5a44', false);
+  wings(c, 0.1, 1.9, '#c8b49a', '#6e5a44', false);
   c.lineWidth = 0.06;
   ell(c, -0.05, 0, 0.45, 0.28);
   paint(c, '#d8c6a8', '#6e5a44');
@@ -129,9 +116,9 @@ const pteranodon: Draw = (c, t) => {
   eyes(c, 0.52, 0.09, 0.04);
 };
 
-const pelagornis: Draw = (c, t) => {
+const pelagornis: Draw = (c) => {
   c.lineWidth = 0.05;
-  wings(c, t * 0.6, 0.05, 2.2, '#8a96a6', '#3e4856', true);
+  wings(c, 0.05, 2.2, '#8a96a6', '#3e4856', true, 7 * 0.6);
   c.lineWidth = 0.06;
   ell(c, -0.5, 0, 0.35, 0.2);
   paint(c, '#d8dee6', '#3e4856');
@@ -152,22 +139,24 @@ const pelagornis: Draw = (c, t) => {
   eyes(c, 0.5, 0.09, 0.04);
 };
 
-const quetzalcoatlus: Draw = (c, t) => {
+const quetzalcoatlus: Draw = (c) => {
   c.lineWidth = 0.05;
-  wings(c, t * 0.5, 0, 2, '#e8e2d6', '#5a4e44', false);
+  wings(c, 0, 2, '#e8e2d6', '#5a4e44', false, 7 * 0.5);
   c.lineWidth = 0.06;
   ell(c, -0.1, 0, 0.4, 0.26);
   paint(c, '#f0ece4', '#5a4e44');
-  c.lineCap = 'round';
-  c.strokeStyle = '#5a4e44';
-  c.lineWidth = 0.18;
-  c.beginPath();
-  c.moveTo(0.2, 0);
-  c.lineTo(0.85, Math.sin(t * 2) * 0.06);
-  c.stroke();
-  c.strokeStyle = '#f0ece4';
-  c.lineWidth = 0.12;
-  c.stroke();
+  swing(c, { at: [0.2, 0], w: 2, rot: 0.09 }, () => {
+    c.lineCap = 'round';
+    c.strokeStyle = '#5a4e44';
+    c.lineWidth = 0.18;
+    c.beginPath();
+    c.moveTo(0.2, 0);
+    c.lineTo(0.85, 0);
+    c.stroke();
+    c.strokeStyle = '#f0ece4';
+    c.lineWidth = 0.12;
+    c.stroke();
+  });
   c.lineWidth = 0.05;
   ell(c, 0.9, 0, 0.18, 0.13);
   paint(c, '#c8402e', '#5a1a10');
@@ -178,9 +167,9 @@ const quetzalcoatlus: Draw = (c, t) => {
   eyes(c, 0.94, 0.08, 0.035);
 };
 
-const argentavis: Draw = (c, t) => {
+const argentavis: Draw = (c) => {
   c.lineWidth = 0.05;
-  wings(c, t * 0.5, 0.05, 2.1, '#3a2e26', '#150f0a', true);
+  wings(c, 0.05, 2.1, '#3a2e26', '#150f0a', true, 7 * 0.5);
   c.lineWidth = 0.06;
   for (let k = -2; k <= 2; k++) {
     ell(c, -0.85, k * 0.12, 0.32, 0.1, k * 0.15);
@@ -200,9 +189,9 @@ const argentavis: Draw = (c, t) => {
   eyes(c, 0.66, 0.1, 0.04);
 };
 
-const roc: Draw = (c, t) => {
+const roc: Draw = (c) => {
   c.lineWidth = 0.05;
-  wings(c, t * 0.45, 0.05, 2.2, '#c8902e', '#6a4410', true);
+  wings(c, 0.05, 2.2, '#c8902e', '#6a4410', true, 7 * 0.45);
   c.lineWidth = 0.06;
   for (let k = -3; k <= 3; k++) {
     ell(c, -0.9, k * 0.1, 0.38, 0.09, k * 0.12);
@@ -220,18 +209,19 @@ const roc: Draw = (c, t) => {
   glowEyes(c, 0.64, 0.11, 0.045, '#ffcf4a');
 };
 
-const thunderbird: Draw = (c, t) => {
+const thunderbird: Draw = (c) => {
   c.lineWidth = 0.05;
-  wings(c, t * 0.7, 0.05, 2.25, '#223a6a', '#0a1430', true);
-  c.lineWidth = 0.05;
-  for (const s of [-1, 1]) { // lightning along the wings
-    c.beginPath();
-    c.moveTo(0.1, s * 0.4);
-    for (let k = 1; k <= 5; k++) c.lineTo(0.1 - k * 0.06 + (k % 2 ? 0.08 : -0.04), s * (0.4 + k * 0.3));
-    c.strokeStyle = (Math.sin(t * 12) > 0.2 ? '#fff6a0' : '#ffd23a');
-    c.lineWidth = 0.06;
-    c.stroke();
-  }
+  wings(c, 0.05, 2.25, '#223a6a', '#0a1430', true, 7 * 0.7);
+  frames(c, 12, 6, (t) => { // lightning along the wings, flaring
+    for (const s of [-1, 1]) {
+      c.beginPath();
+      c.moveTo(0.1, s * 0.4);
+      for (let k = 1; k <= 5; k++) c.lineTo(0.1 - k * 0.06 + (k % 2 ? 0.08 : -0.04), s * (0.4 + k * 0.3));
+      c.strokeStyle = Math.sin(t * 12) > 0.2 ? '#fff6a0' : '#ffd23a';
+      c.lineWidth = 0.06;
+      c.stroke();
+    }
+  });
   c.lineWidth = 0.06;
   for (let k = -2; k <= 2; k++) {
     ell(c, -0.85, k * 0.12, 0.36, 0.1, k * 0.15);
@@ -250,41 +240,43 @@ const thunderbird: Draw = (c, t) => {
   glowEyes(c, 0.62, 0.11, 0.05, '#9fe8ff');
 };
 
-const phoenix: Draw = (c, t) => {
+const phoenix: Draw = (c) => {
   c.lineWidth = 0.05;
-  for (let k = -2; k <= 2; k++) { // tail plumes, each ending in an eyespot
-    const sway = Math.sin(t * 3 + k) * 0.12;
-    const ang = Math.PI + k * 0.22 + sway;
-    const len = 1.35 - Math.abs(k) * 0.12;
-    const ex = -0.45 + Math.cos(ang) * len;
-    const ey = Math.sin(ang) * len;
-    c.beginPath();
-    c.moveTo(-0.45, 0);
-    c.quadraticCurveTo(-0.45 + Math.cos(ang) * len * 0.5, Math.sin(ang) * len * 0.5 + sway * 0.3, ex, ey);
-    c.strokeStyle = k % 2 ? '#ff9a2a' : '#ff6a1a';
-    c.lineWidth = 0.09;
-    c.stroke();
-    c.lineWidth = 0.04;
-    ell(c, ex, ey, 0.13, 0.09, ang);
-    paint(c, '#ffd23a', '#c83a10');
-    ell(c, ex, ey, 0.05, 0.05);
-    paint(c, '#7a2a8a');
-  }
-  wings(c, t * 0.8, 0.05, 1.85, '#ff8a2a', '#b8340e', true);
-  for (const s of [-1, 1]) { // flame tips along each wing
-    for (let k = 0; k < 5; k++) {
-      const f = Math.sin(t * 9 + k * 1.7 + s) * 0.06;
-      const x = -0.05 - k * 0.14;
-      const y = s * (1.6 - k * 0.22) * (0.88 + Math.sin(t * 5.6) * 0.12);
+  frames(c, 3, 8, (t) => { // tail plumes, each ending in an eyespot, swaying
+    for (let k = -2; k <= 2; k++) {
+      const sway = Math.sin(t * 3 + k) * 0.12;
+      const ang = Math.PI + k * 0.22 + sway;
+      const len = 1.35 - Math.abs(k) * 0.12;
+      const ex = -0.45 + Math.cos(ang) * len;
+      const ey = Math.sin(ang) * len;
       c.beginPath();
-      c.moveTo(x + 0.06, y - s * 0.02);
-      c.quadraticCurveTo(x - 0.05, y + s * (0.18 + f), x - 0.12, y + s * (0.26 + f));
-      c.quadraticCurveTo(x - 0.02, y + s * 0.08, x - 0.07, y - s * 0.02);
+      c.moveTo(-0.45, 0);
+      c.quadraticCurveTo(-0.45 + Math.cos(ang) * len * 0.5, Math.sin(ang) * len * 0.5 + sway * 0.3, ex, ey);
+      c.strokeStyle = k % 2 ? '#ff9a2a' : '#ff6a1a';
+      c.lineWidth = 0.09;
+      c.stroke();
+      c.lineWidth = 0.04;
+      ell(c, ex, ey, 0.13, 0.09, ang);
+      paint(c, '#ffd23a', '#c83a10');
+      ell(c, ex, ey, 0.05, 0.05);
+      paint(c, '#7a2a8a');
+    }
+  });
+  c.lineWidth = 0.05;
+  wings(c, 0.05, 1.85, '#ff8a2a', '#b8340e', true, 7 * 0.8, () => frames(c, 9, 4, (t) => { // flame tips along the wing
+    for (let k = 0; k < 5; k++) {
+      const f = Math.sin(t * 9 + k * 1.7 + 1) * 0.06;
+      const x = -0.05 - k * 0.14;
+      const y = 1.6 - k * 0.22;
+      c.beginPath();
+      c.moveTo(x + 0.06, y - 0.02);
+      c.quadraticCurveTo(x - 0.05, y + 0.18 + f, x - 0.12, y + 0.26 + f);
+      c.quadraticCurveTo(x - 0.02, y + 0.08, x - 0.07, y - 0.02);
       c.closePath();
       c.fillStyle = k % 2 ? '#ffe27a' : '#ffb02a';
       c.fill();
     }
-  }
+  }));
   c.save();
   c.shadowColor = '#ff9a2a';
   c.shadowBlur = 6;
@@ -295,75 +287,76 @@ const phoenix: Draw = (c, t) => {
   paint(c, '#ffe27a');
   ell(c, 0.5, 0, 0.23, 0.19);
   paint(c, '#ffa02a', '#b8340e');
-  for (let k = -2; k <= 2; k++) { // a crest of flames
-    const f = Math.sin(t * 10 + k) * 0.05;
-    poly(c, [[0.42, k * 0.05], [0.12 + f, k * 0.12], [0.36, k * 0.05 + 0.04]]);
-    paint(c, k % 2 ? '#ffe27a' : '#ff6a1a');
-  }
+  frames(c, 10, 4, (t) => { // a crest of flames
+    for (let k = -2; k <= 2; k++) {
+      const f = Math.sin(t * 10 + k) * 0.05;
+      poly(c, [[0.42, k * 0.05], [0.12 + f, k * 0.12], [0.36, k * 0.05 + 0.04]]);
+      paint(c, k % 2 ? '#ffe27a' : '#ff6a1a');
+    }
+  });
   poly(c, [[0.68, -0.07], [0.95, 0], [0.68, 0.07]]);
   paint(c, '#ffe27a', '#c87a10');
   glowEyes(c, 0.56, 0.09, 0.04, '#fff6c0');
 };
 
-const quetzalcoatl: Draw = (c, t, mv) => {
+const quetzalcoatl: Draw = (c) => {
   onBody(c, 0.35, () => {
     for (const [span, fill, stroke] of [[1.55, '#2ab88a', '#0e6a4e'], [1.15, '#ffd23a', '#a87a18'], [0.8, '#e84a6a', '#8a1a34']] as const) {
-      wings(c, t * 0.6, 0.35, span, fill, stroke, true); // rainbow layers: green, gold, red
+      wings(c, 0.35, span, fill, stroke, true, 7 * 0.6); // rainbow layers: green, gold, red
     }
   });
-  const head = serpent(c, t, mv, -2, 0.95, 0.5, '#3cc890', '#106a50', 0.38);
-  const line = bodyLine(head.pts);
-  for (const p of line.slice(1, -2)) { // scales: a gold chevron on each segment
-    c.beginPath();
-    c.moveTo(...across(p, -0.12, -0.05));
-    c.lineTo(...across(p, 0, 0.05));
-    c.lineTo(...across(p, 0.12, -0.05));
-    c.strokeStyle = '#ffd23a';
-    c.lineWidth = 0.04;
-    c.stroke();
-  }
-  c.save();
-  c.translate(head.x, head.y);
-  c.rotate(head.a);
-  c.lineWidth = 0.05;
-  for (const [k, color] of ['#e84a6a', '#ffd23a', '#2ab88a', '#5ab8ff', '#ffd23a', '#e84a6a'].entries()) { // a feathered ruff
-    const a = Math.PI * 0.6 + (k / 5) * Math.PI * 0.8;
-    ell(c, Math.cos(a) * 0.32, Math.sin(a) * 0.36, 0.16, 0.07, a);
-    paint(c, color, '#0e6a4e');
-  }
-  ell(c, 0.15, 0, 0.32, 0.24);
-  paint(c, '#3cc890', '#106a50');
-  poly(c, [[0.4, -0.06], [0.62, 0], [0.4, 0.06]]);
-  paint(c, '#ffd23a');
-  glowEyes(c, 0.22, 0.13, 0.05, '#fff6a0');
-  c.restore();
+  serpent(c, -2, 0.95, 0.5, '#3cc890', '#106a50', 0.38, () => {
+    c.lineWidth = 0.05;
+    for (const [k, color] of ['#e84a6a', '#ffd23a', '#2ab88a', '#5ab8ff', '#ffd23a', '#e84a6a'].entries()) { // a feathered ruff
+      const a = Math.PI * 0.6 + (k / 5) * Math.PI * 0.8;
+      ell(c, Math.cos(a) * 0.32, Math.sin(a) * 0.36, 0.16, 0.07, a);
+      paint(c, color, '#0e6a4e');
+    }
+    ell(c, 0.15, 0, 0.32, 0.24);
+    paint(c, '#3cc890', '#106a50');
+    poly(c, [[0.4, -0.06], [0.62, 0], [0.4, 0.06]]);
+    paint(c, '#ffd23a');
+    glowEyes(c, 0.22, 0.13, 0.05, '#fff6a0');
+  }, (line) => {
+    for (const p of line.slice(1, -2)) { // scales: a gold chevron on each segment
+      c.beginPath();
+      c.moveTo(...across(p, -0.12, -0.05));
+      c.lineTo(...across(p, 0, 0.05));
+      c.lineTo(...across(p, 0.12, -0.05));
+      c.strokeStyle = '#ffd23a';
+      c.lineWidth = 0.04;
+      c.stroke();
+    }
+  });
 };
 
 // ---- fire-walkers of the Ashen Peaks
 
-const salamander: Draw = (c, t, mv) => {
+const salamander: Draw = (c) => {
   c.lineWidth = 0.06;
-  tail(c, t, mv, -0.55, 1.1, 0.4, '#2a2420', '#0f0c0a', 0.4);
-  feet(c, t, mv, 0.42, 0.5, 0.13, 0.09, '#2a2420', '#0f0c0a', 12);
+  tail(c, -0.55, 1.1, 0.4, '#2a2420', '#0f0c0a');
+  feet(c, 0.42, 0.5, 0.13, 0.09, '#2a2420', '#0f0c0a', 12);
   ell(c, 0, 0, 0.7, 0.42);
   paint(c, '#2a2420', '#0f0c0a');
-  c.save();
-  c.shadowColor = '#ff8a2a';
-  c.shadowBlur = 6;
-  for (const [x, y, r] of [[-0.35, -0.2, 0.1], [-0.1, 0.22, 0.09], [0.2, -0.15, 0.08], [-0.55, 0.12, 0.07], [0.35, 0.18, 0.06]] as const) {
-    ell(c, x, y, r, r * 0.8);
-    paint(c, (Math.sin(t * 4 + x * 9) > 0 ? '#ffb02a' : '#ff7a1a'));
-  }
-  c.restore();
+  frames(c, 4, 4, (t) => { // embers in its skin, flickering
+    c.save();
+    c.shadowColor = '#ff8a2a';
+    c.shadowBlur = 6;
+    for (const [x, y, r] of [[-0.35, -0.2, 0.1], [-0.1, 0.22, 0.09], [0.2, -0.15, 0.08], [-0.55, 0.12, 0.07], [0.35, 0.18, 0.06]] as const) {
+      ell(c, x, y, r, r * 0.8);
+      paint(c, Math.sin(t * 4 + x * 9) > 0 ? '#ffb02a' : '#ff7a1a');
+    }
+    c.restore();
+  });
   ell(c, 0.72, 0, 0.3, 0.26);
   paint(c, '#2a2420', '#0f0c0a');
   eyes(c, 0.82, 0.16, 0.06, '#ffd23a');
 };
 
-const dimetrodon: Draw = (c, t, mv) => {
+const dimetrodon: Draw = (c) => {
   c.lineWidth = 0.06;
-  tail(c, t, mv, -0.6, 1, 0.38, '#6a7a5a', '#3a4430', 0.35);
-  feet(c, t, mv, 0.45, 0.55, 0.15, 0.1, '#5a6a4a', '#3a4430', 9);
+  tail(c, -0.6, 1, 0.38, '#6a7a5a', '#3a4430');
+  feet(c, 0.45, 0.55, 0.15, 0.1, '#5a6a4a', '#3a4430', 9);
   ell(c, 0, 0, 0.78, 0.48);
   paint(c, '#6a7a5a', '#3a4430');
   // the sail, seen from above: a striped fan along the spine
@@ -392,12 +385,13 @@ const dimetrodon: Draw = (c, t, mv) => {
 
 // ---- Mirewood
 
-const diplocaulus: Draw = (c, t, mv) => {
+const diplocaulus: Draw = (c) => {
   c.lineWidth = 0.06;
-  const tip = tail(c, t, mv, -0.45, 1, 0.32, '#6f8044', '#4a5428', 0.45);
-  ell(c, tip.x, tip.y, 0.2, 0.08, tip.a);
-  paint(c, '#7a8a4a', '#4a5428');
-  feet(c, t, mv, 0.2, 0.36, 0.11, 0.08, '#6a7a3a', '#4a5428', 10);
+  tail(c, -0.45, 1, 0.32, '#6f8044', '#4a5428', (tip) => {
+    ell(c, tip.x, tip.y, 0.2, 0.08, tip.a);
+    paint(c, '#7a8a4a', '#4a5428');
+  });
+  feet(c, 0.2, 0.36, 0.11, 0.08, '#6a7a3a', '#4a5428', 10);
   ell(c, -0.1, 0, 0.55, 0.32);
   paint(c, '#7a8a4a', '#4a5428');
   for (const [x, y] of [[-0.35, -0.12], [-0.1, 0.14], [-0.45, 0.1], [0.05, -0.1]] as const) {
@@ -425,10 +419,10 @@ const diplocaulus: Draw = (c, t, mv) => {
   eyes(c, 0.72, 0.12, 0.05, '#e8d040');
 };
 
-const sarcosuchus: Draw = (c, t, mv) => {
+const sarcosuchus: Draw = (c) => {
   c.lineWidth = 0.06;
-  tail(c, t, mv, -0.55, 1.2, 0.5, '#5a6a3a', '#2f3a1c', 0.3);
-  feet(c, t, mv, 0.4, 0.55, 0.16, 0.1, '#4a5a2c', '#2f3a1c', 8);
+  tail(c, -0.55, 1.2, 0.5, '#5a6a3a', '#2f3a1c');
+  feet(c, 0.4, 0.55, 0.16, 0.1, '#4a5a2c', '#2f3a1c', 8);
   ell(c, -0.05, 0, 0.75, 0.48);
   paint(c, '#5a6a3a', '#2f3a1c');
   for (const y of [-0.18, 0.18]) {
@@ -451,9 +445,9 @@ const sarcosuchus: Draw = (c, t, mv) => {
 
 // ---- Frostmarch
 
-const woollyRhino: Draw = (c, t, mv) => {
+const woollyRhino: Draw = (c) => {
   c.lineWidth = 0.06;
-  feet(c, t, mv, 0.48, 0.66, 0.18, 0.13, '#5a3e2a', '#3a2618', 7);
+  feet(c, 0.48, 0.66, 0.18, 0.13, '#5a3e2a', '#3a2618', 7);
   shag(c, -0.1, 0, 0.98, 0.78, 18, 0.1);
   paint(c, '#8a6a4a', '#4a3220');
   c.strokeStyle = 'rgba(240,248,255,0.55)';
@@ -482,9 +476,9 @@ const woollyRhino: Draw = (c, t, mv) => {
   eyes(c, 0.78, 0.2, 0.045);
 };
 
-const caveBear: Draw = (c, t, mv) => {
+const caveBear: Draw = (c) => {
   c.lineWidth = 0.06;
-  feet(c, t, mv, 0.5, 0.72, 0.2, 0.15, '#4a4038', '#2a241e', 7);
+  feet(c, 0.5, 0.72, 0.2, 0.15, '#4a4038', '#2a241e', 7);
   shag(c, -0.05, 0, 1.02, 0.9, 20, 0.07);
   paint(c, '#6a5e52', '#2a241e');
   c.strokeStyle = 'rgba(235,245,255,0.5)';
@@ -508,9 +502,9 @@ const caveBear: Draw = (c, t, mv) => {
   eyes(c, 0.92, 0.23, 0.06);
 };
 
-const yeti: Draw = (c, t, mv) => {
+const yeti: Draw = (c) => {
   c.lineWidth = 0.06;
-  giant(c, t, mv, '#9ab4c8', '#4a6478', '#f4f8fc');
+  giant(c, '#9ab4c8', '#4a6478', '#f4f8fc');
   for (const s of [-1, 1]) {
     poly(c, [[0.18, s * 0.22], [-0.05, s * 0.48], [0.1, s * 0.16]]);
     paint(c, '#c8d8e4', '#4a6478');
@@ -518,12 +512,13 @@ const yeti: Draw = (c, t, mv) => {
   glowEyes(c, 0.42, 0.13, 0.05, '#7ff0ff');
 };
 
-const fenrir: Draw = (c, t, mv) => {
+const fenrir: Draw = (c) => {
   c.lineWidth = 0.06;
-  feet(c, t, mv, 0.52, 0.62, 0.18, 0.12, '#2a2e36', '#14161a', 10);
-  const sway = Math.sin(t * 5) * 0.12 * (0.3 + mv);
-  ell(c, -1.3, sway, 0.55, 0.24, sway * 0.5);
-  paint(c, '#3a3e48', '#14161a');
+  feet(c, 0.52, 0.62, 0.18, 0.12, '#2a2e36', '#14161a', 10);
+  swing(c, { at: [-0.8, 0], w: 5, base: 0.3, mvk: 1, rot: 0.25 }, () => { // the tail swings
+    ell(c, -1.3, 0, 0.55, 0.24);
+    paint(c, '#3a3e48', '#14161a');
+  });
   shag(c, -0.1, 0, 1.05, 0.72, 16, 0.12);
   paint(c, '#3a3e48', '#14161a');
   shag(c, 0.45, 0, 0.45, 0.62, 10, 0.2);
@@ -557,9 +552,9 @@ const fenrir: Draw = (c, t, mv) => {
   glowEyes(c, 0.95, 0.2, 0.065, '#7ff0ff');
 };
 
-const jotunn: Draw = (c, t, mv) => {
+const jotunn: Draw = (c) => {
   c.lineWidth = 0.06;
-  giant(c, t, mv, '#7aa4c8', '#2e4a64', null);
+  giant(c, '#7aa4c8', '#2e4a64', null);
   for (const s of [-1, 1]) { // ice on the shoulders
     for (let k = 0; k < 3; k++) {
       const x = -0.15 + k * 0.18;
@@ -581,9 +576,9 @@ const jotunn: Draw = (c, t, mv) => {
   glowEyes(c, 0.42, 0.13, 0.05, '#bff8ff');
 };
 
-const ymir: Draw = (c, t, mv) => {
+const ymir: Draw = (c) => {
   c.lineWidth = 0.06;
-  giant(c, t, mv, '#8a8478', '#3a362e', null);
+  giant(c, '#8a8478', '#3a362e', null);
   // craggy stone and ice
   for (const [x, y, r, ice] of [[-0.3, -0.4, 0.18, false], [0.05, 0.45, 0.16, true], [-0.45, 0.25, 0.15, false], [0.1, -0.2, 0.14, true], [-0.15, 0.05, 0.16, false]] as const) {
     poly(c, [[x - r, y], [x - r * 0.3, y - r], [x + r, y - r * 0.4], [x + r * 0.6, y + r], [x - r * 0.5, y + r * 0.8]]);
@@ -601,54 +596,52 @@ const ymir: Draw = (c, t, mv) => {
   glowEyes(c, 0.45, 0.14, 0.055, '#9ff4ff');
 };
 
-const frostWyrm: Draw = (c, t, mv) => {
+const frostWyrm: Draw = (c) => {
   c.lineWidth = 0.06;
-  onBody(c, 0, () => feet(c, t, mv, 0.35, 0.42, 0.14, 0.1, '#8ab0cc', '#3a5a74', 8));
-  const head = serpent(c, t, mv, -1.9, 0.9, 0.58, '#7aaed0', '#1e4460', 0.3);
-  for (const p of bodyLine(head.pts).slice(2, -2)) { // ice spikes down its back, each lying along it
-    poly(c, [across(p, 0, -0.08), across(p, -0.18, 0.03), across(p, 0, 0.1), across(p, 0.18, 0.03)]);
-    paint(c, '#ffffff', '#3a7aa8');
-  }
-  c.save();
-  c.translate(head.x, head.y);
-  c.rotate(head.a);
-  c.lineWidth = 0.05;
-  for (const s of [-1, 1]) {
-    poly(c, [[0.05, s * 0.18], [-0.35, s * 0.4], [0, s * 0.25]]);
-    paint(c, '#e8f8ff', '#7ab4d8');
-  }
-  for (const s of [-1, 1]) {
-    c.beginPath();
-    c.moveTo(0.05, s * 0.15);
-    c.quadraticCurveTo(-0.2, s * 0.35, -0.45, s * 0.3);
-    c.lineWidth = 0.08;
-    c.strokeStyle = '#e8f8ff';
-    c.stroke();
-  }
-  c.lineWidth = 0.05;
-  ell(c, 0.18, 0, 0.4, 0.28);
-  paint(c, '#9ac8e4', '#1e4460');
-  c.save();
-  c.globalAlpha = 0.5 + Math.sin(t * 6) * 0.2;
-  ell(c, 0.65, 0, 0.18, 0.1);
-  paint(c, '#dff8ff');
-  c.restore();
-  glowEyes(c, 0.28, 0.15, 0.05, '#7ff0ff');
-  c.restore();
+  onBody(c, 0, () => feet(c, 0.35, 0.42, 0.14, 0.1, '#8ab0cc', '#3a5a74', 8));
+  serpent(c, -1.9, 0.9, 0.58, '#7aaed0', '#1e4460', 0.3, () => {
+    c.lineWidth = 0.05;
+    for (const s of [-1, 1]) {
+      poly(c, [[0.05, s * 0.18], [-0.35, s * 0.4], [0, s * 0.25]]);
+      paint(c, '#e8f8ff', '#7ab4d8');
+    }
+    for (const s of [-1, 1]) {
+      c.beginPath();
+      c.moveTo(0.05, s * 0.15);
+      c.quadraticCurveTo(-0.2, s * 0.35, -0.45, s * 0.3);
+      c.lineWidth = 0.08;
+      c.strokeStyle = '#e8f8ff';
+      c.stroke();
+    }
+    c.lineWidth = 0.05;
+    ell(c, 0.18, 0, 0.4, 0.28);
+    paint(c, '#9ac8e4', '#1e4460');
+    swing(c, { at: [0.65, 0], w: 6, rot: 0, al0: 0.5, al: 0.2 }, () => { // its frosty breath
+      ell(c, 0.65, 0, 0.18, 0.1);
+      paint(c, '#dff8ff');
+    });
+    glowEyes(c, 0.28, 0.15, 0.05, '#7ff0ff');
+  }, (line) => {
+    c.lineWidth = 0.06;
+    for (const p of line.slice(2, -2)) { // ice spikes down its back, each lying along it
+      poly(c, [across(p, 0, -0.08), across(p, -0.18, 0.03), across(p, 0, 0.1), across(p, 0.18, 0.03)]);
+      paint(c, '#ffffff', '#3a7aa8');
+    }
+  });
 };
 
 // ---- the sea
 
-const ichthyosaur: Draw = (c, t, mv) => {
+const ichthyosaur: Draw = (c) => {
   c.lineWidth = 0.06;
-  const sway = Math.sin(t * 6) * 0.18 * (0.4 + mv);
-  c.save();
-  c.translate(-0.9, 0);
-  c.rotate(sway);
-  tailFin(c, 0, 0.6, '#4a6a8a', '#24384c');
-  c.restore();
-  flippers(c, t, mv, 0.3, 0.32, 0.45, '#4a6a8a', '#24384c');
-  flippers(c, t + 1, mv, -0.35, 0.28, 0.32, '#4a6a8a', '#24384c');
+  swing(c, { at: [-0.9, 0], w: 6, base: 0.4, mvk: 1, rot: 0.18 }, () => {
+    c.save();
+    c.translate(-0.9, 0);
+    tailFin(c, 0, 0.6, '#4a6a8a', '#24384c');
+    c.restore();
+  });
+  flippers(c, 0.3, 0.32, 0.45, '#4a6a8a', '#24384c');
+  flippers(c, -0.35, 0.28, 0.32, '#4a6a8a', '#24384c', 1);
   c.beginPath();
   c.moveTo(0.85, 0);
   c.quadraticCurveTo(0.6, -0.42, -0.1, -0.38);
@@ -663,21 +656,21 @@ const ichthyosaur: Draw = (c, t, mv) => {
   eyes(c, 0.62, 0.2, 0.1, '#101820');
 };
 
-const livyatan: Draw = (c, t, mv) => {
+const livyatan: Draw = (c) => {
   c.lineWidth = 0.06;
-  const sway = Math.sin(t * 3) * 0.2 * (0.4 + mv);
-  c.save();
-  c.translate(-1.05, 0);
-  c.rotate(sway);
-  c.beginPath(); // flukes lie flat: seen from above, a wide fan
-  c.moveTo(0.1, 0);
-  c.quadraticCurveTo(-0.2, -0.2, -0.35, -0.6);
-  c.quadraticCurveTo(-0.15, -0.1, -0.35, 0);
-  c.quadraticCurveTo(-0.15, 0.1, -0.35, 0.6);
-  c.quadraticCurveTo(-0.2, 0.2, 0.1, 0);
-  paint(c, '#3a4048', '#1a1e22');
-  c.restore();
-  flippers(c, t, mv, 0.15, 0.4, 0.45, '#3a4048', '#1a1e22');
+  swing(c, { at: [-1.05, 0], w: 3, base: 0.4, mvk: 1, rot: 0.2 }, () => {
+    c.save();
+    c.translate(-1.05, 0);
+    c.beginPath(); // flukes lie flat: seen from above, a wide fan
+    c.moveTo(0.1, 0);
+    c.quadraticCurveTo(-0.2, -0.2, -0.35, -0.6);
+    c.quadraticCurveTo(-0.15, -0.1, -0.35, 0);
+    c.quadraticCurveTo(-0.15, 0.1, -0.35, 0.6);
+    c.quadraticCurveTo(-0.2, 0.2, 0.1, 0);
+    paint(c, '#3a4048', '#1a1e22');
+    c.restore();
+  });
+  flippers(c, 0.15, 0.4, 0.45, '#3a4048', '#1a1e22');
   c.beginPath();
   c.moveTo(1.1, -0.42);
   c.lineTo(1.1, 0.42);
@@ -696,72 +689,72 @@ const livyatan: Draw = (c, t, mv) => {
   eyes(c, 0.55, 0.36, 0.05);
 };
 
-const jormungandr: Draw = (c, t, mv) => {
-  const head = serpent(c, t, mv, -2.2, 0.9, 0.85, '#2a5a3a', '#0f2a18', 0.36);
-  c.save();
-  c.shadowColor = '#6aff9a';
-  c.shadowBlur = 8;
-  for (const p of bodyLine(head.pts).filter((_, i) => i % 2 === 1).slice(0, -1)) {
-    c.strokeStyle = '#8affb0';
+const jormungandr: Draw = (c) => {
+  serpent(c, -2.2, 0.9, 0.85, '#2a5a3a', '#0f2a18', 0.36, () => {
     c.lineWidth = 0.05;
-    c.beginPath(); // runes, pointing the way it goes
-    c.moveTo(...across(p, -0.12, -0.06));
-    c.lineTo(...across(p, 0, 0.06));
-    c.lineTo(...across(p, 0.12, -0.06));
-    c.stroke();
-  }
-  c.restore();
-  c.save();
-  c.translate(head.x, head.y);
-  c.rotate(head.a);
-  c.lineWidth = 0.05;
-  for (const s of [-1, 1]) {
-    c.beginPath();
-    c.moveTo(0.05, s * 0.22);
-    c.quadraticCurveTo(-0.2, s * 0.5, -0.5, s * 0.45);
-    c.lineWidth = 0.1;
-    c.strokeStyle = '#d8c898';
-    c.stroke();
-  }
-  ell(c, 0.2, 0, 0.48, 0.36);
-  paint(c, '#34704a', '#0f2a18');
-  teeth(c, 0.2, 0.65, 0.1, 0.1, 0.3, 0.2, '#f4efdf');
-  glowEyes(c, 0.32, 0.2, 0.065, '#b0ff6a');
-  c.restore();
+    for (const s of [-1, 1]) {
+      c.beginPath();
+      c.moveTo(0.05, s * 0.22);
+      c.quadraticCurveTo(-0.2, s * 0.5, -0.5, s * 0.45);
+      c.lineWidth = 0.1;
+      c.strokeStyle = '#d8c898';
+      c.stroke();
+    }
+    c.lineWidth = 0.05;
+    ell(c, 0.2, 0, 0.48, 0.36);
+    paint(c, '#34704a', '#0f2a18');
+    teeth(c, 0.2, 0.65, 0.1, 0.1, 0.3, 0.2, '#f4efdf');
+    glowEyes(c, 0.32, 0.2, 0.065, '#b0ff6a');
+  }, (line) => {
+    c.save();
+    c.shadowColor = '#6aff9a';
+    c.shadowBlur = 8;
+    for (const p of line.filter((_, i) => i % 2 === 1).slice(0, -1)) {
+      c.strokeStyle = '#8affb0';
+      c.lineWidth = 0.05;
+      c.beginPath(); // runes, pointing the way it goes
+      c.moveTo(...across(p, -0.12, -0.06));
+      c.lineTo(...across(p, 0, 0.06));
+      c.lineTo(...across(p, 0.12, -0.06));
+      c.stroke();
+    }
+    c.restore();
+  });
 };
 
-const tiamat: Draw = (c, t, mv) => {
+const tiamat: Draw = (c) => {
   c.lineWidth = 0.06;
-  tail(c, t, mv, -0.6, 1.2, 0.55, '#4a2a6a', '#1e0f30', 0.4);
-  flippers(c, t, mv, 0.1, 0.55, 0.6, '#3a6a8a', '#1e0f30');
+  tail(c, -0.6, 1.2, 0.55, '#4a2a6a', '#1e0f30');
+  flippers(c, 0.1, 0.55, 0.6, '#3a6a8a', '#1e0f30');
   ell(c, -0.1, 0, 0.85, 0.7);
   paint(c, '#4a2a6a', '#1e0f30');
   for (let i = 0; i < 7; i++) {
     poly(c, [[-0.7 + i * 0.2, 0], [-0.62 + i * 0.2, -0.1], [-0.55 + i * 0.2, 0], [-0.62 + i * 0.2, 0.1]]);
     paint(c, '#6ad8e8');
   }
-  c.lineCap = 'round';
   const heads: [number, string][] = [[-0.9, '#6a3a9a'], [-0.45, '#3a8aa8'], [0, '#8a3aa8'], [0.45, '#3a8aa8'], [0.9, '#6a3a9a']];
   for (const [k, [ang, color]] of heads.entries()) {
-    const sway = Math.sin(t * 2.5 + k * 1.3) * 0.15;
-    const hx = 0.35 + Math.cos(ang + sway) * 1.05;
-    const hy = Math.sin(ang + sway) * 1.05;
-    for (const [col, w] of [['#1e0f30', 0.24], [color, 0.16]] as const) {
-      c.strokeStyle = col;
-      c.lineWidth = w;
-      c.beginPath();
-      c.moveTo(0.35, 0);
-      c.quadraticCurveTo(0.35 + Math.cos(ang) * 0.6, Math.sin(ang) * 0.3, hx, hy);
-      c.stroke();
-    }
-    c.save();
-    c.translate(hx, hy);
-    c.rotate(ang + sway);
-    c.lineWidth = 0.05;
-    ell(c, 0.08, 0, 0.22, 0.15);
-    paint(c, color, '#1e0f30');
-    glowEyes(c, 0.12, 0.08, 0.035, '#ff6ad8');
-    c.restore();
+    swing(c, { at: [0.35, 0], w: 2.5, ph: k * 1.3, rot: 0.15 }, () => {
+      c.lineCap = 'round';
+      const hx = 0.35 + Math.cos(ang) * 1.05;
+      const hy = Math.sin(ang) * 1.05;
+      for (const [col, w] of [['#1e0f30', 0.24], [color, 0.16]] as const) {
+        c.strokeStyle = col;
+        c.lineWidth = w;
+        c.beginPath();
+        c.moveTo(0.35, 0);
+        c.quadraticCurveTo(0.35 + Math.cos(ang) * 0.6, Math.sin(ang) * 0.3, hx, hy);
+        c.stroke();
+      }
+      c.save();
+      c.translate(hx, hy);
+      c.rotate(ang);
+      c.lineWidth = 0.05;
+      ell(c, 0.08, 0, 0.22, 0.15);
+      paint(c, color, '#1e0f30');
+      glowEyes(c, 0.12, 0.08, 0.035, '#ff6ad8');
+      c.restore();
+    });
   }
 };
 
@@ -793,6 +786,7 @@ export const BEASTS: Record<string, Draw> = {
   Ymir: ymir,
 };
 
+/** The main colour of each species, for its sparks when it is eaten. */
 export const BEAST_COLOR: Record<string, string> = {
   Meganeura: '#3a8a94', Archaeopteryx: '#3a6a9a', Salamander: '#ff8a2a', Diplocaulus: '#7a8a4a', Pteranodon: '#c8b49a',
   Dimetrodon: '#d8602e', Pelagornis: '#d8dee6', 'Woolly Rhino': '#8a6a4a', Ichthyosaur: '#5a7a9a', Quetzalcoatlus: '#e8e2d6',

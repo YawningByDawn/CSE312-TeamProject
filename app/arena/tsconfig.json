@@ -10,8 +10,9 @@
     "noUncheckedIndexedAccess": true,
     "noEmit": true,
     "isolatedModules": true,
+    "resolveJsonModule": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src", "tools", "vite.config.ts"]
+  "include": ["src", "scripts", "tools", "vite.config.ts"]
 }
