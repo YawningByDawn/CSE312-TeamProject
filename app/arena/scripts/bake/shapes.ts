@@ -134,7 +134,7 @@ function arcRig(u: number, b: number): Rig {
 }
 
 /** The radians between a bend's pictures. */
-const BEND_STEP = 0.2;
+const BEND_STEP = 0.3;
 
 /** A part that bends with the chain, u radii of it behind the hip: painted at every bend BEND_STEP apart, up to the
  * most the chain can turn by its link bendLink(u) (src/rig.ts BEND); a bend the other way is its mirror. `wig` is how

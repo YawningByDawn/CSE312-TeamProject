@@ -713,35 +713,33 @@ const basilisk: Draw = (c) => {
 // ---- tier 8
 
 const kraken: Draw = (c) => {
-  // eight tentacles trailing behind it along where it swam, waving in two sets, each set its own way
-  for (const odd of [0, 1]) {
-    bend(c, 1.5, () => {
-      c.lineCap = 'round';
-      for (let i = odd; i < 8; i += 2) {
-        const y0 = (i - 3.5) * 0.13;
-        const spread = (i - 3.5) * 0.28;
-        c.beginPath();
-        let px = -0.3;
-        let py = y0;
-        c.moveTo(px, py);
-        for (let k = 1; k <= 8; k++) {
-          const s = k / 8;
-          const p = spine(0.3 + s * 1.5, y0 + spread * s);
-          px = p.x;
-          py = p.y;
-          c.lineTo(px, py);
-        }
-        c.lineWidth = 0.2;
-        c.strokeStyle = '#6e2838';
-        c.stroke();
-        c.lineWidth = 0.13;
-        c.strokeStyle = '#9c3d54';
-        c.stroke();
-        ell(c, px, py, 0.05, 0.05);
-        paint(c, '#d97a8e');
+  // eight tentacles trailing behind it along where it swam, waving as one
+  bend(c, 1.5, () => {
+    c.lineCap = 'round';
+    for (let i = 0; i < 8; i++) {
+      const y0 = (i - 3.5) * 0.13;
+      const spread = (i - 3.5) * 0.28;
+      c.beginPath();
+      let px = -0.3;
+      let py = y0;
+      c.moveTo(px, py);
+      for (let k = 1; k <= 8; k++) {
+        const s = k / 8;
+        const p = spine(0.3 + s * 1.5, y0 + spread * s);
+        px = p.x;
+        py = p.y;
+        c.lineTo(px, py);
       }
-    }, 0.12, 4, odd * Math.PI);
-  }
+      c.lineWidth = 0.2;
+      c.strokeStyle = '#6e2838';
+      c.stroke();
+      c.lineWidth = 0.13;
+      c.strokeStyle = '#9c3d54';
+      c.stroke();
+      ell(c, px, py, 0.05, 0.05);
+      paint(c, '#d97a8e');
+    }
+  }, 0.12, 4);
   c.lineWidth = 0.06;
   ell(c, 0.2, 0, 0.88, 0.72);
   paint(c, '#b04a62', '#6e2838');

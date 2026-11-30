@@ -10,20 +10,23 @@ def test_the_arms_alternate_which_runs_first():
 
 
 REP = {
-    "game": {"frames": 1200, "cb": 1.2, "cbP95": 2.5, "cbP99": 4.0, "cbLong": 1, "interval": 16.7, "intervalP95": 17.4,
+    "game": {"frames": 1200, "cb": 1.2, "cbP95": 2.5, "cbP99": 4.0, "cbWorst": 9.0, "cbLong": 1, "interval": 16.7, "intervalP95": 17.4,
              "intervalP99": 18.0, "long": 2, "gapP95": 61.0, "starved": 3, "allocKB": 3.5, "gcs": 4},
     "server": {"rate": 20, "ticks": 256, "tick": {"p50": 1.1, "p95": 1.6, "max": 3.0}, "phases": {}},
-    "frame": {"cb": 3.1, "draws": 840.5},
-    "memory": {"heapMB": 12.0},
+    "frame": {"cb": 3.1, "draws": 840.5, "allocKB": 80.0},
+    "memory": {"heapMB": 12.0, "canvases": 9, "canvasMB": 20.5},
+    "census": {"calls": 900.0, "kinds": {"image": 300.0, "redundant": 4.0}, "sources": [{"src": "creatures", "calls": 500.0}]},
 }
 
 
 def test_a_report_gives_the_games_own_frame_the_tick_and_the_profiled_counts():
-    assert pp.metrics(REP) == {"cb ms": 1.2, "cb p95 ms": 2.5, "cb p99 ms": 4.0, "cb over 16.7 ms": 1,
+    assert pp.metrics(REP) == {"cb ms": 1.2, "cb p95 ms": 2.5, "cb p99 ms": 4.0, "cb worst ms": 9.0, "cb over 16.7 ms": 1,
                                "interval ms": 16.7, "interval p95 ms": 17.4, "interval p99 ms": 18.0,
                                "intervals over 20 ms": 2, "message gap p95 ms": 61.0, "gaps outrunning the buffer": 3,
                                "alloc KB/f": 3.5, "GCs": 4, "tick p50 ms": 1.1, "tick p95 ms": 1.6,
-                               "profiled cb ms": 3.1, "draws/f": 840.5, "heap MB": 12.0}
+                               "profiled cb ms": 3.1, "draws/f": 840.5, "heap MB": 12.0, "profiled alloc KB/f": 80.0,
+                               "canvases": 9, "canvas MB": 20.5, "canvas calls/f": 900.0, "calls/f image": 300.0,
+                               "calls/f redundant": 4.0, "calls/f from creatures": 500.0}
 
 
 def test_the_summary_counts_only_clean_runs_per_arm():

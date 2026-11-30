@@ -3,24 +3,26 @@
 // - its light: LIGHTS overlays at a quarter of its resolution, one for each direction the light can come from in its
 //   frame: white toward the light and dark away from it over its solid fills (what a lit fill was), and a soft gloss on
 //   its big round parts, each overlay hidden under what was painted over it;
-// - its silhouettes for the rings, grown by RING css px at the view scale RING_AT, red and green, at half resolution;
+// - its silhouettes for the rings, grown by RING css px at the view scale RING_AT, red and green, at RING_RES of its
+//   resolution;
 // - its blink: the painter run again with its eyes shut; where a cell differs, that part of it shut.
 // A species is baked at its radius times PX device px a unit (src/rig.ts units are radii): sharp up to a view scale of
-// PX, the closest the game shows a creature (the smallest tier's view on a 1440 px tall screen).
+// PX, the smallest tier's view on a 1080 px tall screen; closer (up to 1.8, that view on a 1440 px screen) it is scaled
+// up. Cells with the same pixels (a serpent's segments' silhouettes) share one picture in the atlas.
 
 import { BODY_COLOR, DRAWS } from './animals';
 import type { Cell, Manifest, Node } from '../../src/animals';
 import { bake, type Ctx, type Recorder } from './shapes';
 import { LIGHTS, TAU } from '../../src/rig';
 
-const PX = 1.8;
+const PX = 1.35;
 const REACH = 3.8; // how far a part reaches from the creature's centre, radii: the cell canvases' half side
 const LIGHT_RES = 0.25;
 const RING = 3.5;
 const RING_AT = 0.8;
-const RING_RES = 0.5;
+const RING_RES = 0.35;
 const COLORS: Record<string, string> = { r: '#ff3b30', g: '#3ddc57' };
-const PAD = 3; // px of air round each cell in the atlas: no neighbour bleeds into a cell drawn small
+const PAD = 2; // px of air round each cell in the atlas: no neighbour bleeds into a cell drawn small
 
 /** A cell's picture before it is packed: its canvas, the rect of it in use, px a unit and its origin in the canvas. */
 interface Pic {
@@ -406,28 +408,59 @@ function silhouette(p: Pic, grow: number, color: string): Pic {
   return { cv, x: 0, y: 0, w: cv.width, h: cv.height, k, ox: pad + (p.ox - p.x) * s, oy: pad + (p.oy - p.y) * s };
 }
 
-/** Packs the pictures into one atlas, shelf by shelf, tallest first. */
+/** A picture's content key: its size and a hash of its pixels. */
+function key(p: Pic): string {
+  const d = new Uint32Array(ctx(p.cv).getImageData(p.x, p.y, p.w, p.h).data.buffer);
+  let h = 2166136261;
+  for (let i = 0; i < d.length; i++) h = Math.imul(h ^ d[i]!, 16777619);
+  return `${p.w}x${p.h}:${h >>> 0}`;
+}
+
+/** Packs the pictures into one atlas, each distinct picture once (cells with the same pixels share it), tallest first,
+ * each where it sits highest on the skyline of those placed before it. */
 function pack(pics: Map<string, Pic>, width: number): { cv: HTMLCanvasElement; cells: Record<string, Cell> } {
-  const order = [...pics.entries()].sort((a, b) => b[1].h - a[1].h || b[1].w - a[1].w);
-  const at = new Map<string, [number, number]>();
-  let x = 0, y = 0, shelf = 0;
-  for (const [name, p] of order) {
-    if (x + p.w + PAD > width) {
-      x = 0;
-      y += shelf;
-      shelf = 0;
-    }
-    at.set(name, [x + PAD, y + PAD]);
-    x += p.w + PAD * 2;
-    shelf = Math.max(shelf, p.h + PAD * 2);
+  const unique = new Map<string, Pic>();
+  const of = new Map<string, string>();
+  for (const [name, p] of pics) {
+    const k = key(p);
+    if (!unique.has(k)) unique.set(k, p);
+    of.set(name, k);
   }
-  const cv = canvas(width, y + shelf);
+  const order = [...unique.entries()].sort((a, b) => b[1].h - a[1].h || b[1].w - a[1].w);
+  const sky: [x: number, y: number][] = [[0, 0]]; // the skyline: from each x to the next, its top
+  const at = new Map<string, [number, number]>();
+  let height = 0;
+  for (const [k, p] of order) {
+    const w = p.w + PAD * 2;
+    let best = -1, bestY = Infinity;
+    for (let i = 0; i < sky.length; i++) {
+      const x = sky[i]![0];
+      if (x + w > width) break;
+      let y = 0;
+      for (let j = i; j < sky.length && sky[j]![0] < x + w; j++) y = Math.max(y, sky[j]![1]);
+      if (y < bestY) [best, bestY] = [i, y];
+    }
+    const x = sky[best]![0];
+    const top = bestY + p.h + PAD * 2;
+    at.set(k, [x + PAD, bestY + PAD]);
+    height = Math.max(height, top);
+    // the skyline under [x, x + w) rises to top; what it covered past x + w keeps its own top
+    let j = best;
+    while (j + 1 < sky.length && sky[j + 1]![0] < x + w) j++;
+    const end = j + 1 < sky.length ? sky[j + 1]![0] : width;
+    const rest: [number, number][] = x + w < end ? [[x + w, sky[j]![1]]] : [];
+    sky.splice(best, j - best + 1, [x, top], ...rest);
+  }
+  const cv = canvas(width, height);
   const g = ctx(cv);
-  const cells: Record<string, Cell> = {};
-  for (const [name, p] of order) {
-    const [cx, cy] = at.get(name)!;
+  for (const [k, p] of order) {
+    const [cx, cy] = at.get(k)!;
     g.drawImage(p.cv, p.x, p.y, p.w, p.h, cx, cy, p.w, p.h);
-    const r = (v: number): number => Math.round(v * 100) / 100;
+  }
+  const cells: Record<string, Cell> = {};
+  const r = (v: number): number => Math.round(v * 100) / 100;
+  for (const [name, p] of pics) {
+    const [cx, cy] = at.get(of.get(name)!)!;
     cells[name] = [cx, cy, p.w, p.h, r(p.k), r(p.ox - p.x), r(p.oy - p.y)];
   }
   return { cv, cells };
@@ -438,11 +471,9 @@ export async function bakeAll(radii: Record<string, number>): Promise<{ png: str
   const pics = new Map<string, Pic>();
   const species: Manifest['species'] = {};
   const t0 = performance.now();
-  const per: Record<string, number> = {};
   for (const [name, r] of Object.entries(radii)) {
     const draw = DRAWS[name];
     if (!draw) throw new Error(`no painter for ${name}`);
-    const s0 = performance.now();
     const glosses = new Map<string, number>();
     const open = new Species(name, r, false, glosses);
     bake.rec = open;
@@ -478,7 +509,6 @@ export async function bakeAll(radii: Record<string, number>): Promise<{ png: str
     }
     for (const [cell, p] of open.pics) pics.set(cell, p);
     species[name] = { color: BODY_COLOR[name] ?? '#888', parts };
-    per[name] = Math.round(performance.now() - s0);
   }
   // the shadow under every creature: a unit disc
   const sh = canvas(68, 68);
@@ -489,11 +519,18 @@ export async function bakeAll(radii: Record<string, number>): Promise<{ png: str
   g.fill();
   pics.set('shadow', { cv: sh, x: 0, y: 0, w: 68, h: 68, k: 32, ox: 34, oy: 34 });
   const { cv, cells } = pack(pics, 4096);
-  let px = 0;
-  for (const p of pics.values()) px += p.w * p.h;
+  // px by kind of cell (its name's suffix: l lights, r and g rings, b blinks) and by species
+  const px: Record<string, number> = {};
+  const big: Record<string, number> = {};
+  for (const [name, p] of pics) {
+    const kind = name.split('/')[1]?.[0] ?? 'base';
+    px[kind] = (px[kind] ?? 0) + p.w * p.h;
+    const sp = name.split(':')[0]!;
+    big[sp] = (big[sp] ?? 0) + p.w * p.h;
+  }
   return {
     png: cv.toDataURL('image/png'),
     manifest: { file: 'creatures.png', cells, species, shadow: 'shadow' },
-    stats: { ms: Math.round(performance.now() - t0), per, cells: pics.size, px, atlas: [cv.width, cv.height] },
+    stats: { ms: Math.round(performance.now() - t0), cells: pics.size, px, top: Object.entries(big).sort((a, b) => b[1] - a[1]).slice(0, 8), atlas: [cv.width, cv.height] },
   };
 }

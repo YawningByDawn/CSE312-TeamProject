@@ -100,12 +100,12 @@ function drawBox(g: Ctx, k: string, a: IArguments): boolean {
   return false;
 }
 
-/** Every canvas the page makes, and the page's own. */
-const made: WeakRef<HTMLCanvasElement>[] = [];
+/** Every canvas and image bitmap the page makes (a decoded atlas is one), and the page's own canvases. */
+const made: WeakRef<HTMLCanvasElement | ImageBitmap>[] = [];
 
-/** The canvases alive and their backing memory (width x height x 4 bytes each), MB. */
+/** The canvases and bitmaps alive and their backing memory (width x height x 4 bytes each), MB. */
 export function canvases(): { n: number; mb: number } {
-  const all = new Set<HTMLCanvasElement>(document.querySelectorAll('canvas'));
+  const all = new Set<HTMLCanvasElement | ImageBitmap>(document.querySelectorAll('canvas'));
   for (let i = made.length - 1; i >= 0; i--) {
     const cv = made[i]!.deref();
     if (cv) all.add(cv);
@@ -162,4 +162,10 @@ export function wrapCanvas(): void {
     if (el instanceof HTMLCanvasElement) made.push(new WeakRef(el));
     return el;
   } as typeof create;
+  const bitmap = window.createImageBitmap;
+  window.createImageBitmap = (async (...a: Parameters<typeof bitmap>) => {
+    const bm = await bitmap(...a);
+    made.push(new WeakRef(bm));
+    return bm;
+  }) as typeof bitmap;
 }
