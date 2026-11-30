@@ -368,11 +368,6 @@ const RUNES = Object.fromEntries(Object.keys(RIFT_RIM).map((theme) => [theme, ce
 const RIM_DASH = Object.fromEntries(Object.keys(RIFT_RIM).map((theme) => [theme, cell(`rim:${theme}`)]));
 const PULSE = cell('rift:pulse');
 
-/** The view's corner furthest from the Rift's middle. */
-function farCorner(r: Circle, v: Rect): number {
-  return Math.max(Math.hypot(v.x0 - r.x, v.y0 - r.y), Math.hypot(v.x1 - r.x, v.y0 - r.y), Math.hypot(v.x0 - r.x, v.y1 - r.y), Math.hypot(v.x1 - r.x, v.y1 - r.y));
-}
-
 /** The Rift in a theme: its tile inside its rim (a band a side of the rim's polygon: the middle square to the world and a
  * sheared wedge each side), the inferno's glow, the trench round it and its standing stones. */
 function rift(c: Ctx, L: Layout, v: Rect, theme: Theme, far: number): void {
@@ -556,11 +551,10 @@ export function drawGround(c: Ctx, w: World | null, v: Rect, t: number): void {
   const y0 = Math.max(0, v.y0);
   c.fillStyle = pattern(c, 'tile-grass');
   c.fillRect(x0, y0, Math.min(W, v.x1) - x0, Math.min(H, v.y1) - y0);
-  region(c, L, v, 'swamp');
-  region(c, L, v, 'volcano');
-  region(c, L, v, 'tundra');
+  for (const r of ['swamp', 'volcano', 'tundra'] as const) region(c, L, v, r);
   const riftIn = touches(w.rift, v, 60);
-  const far = riftIn ? farCorner(w.rift, v) : 0;
+  const [rx, ry] = [w.rift.x, w.rift.y];
+  const far = riftIn ? Math.hypot(Math.max(rx - v.x0, v.x1 - rx), Math.max(ry - v.y0, v.y1 - ry)) : 0; // to the view's far corner
   if (riftIn) {
     const fade = Math.min(1, (t - riftMood.t0) / 2);
     if (fade < 1) rift(c, L, v, riftMood.from, far);

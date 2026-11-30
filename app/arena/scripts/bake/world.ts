@@ -41,17 +41,11 @@ function seeded(seed: number): () => number {
 
 // ---- the cells
 
-/** The sheets' pictures by name, each sheet what a frame draws together. A canvas plays what it has recorded to the GPU
- * mid-frame whenever the images it has drawn pass 32 MiB (Chrome's pinned-image limit), and a frame done with `world`
- * (the ground, before the creatures) draws the creature atlas, `over` (effects, statuses, HUD marks), `food` (also
- * flying into its eater over the creatures) and the cover round it: one biome's bushes, kelp where there is water.
- * Each sheet is counted whole, so cover is a sheet a biome, and those draw under the limit together. */
+/** The sheets' pictures by name, a sheet for what a frame draws together. A canvas plays its recording to the GPU mid-frame
+ * once the sheets it has drawn pass 32 MiB, each counted whole (Chrome's pinned-image limit): after `world` (the ground),
+ * the creature atlas, `over`, `food` and the cover in view (one biome's bushes, kelp) fit under it together. */
 const sheets = new Map<string, Map<string, Pic>>();
 let page = 'world'; // the sheet of cells painted now that are not food or cover
-function sheetOf(name: string): string {
-  const [kind, biome] = name.split(':');
-  return kind === 'food' ? 'food' : kind === 'bush' ? `bush-${biome}` : kind === 'ember' ? 'bush-volcano' : kind === 'frond' || kind === 'kelp' ? 'kelp' : page;
-}
 
 /** A cell: painted in its own space over x0, y0 to x1, y1 at k px a unit, its origin at 0, 0 there, and trimmed to what
  * it drew. */
@@ -63,7 +57,8 @@ function cell(name: string, k: number, x0: number, y0: number, x1: number, y1: n
   const b = bounds(cv);
   if (!b) throw new Error(`cell ${name} painted nothing`);
   if (b.x === 0 || b.y === 0 || b.x + b.w === cv.width || b.y + b.h === cv.height) throw new Error(`cell ${name} reaches its box's edge: grow the box`);
-  const sheet = sheetOf(name);
+  const [kind, biome] = name.split(':');
+  const sheet = kind === 'food' ? 'food' : kind === 'bush' ? `bush-${biome}` : kind === 'ember' ? 'bush-volcano' : kind === 'frond' || kind === 'kelp' ? 'kelp' : page;
   if (!sheets.has(sheet)) sheets.set(sheet, new Map());
   sheets.get(sheet)!.set(name, { cv, ...b, k, ox: -x0 * k, oy: -y0 * k });
 }
@@ -1274,10 +1269,8 @@ export function files(): Record<string, string> {
   const out: Record<string, string> = Object.fromEntries(Object.entries(tiles).map(([k, v]) => [`${k}.png`, v]));
   const rows: string[] = [];
   [...sheets.values()].forEach((pics, i) => {
-    // a sheet counts whole against the limit: each is packed as wide as gives it the least area
-    const widest = Math.max(...[...pics.values()].map((p) => p.w));
-    const packs = [512, 1024, 2048].filter((w) => w >= widest + 4).map((w) => pack(pics, w));
-    const { cv, cells } = packs.reduce((a, b) => (b.cv.width * b.cv.height < a.cv.width * a.cv.height ? b : a));
+    const packs = [512, 1024, 2048].filter((w) => [...pics.values()].every((p) => p.w + 4 <= w)).map((w) => pack(pics, w));
+    const { cv, cells } = packs.reduce((a, b) => (b.cv.width * b.cv.height < a.cv.width * a.cv.height ? b : a)); // least area
     out[names[i]!] = cv.toDataURL('image/png');
     for (const [k, v] of Object.entries(cells)) rows.push(`  ${JSON.stringify(k)}: ${JSON.stringify([...v, i])}`); // a cell a line
   });
