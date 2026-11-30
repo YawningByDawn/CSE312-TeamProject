@@ -1398,9 +1398,11 @@ export function drawCover(c: Ctx, w: World, v: Rect, t: number): void {
     if (at) drawEmbers(c, b, at, t);
   }
   coverStills.done();
+  const kelp = inView(w.kelp, v, 30);
+  if (kelp.length === 0) return; // no frond sheet baked, or rebaked on a zoom, while no kelp shows
   const fronds = frondSheet(w, v.k);
   const m = c.getTransform(); // the world's: a scale and a shift, no turn
-  for (const i of inView(w.kelp, v, 30)) {
+  for (const i of kelp) {
     const k = w.kelp[i]!;
     const at = kelpLayout(k, i);
     c.beginPath();

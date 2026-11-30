@@ -1,6 +1,6 @@
 import { BODY_COLOR, drawAnimal, drawShadow } from './animals';
 import { Fx, STYLE_COLOR } from './fx';
-import { bakeCells, cell, placeCell, startCells } from './outline';
+import { bakeCells, cell, cellContext, placeCell, startCells } from './outline';
 import { type Rig, stepRig } from './shapes';
 import { biomeAt } from './geo';
 import type { Net } from './net';
@@ -230,11 +230,13 @@ export class View {
     for (const d of drawn) {
       if (!visible(d) || unseen(d)) continue;
       const ring = myTier < 0 || d === mine || d.s.tier === myTier || d.flags & (HIDDEN | DIVING) ? null : d.s.tier > myTier ? PREDATOR : PREY;
-      if (!ring && !(d.flags & STONE)) continue;
-      const [i, g] = cell(c, d.x, d.y, d.s.r, scale, ring, !!(d.flags & STONE));
+      if (ring || d.flags & STONE) d.cell = cell(c, d.x, d.y, d.s.r, scale, ring, !!(d.flags & STONE));
+    }
+    for (const d of drawn) {
+      if (d.cell < 0) continue;
+      const g = cellContext(d.cell);
       this.body(g, d, t);
       g.restore();
-      d.cell = i;
     }
     bakeCells();
     for (const d of drawn) {
