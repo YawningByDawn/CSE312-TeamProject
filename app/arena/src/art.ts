@@ -6,7 +6,7 @@ import manifest from '../art/world.json';
 /** A cell of a sheet: the sheet, its rect in the sheet's px, and where it lies about its origin in the units it was
  * painted in. */
 export interface Cell {
-  readonly img: HTMLCanvasElement;
+  readonly img: HTMLImageElement;
   readonly sx: number;
   readonly sy: number;
   readonly sw: number;
@@ -17,10 +17,19 @@ export interface Cell {
   readonly h: number;
 }
 
-/** A baked picture by its url, in a GPU canvas, the one copy anywhere: its pixels are written in (putImageData) rather than
- * drawn from a decoded bitmap, which would leave the bitmap's own upload in the GPU's cache and its pixels in the page's.
- * A pattern of anything but a GPU canvas takes the view off the GPU. */
-export async function bitmap(url: string): Promise<HTMLCanvasElement> {
+/** A baked sheet by its url, decoded: Chrome's image cache uploads it once with its mipmaps, where a canvas drawn shrunk
+ * gets a fresh mipmapped copy a frame. */
+export async function image(url: string): Promise<HTMLImageElement> {
+  const i = new Image();
+  i.src = url;
+  await i.decode();
+  return i;
+}
+
+/** A tile by its url, in a GPU canvas, the one copy anywhere: its pixels are written in (putImageData) rather than drawn
+ * from a decoded bitmap, which would leave the bitmap's own upload in the GPU's cache and its pixels in the page's. A
+ * pattern of anything but a GPU canvas takes the view off the GPU. */
+async function bitmap(url: string): Promise<HTMLCanvasElement> {
   const b = await createImageBitmap(await (await fetch(url)).blob());
   const { width: w, height: h } = b;
   const cpu = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!;
@@ -34,16 +43,18 @@ export async function bitmap(url: string): Promise<HTMLCanvasElement> {
 }
 
 const urls = import.meta.glob<string>('../art/*.png', { eager: true, query: '?url', import: 'default' });
-const decode = (name: string): Promise<HTMLCanvasElement> => {
+const urlOf = (name: string): string => {
   const url = urls[`../art/${name}`];
   if (!url) throw new Error(`art/${name} is not in the bundle`);
-  return bitmap(url);
+  return url;
 };
 
-const images = await Promise.all([...manifest.sheets, ...manifest.tiles.map((t) => `${t}.png`)].map(decode));
-const sheets = images.slice(0, manifest.sheets.length);
+const [sheets, tileList] = await Promise.all([
+  Promise.all(manifest.sheets.map((s) => image(urlOf(s)))),
+  Promise.all(manifest.tiles.map((t) => bitmap(urlOf(`${t}.png`)))),
+]);
 /** The repeating tiles by name (`tile-grass`, `weather-tundra-0`, ...). */
-export const tiles = new Map(manifest.tiles.map((t, i) => [t, images[manifest.sheets.length + i]!]));
+export const tiles = new Map(manifest.tiles.map((t, i) => [t, tileList[i]!]));
 /** What the bake says of its cells (sizes they were painted at, frame counts). */
 export const bakeData = manifest.data;
 
@@ -68,11 +79,17 @@ export function put(c: CanvasRenderingContext2D, k: Cell, x = 0, y = 0, s = 1): 
 }
 
 const patterns = new Map<string, CanvasPattern>();
-/** A tile as a pattern repeating, made once: a pattern is the same on every context. */
-export function pattern(c: CanvasRenderingContext2D, name: string): CanvasPattern {
+/** Fills with the tile `name` repeating (its pattern made once: a pattern is the same on every context) as `fill` draws.
+ * Smoothing is low for it: a canvas pattern sampled with mipmaps gets a fresh mipmapped copy a frame, and a tile is
+ * shrunk at most twice (the widest view on the shortest screen), where plain smoothing looks the same. */
+export function fillTile(c: CanvasRenderingContext2D, name: string, fill: () => void): void {
   let p = patterns.get(name);
   if (!p) patterns.set(name, (p = c.createPattern(tile(name), 'repeat')!));
-  return p;
+  const q = c.imageSmoothingQuality;
+  c.imageSmoothingQuality = 'low';
+  c.fillStyle = p;
+  fill();
+  c.imageSmoothingQuality = q;
 }
 
 /** The tile called `name`. */

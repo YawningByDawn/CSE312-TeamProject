@@ -15,7 +15,7 @@ import { View } from './view';
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 const canvas = $<HTMLCanvasElement>('view');
-const ctx = canvas.getContext('2d')!;
+const ctx = canvas.getContext('2d', { alpha: false })!; // the ground covers it each frame: opaque, so nothing blends under it
 const menu = $('menu');
 const dead = $('dead');
 const tree = $('tree');
@@ -243,12 +243,13 @@ let sent = { dx: 0, dy: 0, at: 0 };
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  const dpr = 1; // one canvas pixel a CSS pixel: a HiDPI screen's 4x pixels cost 4x the GPU memory and fill
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = window.innerWidth;
   const h = window.innerHeight;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
+    ctx.imageSmoothingQuality = 'high'; // baked cells are placed shrunk; a resize resets the context's state
   }
   const f = view.frame(ctx, w, h, dpr, net, now / 1000, dt);
   hud.draw(ctx, w, h, dpr, f, net.world, net.name, playing, 0);

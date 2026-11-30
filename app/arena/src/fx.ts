@@ -1,5 +1,5 @@
 import type { World as Camera } from './animals';
-import { bakeData, type Cell, cell, pattern, put, tile } from './art';
+import { bakeData, type Cell, cell, fillTile, put, tile } from './art';
 import { STYLE_COLOR } from './palette';
 import type { Biome, Theme } from './types';
 
@@ -462,14 +462,12 @@ export class Fx {
     if (scroll) {
       for (let li = 0; li < 2; li++) {
         const name = `weather-${kind}-${li}`;
-        const pat = pattern(c, name);
         const T = tile(name).width;
         const sway = kind === 'tundra' ? Math.sin(t + li * 2) * 15 : 0; // snow drifts side to side as it falls
         const ox = (((t * scroll[li * 2]! + sway) % T) + T) % T;
         const oy = (((t * scroll[li * 2 + 1]!) % T) + T) % T;
         c.translate(ox, oy);
-        c.fillStyle = pat;
-        c.fillRect(-ox, -oy, w, h);
+        fillTile(c, name, () => c.fillRect(-ox, -oy, w, h));
         c.translate(-ox, -oy);
       }
     }

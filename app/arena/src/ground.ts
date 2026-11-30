@@ -1,4 +1,4 @@
-import { bakeData, type Cell, cell, cellOrNull, pattern, put } from './art';
+import { bakeData, type Cell, cell, cellOrNull, fillTile, put } from './art';
 import { biomeAt, coastX, riverDist } from './geo';
 import type { Biome, Circle, FoodKind, Theme, World } from './types';
 
@@ -321,8 +321,7 @@ function region(c: Ctx, L: Layout, v: Rect, which: Region): void {
   for (let i = i0; i <= i1; i++) (across ? c.lineTo(line[i]!, i * st) : c.lineTo(i * st, line[i]!));
   if (across) c.lineTo(edge, i1 * st), c.lineTo(edge, i0 * st);
   else c.lineTo(i1 * st, edge), c.lineTo(i0 * st, edge);
-  c.fillStyle = pattern(c, REGION_TILE[which]);
-  c.fill();
+  fillTile(c, REGION_TILE[which], () => c.fill());
   c.beginPath();
   for (let i = i0; i <= i1; i++) (across ? c.lineTo(line[i]!, i * st) : c.lineTo(i * st, line[i]!));
   c.strokeStyle = REGION_EDGE[which];
@@ -344,8 +343,7 @@ function rift(c: Ctx, L: Layout, v: Rect, theme: Theme, far: number): void {
   world(c, v);
   c.beginPath();
   for (let j = 0; j < SIDES * 2; j++) c.lineTo(rim[j * 2]!, rim[j * 2 + 1]!);
-  c.fillStyle = pattern(c, `tile-rift-${theme}`);
-  c.fill();
+  fillTile(c, `tile-rift-${theme}`, () => c.fill());
   if (theme === 'inferno') put(c, RIFT_GLOW, r.x, r.y, r.r); // a glow from below, at its dimmest; riftMoving brightens it
   if (far < r.r - 60) return;
   c.fillStyle = RIFT_RIM[theme][0];
@@ -479,8 +477,7 @@ function surf(c: Ctx, w: World, v: Rect, t: number, i0: number, i1: number): voi
  * the menu's ground. */
 export function drawGround(c: Ctx, w: World | null, v: Rect, t: number): void {
   if (!w) {
-    c.fillStyle = pattern(c, 'tile-grass');
-    c.fillRect(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0);
+    fillTile(c, 'tile-grass', () => c.fillRect(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0));
     return;
   }
   const L = layoutOf(w);
@@ -489,8 +486,7 @@ export function drawGround(c: Ctx, w: World | null, v: Rect, t: number): void {
   world(c, v);
   const x0 = Math.max(0, v.x0);
   const y0 = Math.max(0, v.y0);
-  c.fillStyle = pattern(c, 'tile-grass');
-  c.fillRect(x0, y0, Math.min(W, v.x1) - x0, Math.min(H, v.y1) - y0);
+  fillTile(c, 'tile-grass', () => c.fillRect(x0, y0, Math.min(W, v.x1) - x0, Math.min(H, v.y1) - y0));
   for (const r of ['swamp', 'volcano', 'tundra'] as const) region(c, L, v, r);
   const riftIn = touches(w.rift, v, 60);
   const far = riftIn ? Math.hypot(Math.max(w.rift.x - v.x0, v.x1 - w.rift.x), Math.max(w.rift.y - v.y0, v.y1 - w.rift.y)) : 0; // its far corner
@@ -572,14 +568,16 @@ function border(c: Ctx, w: World, v: Rect): void {
   const yb = Math.min(w.h + 18, v.y1);
   if (xb <= xa || yb <= ya) return;
   if (v.y0 < 0 || v.y1 > w.h) {
-    c.fillStyle = pattern(c, 'border-h');
-    if (v.y0 < 0) c.fillRect(xa, -18, xb - xa, 18);
-    if (v.y1 > w.h) c.fillRect(xa, w.h, xb - xa, 18);
+    fillTile(c, 'border-h', () => {
+      if (v.y0 < 0) c.fillRect(xa, -18, xb - xa, 18);
+      if (v.y1 > w.h) c.fillRect(xa, w.h, xb - xa, 18);
+    });
   }
   if (v.x0 < 0 || v.x1 > w.w) {
-    c.fillStyle = pattern(c, 'border-v');
-    if (v.x0 < 0) c.fillRect(-18, ya, 18, yb - ya);
-    if (v.x1 > w.w) c.fillRect(w.w, ya, 18, yb - ya);
+    fillTile(c, 'border-v', () => {
+      if (v.x0 < 0) c.fillRect(-18, ya, 18, yb - ya);
+      if (v.x1 > w.w) c.fillRect(w.w, ya, 18, yb - ya);
+    });
   }
 }
 
