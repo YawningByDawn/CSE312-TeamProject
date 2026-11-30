@@ -17,9 +17,8 @@ export interface Cell {
   readonly h: number;
 }
 
-/** A baked picture by its url, decoded off the main thread and put on the GPU at load, in a canvas of its own: every
- * atlas, sheet and tile loads through this. An ImageBitmap is uploaded on the main thread by the first frame that draws
- * it (10 ms for a sheet), and a pattern of one makes Chrome read the canvas it fills back on every paint. */
+/** A baked picture by its url, decoded off the main thread and put on the GPU at load in a canvas: an ImageBitmap is uploaded
+ * on the main thread by the first frame that draws it, and a pattern of one makes Chrome read its canvas back each paint. */
 export async function bitmap(url: string): Promise<HTMLCanvasElement> {
   const b = await createImageBitmap(await (await fetch(url)).blob());
   const cv = document.createElement('canvas');

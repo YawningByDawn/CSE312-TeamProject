@@ -553,8 +553,7 @@ export function drawGround(c: Ctx, w: World | null, v: Rect, t: number): void {
   c.fillRect(x0, y0, Math.min(W, v.x1) - x0, Math.min(H, v.y1) - y0);
   for (const r of ['swamp', 'volcano', 'tundra'] as const) region(c, L, v, r);
   const riftIn = touches(w.rift, v, 60);
-  const [rx, ry] = [w.rift.x, w.rift.y];
-  const far = riftIn ? Math.hypot(Math.max(rx - v.x0, v.x1 - rx), Math.max(ry - v.y0, v.y1 - ry)) : 0; // to the view's far corner
+  const far = riftIn ? Math.hypot(Math.max(w.rift.x - v.x0, v.x1 - w.rift.x), Math.max(w.rift.y - v.y0, v.y1 - w.rift.y)) : 0; // its far corner
   if (riftIn) {
     const fade = Math.min(1, (t - riftMood.t0) / 2);
     if (fade < 1) rift(c, L, v, riftMood.from, far);

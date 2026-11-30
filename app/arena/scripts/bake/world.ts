@@ -41,9 +41,8 @@ function seeded(seed: number): () => number {
 
 // ---- the cells
 
-/** The sheets' pictures by name, a sheet for what a frame draws together. A canvas plays its recording to the GPU mid-frame
- * once the sheets it has drawn pass 32 MiB, each counted whole (Chrome's pinned-image limit): after `world` (the ground),
- * the creature atlas, `over`, `food` and the cover in view (one biome's bushes, kelp) fit under it together. */
+/** The sheets' pictures by name: a canvas plays its recording to the GPU mid-frame once the sheets it drew pass 32 MiB, each
+ * whole, so after `world` (the ground) the atlas, `over`, `food` and the cover in view (a biome's bushes, kelp) fit under it. */
 const sheets = new Map<string, Map<string, Pic>>();
 let page = 'world'; // the sheet of cells painted now that are not food or cover
 
