@@ -30,8 +30,8 @@ export interface Node {
 /** The census's parts of the picture: a function's own (BY_NAME), else its file's (BY_FILE), else its caller's. */
 export const SOURCES = ['ground', 'river', 'lake', 'terrain', 'bushes', 'kelp', 'food', 'creatures', 'outline', 'fx', 'hud', 'minimap', 'bake', 'view', 'other'] as const;
 const BY_NAME: Record<string, string> = {
-  drawGround: 'ground', riftGround: 'ground', drawRift: 'ground', drawRiver: 'river', drawPonds: 'lake', drawTerrain: 'terrain',
-  drawCover: 'bushes', drawKelp: 'kelp', drawFood: 'food', bake: 'bake', foodPicture: 'bake', frondSheet: 'bake', grassPattern: 'bake',
+  drawGround: 'ground', drawRift: 'ground', drawRiver: 'river', drawPonds: 'lake', drawTerrain: 'terrain',
+  drawCover: 'bushes', drawKelp: 'kelp', drawFood: 'food', bake: 'bake', pump: 'bake',
   'View.frame': 'view', 'View.creature': 'creatures', 'View.statuses': 'creatures', 'View.stars': 'creatures', 'View.ink': 'creatures',
   'View.ripples': 'creatures', 'View.shots': 'fx', 'View.effects': 'fx', 'Hud.minimap': 'minimap', paintMap: 'minimap',
 };

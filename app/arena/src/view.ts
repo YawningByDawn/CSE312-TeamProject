@@ -1,4 +1,5 @@
 import { BODY_COLOR, drawAnimal, drawShadow } from './animals';
+import { cell, put } from './art';
 import { Fx, STYLE_COLOR } from './fx';
 import { beginSprite, endSprite } from './outline';
 import { type Rig, stepRig } from './shapes';
@@ -77,28 +78,9 @@ const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
 
 /** A gold crown, its foot's middle at x, y, `size` times 22 px wide: over the apex's name and in the leaderboard. */
 export function crown(c: CanvasRenderingContext2D, x: number, y: number, size: number): void {
-  const s = size * 11;
-  c.save();
-  c.beginPath();
-  c.moveTo(x - s, y);
-  c.lineTo(x - s, y - s * 0.95);
-  c.lineTo(x - s * 0.5, y - s * 0.45);
-  c.lineTo(x, y - s * 1.15);
-  c.lineTo(x + s * 0.5, y - s * 0.45);
-  c.lineTo(x + s, y - s * 0.95);
-  c.lineTo(x + s, y);
-  c.closePath();
-  c.fillStyle = '#ffd23a';
-  c.fill();
-  c.lineWidth = 2;
-  c.strokeStyle = '#8a5a10';
-  c.stroke();
-  c.fillStyle = '#e0303a';
-  c.beginPath();
-  c.arc(x, y - s * 0.35, s * 0.18, 0, Math.PI * 2);
-  c.fill();
-  c.restore();
+  put(c, CROWN, x, y, size);
 }
+const CROWN = cell('crown');
 
 function lerpAngle(a: number, b: number, k: number): number {
   let d = (b - a) % TAU;
@@ -214,7 +196,7 @@ export class View {
     drawTerrain(c, world, v, t);
     for (const f of cur.food.values()) {
       const kind = world.foods[f.kind]!;
-      if (f.x + kind.r > v.x0 && f.x - kind.r < v.x1 && f.y + kind.r > v.y0 && f.y - kind.r < v.y1) drawFood(c, kind, f.x, f.y, 1, t, f.id, v.k);
+      if (f.x + kind.r > v.x0 && f.x - kind.r < v.x1 && f.y + kind.r > v.y0 && f.y - kind.r < v.y1) drawFood(c, kind, f.x, f.y, 1, t, f.id);
     }
 
     const visible = (d: Drawn): boolean => {
@@ -263,7 +245,7 @@ export class View {
       c.setLineDash([]);
     }
     this.shots(c, A, B, k, world, t);
-    this.effects(c, world, t, dt, v.k);
+    this.effects(c, world, t, dt);
     const biome = biomeAt(world, this.camX, this.camY);
 
     // the weather, then names and hp, in screen space
@@ -657,7 +639,7 @@ export class View {
     }
   }
 
-  private effects(c: CanvasRenderingContext2D, world: World, t: number, dt: number, k: number): void {
+  private effects(c: CanvasRenderingContext2D, world: World, t: number, dt: number): void {
     const byId = this.byId;
     this.fx.draw(c, t, dt, this.at);
     this.ghosts = this.ghosts.filter((g) => {
@@ -670,7 +652,7 @@ export class View {
       c.globalAlpha = 1 - p * 0.6;
       if (g.food) {
         const kind = world.foods[g.kind]!;
-        drawFood(c, kind, x, y, 1 - p * 0.7, t, 0, k);
+        drawFood(c, kind, x, y, 1 - p * 0.7, t, 0);
       } else {
         const s = world.species[g.kind]!;
         drawAnimal(c, s.name, x, y, s.r * (1 - p * 0.75), g.a + p * 4, t, 0);
