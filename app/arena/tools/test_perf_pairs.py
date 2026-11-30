@@ -16,6 +16,10 @@ REP = {
     "frame": {"cb": 3.1, "draws": 840.5, "allocKB": 80.0},
     "memory": {"heapMB": 12.0, "canvases": 9, "canvasMB": 20.5},
     "census": {"calls": 900.0, "kinds": {"image": 300.0, "redundant": 4.0}, "sources": [{"src": "creatures", "calls": 500.0}]},
+    "vm": {"load1Start": 0.5, "cpuBusy": 7.5, "cpuSteal": 0.0},
+    "traced": {"spikes": [{}, {}], "ms": 40.0, "attributed": 99.5, "classes": {"script rAF": 30.0, "gpu: pipeline compile": 9.8},
+               "threads": {"main": {"busyMsPerFrame": 2.0}, "gpu": {"busyMsPerFrame": 1.8}}},
+    "spikes": {"long": 12, "ms": 80.0, "attributed": 100.0},
 }
 
 
@@ -25,7 +29,12 @@ def test_a_report_gives_the_games_own_frame_the_tick_and_the_profiled_counts():
                                "intervals over 20 ms": 2, "message gap p95 ms": 61.0, "gaps outrunning the buffer": 3,
                                "alloc KB/f": 3.5, "GCs": 4, "tick p50 ms": 1.1, "tick p95 ms": 1.6,
                                "profiled cb ms": 3.1, "draws/f": 840.5, "heap MB": 12.0, "profiled alloc KB/f": 80.0,
-                               "canvases": 9, "canvas MB": 20.5, "canvas calls/f": 900.0, "calls/f image": 300.0,
+                               "canvases": 9, "canvas MB": 20.5, "canvas calls/f": 900.0,
+                               "traced long windows": 2, "traced long ms": 40.0, "traced attributed %": 99.5,
+                               "traced ms script rAF": 30.0, "traced ms gpu: pipeline compile": 9.8,
+                               "main busy ms/f": 2.0, "gpu busy ms/f": 1.8, "VM CPU busy %": 7.5, "VM CPU stolen %": 0.0,
+                               "profiled long frames": 12, "profiled long ms": 80.0, "profiled long named %": 100.0,
+                               "calls/f image": 300.0,
                                "calls/f redundant": 4.0, "calls/f from creatures": 500.0}
 
 

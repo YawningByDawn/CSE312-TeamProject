@@ -48,5 +48,5 @@ export function install(): void {
 export function attach(): void {
   const gg = (window as unknown as { __gg: Record<string, unknown> }).__gg;
   gg.prof = report;
-  gg.profText = () => text();
+  gg.profText = (since?: number) => text(report(since));
 }
