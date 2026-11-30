@@ -1,4 +1,4 @@
-import { across, bodyLine, type Draw, ell, eyes, feet, flippers, glowEyes, paint, poly, serpent, shag, spine, stride, TAU, tail, tailFin, teeth, wings, type Ctx } from './shapes';
+import { across, bodyLine, type Draw, ell, eyes, feet, flippers, glowEyes, onBody, paint, poly, serpent, shag, spine, stride, TAU, tail, tailFin, teeth, wings, type Ctx } from './shapes';
 
 // The creatures that came with the biomes and the top tiers: the air line from the Meganeura to Quetzalcoatl, the
 // fire-walkers of the Ashen Peaks, the beasts of Frostmarch and Mirewood, more of the sea, and the last myths.
@@ -306,9 +306,11 @@ const phoenix: Draw = (c, t) => {
 };
 
 const quetzalcoatl: Draw = (c, t, mv) => {
-  for (const [span, fill, stroke] of [[1.55, '#2ab88a', '#0e6a4e'], [1.15, '#ffd23a', '#a87a18'], [0.8, '#e84a6a', '#8a1a34']] as const) {
-    wings(c, t * 0.6, 0.35, span, fill, stroke, true); // rainbow layers: green, gold, red
-  }
+  onBody(c, 0.35, () => {
+    for (const [span, fill, stroke] of [[1.55, '#2ab88a', '#0e6a4e'], [1.15, '#ffd23a', '#a87a18'], [0.8, '#e84a6a', '#8a1a34']] as const) {
+      wings(c, t * 0.6, 0.35, span, fill, stroke, true); // rainbow layers: green, gold, red
+    }
+  });
   const head = serpent(c, t, mv, -2, 0.95, 0.5, '#3cc890', '#106a50', 0.38);
   const line = bodyLine(head.pts);
   for (const p of line.slice(1, -2)) { // scales: a gold chevron on each segment
@@ -601,10 +603,10 @@ const ymir: Draw = (c, t, mv) => {
 
 const frostWyrm: Draw = (c, t, mv) => {
   c.lineWidth = 0.06;
-  feet(c, t, mv, 0.35, 0.42, 0.14, 0.1, '#8ab0cc', '#3a5a74', 8);
+  onBody(c, 0, () => feet(c, t, mv, 0.35, 0.42, 0.14, 0.1, '#8ab0cc', '#3a5a74', 8));
   const head = serpent(c, t, mv, -1.9, 0.9, 0.58, '#7aaed0', '#1e4460', 0.3);
-  for (const [x, y] of head.pts.slice(2, -2)) { // ice spikes down its back
-    poly(c, [[x - 0.08, y], [x + 0.03, y - 0.18], [x + 0.1, y], [x + 0.03, y + 0.18]]);
+  for (const p of bodyLine(head.pts).slice(2, -2)) { // ice spikes down its back, each lying along it
+    poly(c, [across(p, 0, -0.08), across(p, -0.18, 0.03), across(p, 0, 0.1), across(p, 0.18, 0.03)]);
     paint(c, '#ffffff', '#3a7aa8');
   }
   c.save();
