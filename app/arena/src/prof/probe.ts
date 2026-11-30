@@ -23,20 +23,46 @@ export interface Node {
   readonly at: Int32Array; readonly hSelf: Float32Array; readonly hCalls: Float32Array; readonly hAlloc: Float32Array;
   readonly hDraws: Float32Array;
   touched: boolean;
+  /** What part of the picture its canvas calls draw (SOURCES). */
+  readonly src: number;
 }
 
-/** Each frame's totals, by ring slot; `heap` 1 marks a heap frame (its times are not used). */
-export interface Frames {
-  readonly cb: Float32Array; readonly interval: Float32Array; readonly probes: Float32Array; readonly gcs: Float32Array;
-  readonly heapMB: Float32Array; readonly heap: Uint8Array; readonly at: Int32Array;
-}
+/** The census's parts of the picture: a function's own (BY_NAME), else its file's (BY_FILE), else its caller's. */
+export const SOURCES = ['ground', 'river', 'lake', 'terrain', 'bushes', 'kelp', 'food', 'creatures', 'outline', 'fx', 'hud', 'minimap', 'bake', 'view', 'other'] as const;
+const BY_NAME: Record<string, string> = {
+  drawGround: 'ground', riftGround: 'ground', drawRift: 'ground', drawRiver: 'river', drawPonds: 'lake', drawTerrain: 'terrain',
+  drawCover: 'bushes', drawKelp: 'kelp', drawFood: 'food', bake: 'bake', foodPicture: 'bake', frondSheet: 'bake', grassPattern: 'bake',
+  'View.frame': 'view', 'View.creature': 'creatures', 'View.statuses': 'creatures', 'View.stars': 'creatures', 'View.ink': 'creatures',
+  'View.ripples': 'creatures', 'View.shots': 'fx', 'View.effects': 'fx', 'Hud.minimap': 'minimap', paintMap: 'minimap',
+};
+const BY_FILE: Record<string, string> = {
+  'animals.ts': 'creatures', 'beasts.ts': 'creatures', 'shapes.ts': 'creatures', 'outline.ts': 'outline', 'fx.ts': 'fx', 'hud.ts': 'hud',
+  'panels.ts': 'hud', 'tree.ts': 'hud', 'main.ts': 'other',
+};
+/** The census's kinds of canvas call; `redundant` (a state set that changed nothing) and `offscreen` (a draw wholly off its canvas) count calls of the others again. */
+export const KINDS = ['path', 'fill', 'stroke', 'image', 'text', 'clear', 'save', 'transform', 'clip', 'state', 'make', 'read', 'redundant', 'offscreen'] as const;
+const S = SOURCES.length;
+const K = KINDS.length;
+const OTHER = S - 1;
 
 const names: string[] = [];
-const node = (fn: number, label: string): Node => ({
+/** A probed function's source: `name (file:line)` read through BY_NAME and BY_FILE, else its caller's. */
+function srcOf(fn: number, caller: number): number {
+  const m = /^(.*) \((.*):\d+\)$/.exec(names[fn] ?? '');
+  const s = m ? (BY_NAME[m[1]!] ?? BY_FILE[m[2]!]) : undefined;
+  return s ? SOURCES.indexOf(s as (typeof SOURCES)[number]) : caller;
+}
+const node = (fn: number, label: string, src = OTHER): Node => ({
   fn, label, kids: new Map(), self: 0, calls: 0, alloc: 0, draws: 0,
   at: new Int32Array(N).fill(-1), hSelf: new Float32Array(N), hCalls: new Float32Array(N), hAlloc: new Float32Array(N),
-  hDraws: new Float32Array(N), touched: false,
+  hDraws: new Float32Array(N), touched: false, src,
 });
+
+/** Each frame's totals, by ring slot; `heap` 1 marks a heap frame (its times are not used); `census` is S x K a slot. */
+export interface Frames {
+  readonly cb: Float32Array; readonly interval: Float32Array; readonly probes: Float32Array; readonly gcs: Float32Array;
+  readonly heapMB: Float32Array; readonly heap: Uint8Array; readonly at: Int32Array; readonly census: Float32Array;
+}
 
 type Memory = { memory?: { usedJSHeapSize: number } };
 /** The JS heap in exact bytes (Chromium with --enable-precise-memory-info), and the bytes one read allocates; else null. */
@@ -63,7 +89,7 @@ export const idle = node(-1, 'between frames');
 export const frame = node(-1, 'frame');
 export const frames: Frames = {
   cb: new Float32Array(N), interval: new Float32Array(N), probes: new Float32Array(N), gcs: new Float32Array(N),
-  heapMB: new Float32Array(N), heap: new Uint8Array(N), at: new Int32Array(N).fill(-1),
+  heapMB: new Float32Array(N), heap: new Uint8Array(N), at: new Int32Array(N).fill(-1), census: new Float32Array(N * S * K),
 };
 /** Frames closed so far; the open frame's ring slot is `count % N`. */
 export let count = 0;
@@ -104,7 +130,7 @@ export const P = {
     credit(t);
     const n0 = top;
     let n = n0.kids.get(id);
-    if (!n) n0.kids.set(id, (n = node(id, '')));
+    if (!n) n0.kids.set(id, (n = node(id, '', srcOf(id, n0.src))));
     n.calls++;
     stack[sp++] = n0;
     top = n;
@@ -127,6 +153,23 @@ export const nameOf = (n: Node): string => (n.fn >= 0 ? (names[n.fn] ?? `#${n.fn
 
 /** A canvas draw call, to the function on top. */
 export function draw(): void { top.draws++; if (!top.touched) { top.touched = true; touched.push(top); } }
+
+/** This frame's census: canvas calls by the source on top and kind. */
+const cen = new Float64Array(S * K);
+export function census(kind: number): void { cen[top.src * K + kind]!++; }
+
+let ownT = 0;
+/** The census's own work starts: the time so far is the function on top's, what follows the profiler's. */
+export function ownStart(): void {
+  ownT = now();
+  credit(ownT);
+}
+/** The census's own work ends, kept out of every function's time and allocation. */
+export function ownEnd(): void {
+  if (heap) h0 = read();
+  last = now();
+  probeMs += last - ownT;
+}
 
 /** Run a rAF callback as a segment of the frame at `stamp`: its time outside every probe is its own node's. */
 export function segment(cb: FrameRequestCallback, stamp: number): void {
@@ -177,6 +220,8 @@ export function close(): void {
   frames.gcs[s] = gcs;
   frames.heap[s] = heap ? 1 : 0;
   frames.heapMB[s] = ((performance as Memory).memory?.usedJSHeapSize ?? 0) / (1024 * 1024);
+  frames.census.set(cen, s * S * K);
+  cen.fill(0);
   cbMs = frameProbeMs = gcs = 0;
   count++;
   heap = exact !== null && Math.floor(count / BLOCK) % 2 === 1;
