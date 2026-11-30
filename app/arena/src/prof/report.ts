@@ -1,5 +1,5 @@
 import { canvases } from './canvas';
-import { KINDS, N, SOURCES, count, frame, frames, heapExact, idle, nameOf, type Node } from './probe';
+import { KINDS, LONG_CB, LONG_IV, N, SOURCES, SPIKES, count, frame, frames, heapExact, idle, nameOf, spikeCount, spikes, type Node, type Spike } from './probe';
 
 // The report over the window's frames: times from the timed frames, bytes from the heap frames, counts from all.
 
@@ -23,6 +23,49 @@ export interface ProfReport {
   functions: ProfRow[];
   between: ProfRow[];
   tree: { depth: number; name: string; ms: number; calls: number }[];
+  closed: number;
+  spikes: Spikes;
+}
+
+/**
+ * The long frames since the frame the report was asked from (LONG_CB, LONG_IV): each with its own causes, most first.
+ * A long frame's time is its interval to the next frame when that is long, else its callback; `classes` splits it: the
+ * callback's named functions, the callback outside every probe, the probes, the named work between it and the next
+ * frame, and the rest of the interval, where no script of the page ran (the browser: GC, style, paint, the GPU, the
+ * VM; e2e/perf.cjs's trace names it). `attributed`: the share of the long callbacks' own ms the functions name.
+ */
+export interface Spikes {
+  /** `dropped`: the ring was full, so long frames older than its SPIKES were let go. */
+  frames: number; long: number; dropped: boolean; gcs: number; ms: number; attributed: number;
+  classes: Record<'named' | 'outside' | 'probes' | 'between' | 'browser', number>;
+  functions: [string, number][]; between: [string, number][];
+  list: Spike[];
+}
+
+function spikesSince(since: number): Spikes {
+  const list: Spike[] = [];
+  for (const s of spikes) if (s.frame >= since) list.push(s);
+  list.sort((a, b) => a.frame - b.frame);
+  const classes = { named: 0, outside: 0, probes: 0, between: 0, browser: 0 };
+  const fns = new Map<string, number>(), btw = new Map<string, number>();
+  let work = 0, named = 0;
+  for (const s of list) {
+    const n = s.fns.reduce((t, x) => t + x[1], 0), b = s.between.reduce((t, x) => t + x[1], 0);
+    work += s.work; named += n;
+    classes.named += n; classes.outside += s.outside;
+    for (const [k, v] of s.fns) fns.set(k, (fns.get(k) ?? 0) + v);
+    if (s.after <= LONG_IV) continue;
+    classes.probes += s.probes; classes.between += b;
+    classes.browser += Math.max(0, s.after - s.work - s.probes - b);
+    for (const [k, v] of s.between) btw.set(k, (btw.get(k) ?? 0) + v);
+  }
+  const top = (m: Map<string, number>, n: number): [string, number][] => [...m].sort((a, b) => b[1] - a[1]).slice(0, n);
+  return {
+    frames: count - since, long: list.length, dropped: spikeCount > SPIKES && list.length === SPIKES,
+    gcs: list.filter((s) => s.gc).length, ms: Object.values(classes).reduce((t, v) => t + v, 0),
+    attributed: work > 0 ? (100 * named) / work : 100, classes, functions: top(fns, 20), between: top(btw, 10),
+    list: list.map((s) => ({ ...s, fns: s.fns.slice(0, 6), between: s.between.slice(0, 4) })),
+  };
 }
 
 interface Sum {
@@ -130,7 +173,8 @@ let resolution = 0;
 /** The clock's step, measured once at install. */
 export const setResolution = (ms: number): void => { resolution = ms; };
 
-export function report(): ProfReport {
+/** The report; its `spikes` are the long frames from frame `since` (`closed` is the next frame's number). */
+export function report(since = 0): ProfReport {
   const slots: number[] = [];
   for (let s = 0; s < N; s++) if (frames.at[s]! >= 0) slots.push(s);
   const timed = slots.filter((s) => !frames.heap[s]);
@@ -204,6 +248,8 @@ export function report(): ProfReport {
     functions: rows(fns, per, cb),
     between: rows(group(idle, slots), per, cb),
     tree,
+    closed: count,
+    spikes: spikesSince(since),
   };
 }
 
@@ -232,5 +278,24 @@ export function text(r: ProfReport = report()): string {
     '', 'BETWEEN FRAMES per frame', head, ...r.between.map(line),
     '', 'CALL TREE inclusive ms per frame',
     ...r.tree.map((t) => `  ${f(t.ms, 3).padStart(8)} ${f(t.calls, 1).padStart(9)}  ${'  '.repeat(t.depth)}${t.name}`),
+    '', ...spikesText(r.spikes),
   ].join('\n');
+}
+
+const fnList = (l: [string, number][]): string => l.map(([k, v]) => `${k.replace(/ \(.*\)$/, '')} ${f(v)}`).join(', ');
+
+/** The SPIKES section: the long frames, their causes by class and by function, then each long frame. */
+function spikesText(s: Spikes): string[] {
+  const c = s.classes;
+  return [
+    `SPIKES ${s.long} long frames (callback over ${LONG_CB} ms or the interval after it over ${LONG_IV} ms) in ${s.frames} frames, the timed ones only${s.dropped ? ', the oldest dropped' : ''}; `
+      + `${s.gcs} with a GC since the frame before; the functions name ${f(s.attributed, 1)}% of their callbacks`,
+    `  ${f(s.ms, 1)} ms: callback named ${f(c.named, 1)}, callback outside probes ${f(c.outside, 1)}, probes ${f(c.probes, 1)}, `
+      + `between frames named ${f(c.between, 1)}, no page script (browser, GPU, VM: the trace) ${f(c.browser, 1)}`,
+    `  by function (callbacks): ${fnList(s.functions.slice(0, 10))}`,
+    `  between frames: ${fnList(s.between)}`,
+    '   frame    work   after  gc  calls draws  top functions | between frames',
+    ...s.list.map((x) => `  ${String(x.frame).padStart(6)} ${f(x.work).padStart(7)} ${f(x.after, 1).padStart(7)}  ${x.gc ? 'gc' : '  '} `
+      + `${String(x.calls).padStart(6)} ${String(x.draws).padStart(5)}  ${fnList(x.fns)}${x.between.length ? ' | ' + fnList(x.between) : ''}`),
+  ];
 }

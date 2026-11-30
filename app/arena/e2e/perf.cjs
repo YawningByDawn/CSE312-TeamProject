@@ -1,19 +1,42 @@
 // The frame's cost while playing, on the site as it runs in production (the Go app serving the game's build, its arena
 // and bots): a logged-in player joins, steers its creature around a circle with the pointer and plays again when it dies. First the
 // game's own page (no probe in it): every rAF callback timed, the interval between frames, the heap's growth in the
-// callbacks and the gap between the socket's messages, over PLAY_MS; then the server's tick (`/api/tick`, the last 256 ticks, the client still live). Then the
-// profiled page (`?prof=1`) played the same way, for where the frame goes by function (its probes add their own time and
-// allocation) over its last 240 frames.
+// callbacks and the gap between the socket's messages, over PLAY_MS, under a Chrome trace of every process (what ran in
+// each long frame on the main thread, the GPU process and the compositors: e2e/lib/trace.cjs); then the server's tick
+// (`/api/tick`, the last 256 ticks, the client still live). Then the profiled page (`?prof=1`) played the same way, for
+// where the frame goes by function (its probes add their own time and allocation) over its last 240 frames, and each
+// long frame of its PLAY_MS by function.
 //   python tools/browser_job.py --build [OUT=<dir>] [TICK_RATE=n] [CROWD=n] node e2e/perf.cjs
 // CROWD=n has the server bring n bots of every tier round the player each time it spawns, so the screen is full of
 // outlined creatures (websocket `crowdNear`).
-// Writes <OUT, default screenshots>/perf.json ({ game, server, vm, ...the profiler's report }; server: `/api/tick`; vm: the VM's 1-minute load
-// before the run) and perf.txt (the report's text); prints a line each; exits 1 on a console error. tools/perf_pairs.py
-// prices a change with it.
+// Writes <OUT, default screenshots>/perf.json ({ game, server, vm, traced, ...the profiler's report }; server:
+// `/api/tick`; vm: the VM's 1-minute load before the run and its CPUs' busy share over the traced window; traced: the
+// trace's long frames), perf.txt (the report's text and the traced spikes) and trace.json.gz (the trace, for Perfetto);
+// prints a line each; exits 1 on a console error. tools/perf_pairs.py prices a change with it.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const { launchBrowser, startSite, joinArena, collectConsole, ROOT } = require('./lib/browser.cjs');
+const { spikesOf, spikesText } = require('./lib/trace.cjs');
+
+/** The trace's categories: every thread's tasks, the main thread's by kind (script, GC, style, layout, paint), the GPU process, the compositors, the sync mark. */
+const TRACE = ['toplevel', 'devtools.timeline', 'blink.user_timing', 'gpu', 'viz', 'cc', 'disabled-by-default-gpu.service'];
+/** The user-timing mark that puts the page's clock on the trace's. */
+const SYNC = 'gg-sync';
+
+/** All CPUs' busy and total ms so far. */
+function cpuTimes() {
+  let busy = 0, all = 0;
+  for (const c of os.cpus()) {
+    const t = c.times;
+    busy += t.user + t.nice + t.sys + t.irq;
+    all += t.user + t.nice + t.sys + t.irq + t.idle;
+  }
+  return { busy, all };
+}
+/** The share of the VM's CPU time that was busy between two readings, %. */
+const cpuBusy = (a, b) => Math.round((1000 * (b.busy - a.busy)) / Math.max(1, b.all - a.all)) / 10;
 
 const OUT = path.join(ROOT, process.env.OUT || 'screenshots');
 const W = 1600, H = 900;
@@ -22,10 +45,10 @@ const WARM_MS = 5000, PLAY_MS = 20000;
 const R = 260, PERIOD_MS = 4000, STEP_MS = 50;
 fs.mkdirSync(OUT, { recursive: true });
 
-/** In the page before it boots: while `on`, each frame's rAF callback ms, its interval from the last, the heap's growth and when each socket message came. */
+/** In the page before it boots: while `on`, each frame's rAF stamp, callback start and ms, its interval from the last, the heap's growth and when each socket message came. */
 function timeFrames() {
   const raf = window.requestAnimationFrame.bind(window), mem = performance.memory, MAX = 8192;
-  const w = (window.__frames = { on: false, n: 0, last: -1, cb: new Float64Array(MAX), iv: new Float64Array(MAX), bytes: 0, gcs: 0, msgs: [] });
+  const w = (window.__frames = { on: false, n: 0, last: -1, t: new Float64Array(MAX), c0: new Float64Array(MAX), cb: new Float64Array(MAX), iv: new Float64Array(MAX), bytes: 0, gcs: 0, msgs: [] });
   const Socket = window.WebSocket;
   window.WebSocket = class extends Socket {
     constructor(...a) {
@@ -35,13 +58,16 @@ function timeFrames() {
   };
   window.requestAnimationFrame = (cb) => raf((t) => {
     if (!w.on || (t !== w.last && w.n === MAX)) return cb(t);
+    const h0 = mem.usedJSHeapSize, t0 = performance.now();
     if (t !== w.last) {
       w.iv[w.n] = w.last < 0 ? 0 : t - w.last;
+      w.t[w.n] = t;
+      w.c0[w.n] = t0;
       w.cb[w.n] = 0;
       w.last = t;
       w.n++;
     }
-    const i = w.n - 1, h0 = mem.usedJSHeapSize, t0 = performance.now();
+    const i = w.n - 1;
     try { cb(t); } finally {
       w.cb[i] += performance.now() - t0;
       const d = mem.usedJSHeapSize - h0;
@@ -99,9 +125,25 @@ async function play(page, ms) {
   try {
     const plain = await open('', timeFrames);
     await play(plain, WARM_MS);
-    await plain.evaluate(() => { window.__frames.on = true; });
+    await browser.startTracing(plain, { categories: TRACE });
+    const cpu0 = cpuTimes();
+    const syncMs = await plain.evaluate((m) => {
+      window.__frames.on = true;
+      const t = performance.mark(m).startTime;
+      performance.clearMarks(m);
+      return t;
+    }, SYNC);
     const deaths = await play(plain, PLAY_MS);
-    await plain.evaluate(() => { window.__frames.on = false; });
+    const frames = await plain.evaluate(() => {
+      const w = window.__frames;
+      w.on = false;
+      return { t: Array.from(w.t.subarray(0, w.n)), c0: Array.from(w.c0.subarray(0, w.n)), cb: Array.from(w.cb.subarray(0, w.n)) };
+    });
+    vm.cpuBusy = cpuBusy(cpu0, cpuTimes());
+    const raw = await browser.stopTracing();
+    fs.writeFileSync(path.join(OUT, 'trace.json.gz'), zlib.gzipSync(raw));
+    const parsed = JSON.parse(raw.toString());
+    const traced = spikesOf(Array.isArray(parsed) ? parsed : parsed.traceEvents, frames, syncMs, { sync: SYNC });
     const res = await fetch(`${srv.url}/api/tick`);
     if (!res.ok) throw new Error(`/api/tick answered ${res.status}`);
     const server = await res.json();
@@ -116,13 +158,24 @@ async function play(page, ms) {
     console.log(`tick  ${server.ticks} ticks at ${server.rate} Hz: p50 ${t.p50.toFixed(3)} ms, p95 ${t.p95.toFixed(3)}, max ${t.max.toFixed(3)}; `
       + Object.entries(server.phases).map(([k, v]) => `${k} ${v.p50.toFixed(3)}`).join(', '));
 
+    const s = traced;
+    console.log(`spike ${s.spikes.length} long windows (callback over 4 ms, interval over 20 ms), ${s.ms.toFixed(1)} ms, ${s.attributed.toFixed(1)}% attributed: `
+      + Object.entries(s.classes).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ')
+      + `; busy ms/f ${Object.entries(s.threads).map(([k, v]) => `${k} ${v.busyMsPerFrame.toFixed(2)}`).join(', ')}; VM CPU busy ${vm.cpuBusy}%`);
+
     const prof = await open('?prof=1');
-    await play(prof, WARM_MS + PLAY_MS);
-    const r = await prof.evaluate(() => window.__gg.prof());
-    const txt = await prof.evaluate(() => window.__gg.profText());
+    await play(prof, WARM_MS);
+    const since = await prof.evaluate(() => window.__gg.prof().closed);
+    await play(prof, PLAY_MS);
+    const r = await prof.evaluate((n) => window.__gg.prof(n), since);
+    const txt = await prof.evaluate((n) => window.__gg.profText(n), since);
     await prof.close();
-    fs.writeFileSync(path.join(OUT, 'perf.json'), JSON.stringify({ game, server, vm, ...r }, null, 1));
-    fs.writeFileSync(path.join(OUT, 'perf.txt'), txt);
+    fs.writeFileSync(path.join(OUT, 'perf.json'), JSON.stringify({ game, server, vm, traced, ...r }, null, 1));
+    fs.writeFileSync(path.join(OUT, 'perf.txt'), `${txt}\n\n${spikesText(traced).join('\n')}\n`);
+    const p = r.spikes;
+    console.log(`prof  ${p.long} long frames in ${p.frames}, ${p.ms.toFixed(1)} ms, functions name ${p.attributed.toFixed(1)}% of their callbacks, ${p.gcs} with a GC; `
+      + Object.entries(p.classes).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ') + '; top: '
+      + p.functions.slice(0, 4).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', '));
     const f = r.frame;
     console.log(`prof  ${r.frames} frames: cb ${f.cb.toFixed(2)} ms (p95 ${f.cbP95.toFixed(2)}, worst ${f.cbWorst.toFixed(2)}), `
       + `interval ${f.interval.toFixed(2)} ms, draws ${f.draws.toFixed(1)}/f, named ${f.attributed.toFixed(1)}%, probes ${f.probes.toFixed(2)} ms, `
