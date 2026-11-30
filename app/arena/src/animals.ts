@@ -343,8 +343,6 @@ export function drawAnimal(c: CanvasRenderingContext2D, name: string, x: number,
   count = 0;
   body = null;
   walk((M.species[name] ?? DEFAULT).parts);
-  // mipmapped, so cells drawn far smaller than baked stay smooth; a context keeps it until its canvas is resized
-  if (c.imageSmoothingQuality !== 'medium') c.imageSmoothingQuality = 'medium';
   lay(c, stone);
   c.setTransform(wk, wb, wc, wd, we, wf);
 }
