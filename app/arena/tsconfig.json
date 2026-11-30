@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src", "tools", "vite.config.ts"]
+  "include": ["src", "tools", "scripts", "vite.config.ts"]
 }
