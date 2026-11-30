@@ -1052,7 +1052,7 @@ function mapPieces(data: Record<string, unknown>): void {
     disc(g, 0, 0, 1 + 28 / 520, '#e2cf98');
     disc(g, 0, 0, 1 + 12 / 520, '#cfb97c');
   });
-  cell('lake:water', 260, -1.02, -1.02, 1.02, 1.02, (g) => disc(g, 0, 0, 1, radial(g, 0, 0, 0.2, 1, [[0, '#1d6a9e'], [1, '#3f9ccb']])));
+  cell('lake:water', 64, -1.02, -1.02, 1.02, 1.02, (g) => disc(g, 0, 0, 1, radial(g, 0, 0, 0.2, 1, [[0, '#1d6a9e'], [1, '#3f9ccb']])));
   ring('ripple:lake', 190, 1, 3 / 312, 'rgb(220,245,255)'); // ripples on it and on ponds, in their radii, widths at their middle
   ring('ripple:pond', 100, 1, 3 / 70, '#ffffff');
   const h = MAP.riverHalf; // the river across, its middle at 0: two sands, its water and its light middle
