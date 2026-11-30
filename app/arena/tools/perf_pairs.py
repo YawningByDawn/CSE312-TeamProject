@@ -37,8 +37,8 @@ def metrics(rep: dict) -> dict[str, float]:
     """The numbers of one perf.json: the game's own frame, the server's tick, the trace's long frames (their ms by
     cause, the share attributed, each traced thread's busy ms a frame: `gpu` is the GPU process's main thread, the GPU
     proxy), the profiled page's long frames, and its counts: its canvas calls a frame in all, by kind and by source,
-    and the canvases and bitmaps alive and their memory; each process's memory (summed by process name: RSS and its
-    allocators to the second level of their names, MB); the socket's bytes, the tick's views phase and the profiled
+    and the canvases and bitmaps alive and their memory; each process's memory (summed by process name: its footprint
+    and its allocators to the second level of their names, MB, and RSS and PSS by type at the window's end); the socket's bytes, the tick's views phase and the profiled
     socket handlers (`Net.`) between frames, ms and KB a frame."""
     g, t, f, m, c = rep["game"], rep["server"]["tick"], rep["frame"], rep["memory"], rep["census"]
     views = rep["server"]["phases"]["views"]
@@ -54,8 +54,11 @@ def metrics(rep: dict) -> dict[str, float]:
     mem: dict[str, float] = {}
     for proc, p in rep["processes"].items():
         name = proc.rsplit(" ", 1)[0]
-        for k, v in [("RSS", p["rssMB"]), *((a, mb) for a, mb in p["allocators"].items() if a.count("/") <= 1)]:
+        for k, v in [("footprint", p["footprintMB"]), *((a, mb) for a, mb in p["allocators"].items() if a.count("/") <= 1)]:
             mem[f"MB {name} {k}"] = mem.get(f"MB {name} {k}", 0) + v
+    for kind, pm in rep["procMem"][-1].items():
+        if kind != "s":
+            mem[f"MB {kind} RSS"], mem[f"MB {kind} PSS"] = pm["rssMB"], pm["pssMB"]
     return {"cb ms": g["cb"], "cb p95 ms": g["cbP95"], "cb p99 ms": g["cbP99"], "cb worst ms": g["cbWorst"], "cb over 16.7 ms": g["cbLong"],
             "interval ms": g["interval"], "interval mean ms": g["intervalMean"], "interval p95 ms": g["intervalP95"], "interval p99 ms": g["intervalP99"],
             "intervals over 20 ms": g["long"], "message gap p95 ms": g["gapP95"], "gaps outrunning the buffer": g["starved"],

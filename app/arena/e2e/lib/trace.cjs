@@ -229,24 +229,37 @@ async function startTrace(browser, categories, { dump = false } = {}) {
 }
 
 /**
- * One detailed memory dump of every process of the browser: { '<process name> <pid>': { rssMB, footprintMB, allocators:
- * { name: MB } } }, each allocator of 0.5 MB or more by its full name (`gpu/shared_images/...`, `canvas/...`, `v8`).
+ * One detailed memory dump of every process of the browser: { processes: { '<process name> <pid>': { pid, footprintMB,
+ * roots: { allocator: MB }, allocators: { name: MB }, images: [[dimensions, MB]], skia: { '<label> <MB>': [count, MB] } } },
+ * gz }: each top-level allocator, each allocator of 0.5 MB or more by its full name (`gpu/shared_images/...`, `canvas/...`),
+ * each GPU shared image and each kind of Skia GPU resource by the label Skia gives it and its size; gz is the dump's
+ * trace, every allocator with every attribute.
  */
 async function memoryDump(browser) {
   const stop = await startTrace(browser, ['disabled-by-default-memory-infra'], { dump: true });
-  const parsed = JSON.parse(zlib.gunzipSync(await stop()).toString());
+  const gz = await stop(), parsed = JSON.parse(zlib.gunzipSync(gz).toString());
   const events = Array.isArray(parsed) ? parsed : parsed.traceEvents;
   const names = new Map(events.filter((e) => e.ph === 'M' && e.name === 'process_name').map((e) => [e.pid, e.args.name]));
   const mb = (hex) => parseInt(hex ?? '0', 16) / 1048576, out = {};
   for (const e of events) {
     const d = e.ph === 'v' && e.args?.dumps;
     if (!d) continue;
-    const p = (out[`${names.get(e.pid) ?? 'process'} ${e.pid}`] ??= { rssMB: 0, footprintMB: 0, allocators: {} });
-    if (d.process_totals) Object.assign(p, { rssMB: mb(d.process_totals.resident_set_bytes), footprintMB: mb(d.process_totals.private_footprint_bytes) });
-    for (const [k, v] of Object.entries(d.allocators ?? {})) if (v.attrs?.size && mb(v.attrs.size.value) >= 0.5) p.allocators[k] = mb(v.attrs.size.value);
+    const p = (out[`${names.get(e.pid) ?? 'process'} ${e.pid}`] ??= { pid: e.pid, footprintMB: 0, roots: {}, allocators: {}, images: [], skia: {} });
+    if (d.process_totals) p.footprintMB = mb(d.process_totals.private_footprint_bytes);
+    for (const [k, v] of Object.entries(d.allocators ?? {})) {
+      const a = v.attrs ?? {}, size = mb(a.size?.value);
+      if (!k.includes('/')) p.roots[k] = size;
+      if (size >= 0.5) p.allocators[k] = size;
+      if (/^gpu\/shared_images\/[^/]+\/[^/]+$/.test(k)) p.images.push([a.dimensions?.value ?? '?', size]);
+      if (k.startsWith('skia/gpu_resources/') && size > 0) {
+        const g = (p.skia[`${a.label?.value ?? a.type?.value ?? '?'} ${size.toFixed(2)}`] ??= [0, 0]);
+        g[0]++;
+        g[1] += size;
+      }
+    }
   }
   if (!Object.keys(out).length) throw new Error('trace: the memory dump has no process');
-  return out;
+  return { processes: out, gz };
 }
 
 module.exports = { memoryDump, spikesOf, spikesText, startTrace, UNATTRIBUTED, MACHINE };

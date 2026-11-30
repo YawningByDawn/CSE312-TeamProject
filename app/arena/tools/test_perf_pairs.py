@@ -21,9 +21,10 @@ REP = {
     "vm": {"load1Start": 0.5, "cpuBusy": 7.5, "cpuSteal": 0.0},
     "traced": {"spikes": [{}, {}], "ms": 40.0, "attributed": 99.5, "classes": {"script rAF": 30.0, "gpu: pipeline compile": 9.8},
                "threads": {"main": {"busyMsPerFrame": 2.0, "classes": {"script rAF": 1.5}}, "gpu": {"busyMsPerFrame": 1.8, "classes": {}}}},
-    "processes": {"GPU Process 7": {"rssMB": 300.0, "footprintMB": 200.0, "allocators": {"gpu": 90.0, "gpu/shared_images": 80.0, "gpu/shared_images/x": 5.0}},
-                  "Renderer 8": {"rssMB": 100.0, "footprintMB": 80.0, "allocators": {"v8": 12.0}},
-                  "Renderer 9": {"rssMB": 50.0, "footprintMB": 40.0, "allocators": {}}},
+    "processes": {"GPU Process 7": {"footprintMB": 200.0, "allocators": {"gpu": 90.0, "gpu/shared_images": 80.0, "gpu/shared_images/x": 5.0}},
+                  "Renderer 8": {"footprintMB": 80.0, "allocators": {"v8": 12.0}},
+                  "Renderer 9": {"footprintMB": 40.0, "allocators": {}}},
+    "procMem": [{"s": 0, "GPU": {"rssMB": 100.0, "pssMB": 90.0}}, {"s": 25, "GPU": {"rssMB": 300.0, "pssMB": 250.0}}],
     "spikes": {"long": 12, "ms": 80.0, "attributed": 100.0},
 }
 
@@ -44,8 +45,8 @@ def test_a_report_gives_the_games_own_frame_the_tick_and_the_profiled_counts():
                                "profiled long frames": 12, "profiled long ms": 80.0, "profiled long named %": 100.0,
                                "calls/f image": 300.0,
                                "calls/f redundant": 4.0, "calls/f from creatures": 500.0,
-                               "MB GPU Process RSS": 300.0, "MB GPU Process gpu": 90.0, "MB GPU Process gpu/shared_images": 80.0,
-                               "MB Renderer RSS": 150.0, "MB Renderer v8": 12.0}
+                               "MB GPU Process footprint": 200.0, "MB GPU Process gpu": 90.0, "MB GPU Process gpu/shared_images": 80.0,
+                               "MB Renderer footprint": 120.0, "MB Renderer v8": 12.0, "MB GPU RSS": 300.0, "MB GPU PSS": 250.0}
 
 
 def test_the_summary_counts_only_clean_runs_per_arm():
