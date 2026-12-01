@@ -394,11 +394,42 @@ func (a *arena) add(name string, sp int, xp float64, bot *brain, biome string) *
 	return c
 }
 
-// spawn starts a player's new creature as the starter species, in the meadow.
+// spawn starts a player's new creature as the starter species, in the meadow, in place of a bot (makeRoom).
 func (a *arena) spawn(name string) *creature {
+	a.makeRoom()
 	c := a.add(name, starter, 0, nil, meadow)
 	a.crowdNear(c)
 	return c
+}
+
+// makeRoom takes out the bot with the least xp (never the apex bot) for a player about to spawn, if the arena holds more
+// bots than it keeps with that player in (botsWanted): bots, learned ones above all, are most of what a tick costs, so a
+// player takes one's place rather than adding to them. One goes for each spawn, as restockBots brings one back for each
+// player that dies or leaves.
+func (a *arena) makeRoom() {
+	players, bots := 1, 0 // the player about to come in
+	var least *creature
+	for _, c := range a.creatures {
+		switch {
+		case c.dead != nil:
+		case c.bot == nil:
+			players++
+		default:
+			bots++
+			if c != a.apexBot && (least == nil || c.xp < least.xp) {
+				least = c
+			}
+		}
+	}
+	if least != nil && bots > a.botsWanted(players) {
+		a.remove(least)
+	}
+}
+
+// botsWanted is how many bots the arena keeps with this many players in: enough to fill it to totalCreatures, and never
+// fewer than minBots.
+func (a *arena) botsWanted(players int) int {
+	return max(a.minBots, a.totalCreatures-players)
 }
 
 // remove takes a creature out at the next step, as when its player has gone for good.
@@ -843,8 +874,7 @@ func (a *arena) restockBots(dt float64) {
 			bots++
 		}
 	}
-	want := max(a.minBots, a.totalCreatures-players)
-	if bots >= want {
+	if bots >= a.botsWanted(players) {
 		a.botTimer = 0
 		return
 	}

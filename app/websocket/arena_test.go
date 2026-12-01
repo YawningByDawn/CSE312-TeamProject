@@ -176,6 +176,62 @@ func TestSpawnProtectionKeepsANewCreatureFromBeingEaten(t *testing.T) {
 	}
 }
 
+func liveBots(a *arena) int {
+	n := 0
+	for _, c := range a.creatures {
+		if c.bot != nil && c.dead == nil {
+			n++
+		}
+	}
+	return n
+}
+
+func TestAJoiningPlayerTakesTheLeastBotsPlace(t *testing.T) {
+	a := newArena(rand.New(rand.NewPCG(1, 2)), 20)
+	if a.apexBot == nil {
+		t.Fatal("no apex bot")
+	}
+	a.apexBot.xp = -1 // the least of all, and still it stays
+	least := func() *creature {
+		var l *creature
+		for _, c := range a.creatures {
+			if c.bot != nil && c.dead == nil && c != a.apexBot && (l == nil || c.xp < l.xp) {
+				l = c
+			}
+		}
+		return l
+	}
+	all := len(a.creatures)
+	for i, name := range []string{"ann", "bea"} {
+		bots, gone := liveBots(a), least()
+		me := a.spawn(name)
+		if gone.dead == nil || !gone.dead.left {
+			t.Fatalf("%s: the bot with the least xp (%v) is still in", name, gone.xp)
+		}
+		if liveBots(a) != bots-1 || a.apexBot.dead != nil {
+			t.Fatalf("%s: bots %d, from %d; apex out: %v", name, liveBots(a), bots, a.apexBot.dead != nil)
+		}
+		a.step(0.05)
+		if me.dead != nil || len(a.creatures) != all {
+			t.Fatalf("%s: %d creatures after %d players came, want %d", name, len(a.creatures), i+1, all)
+		}
+	}
+}
+
+func TestBotsMakeRoomOnlyDownToWhatTheArenaKeeps(t *testing.T) {
+	a := newTestArena()
+	a.minBots, a.totalCreatures = 3, 5
+	for range 4 {
+		a.addBot(spOf(t, "Millipede"), meadow)
+	}
+	for i, want := range []int{4, 3, 3} { // 5 less 1 player; then 3, the least the arena keeps
+		a.spawn("p")
+		if n := liveBots(a); n != want {
+			t.Fatalf("after %d players, %d bots, want %d", i+1, n, want)
+		}
+	}
+}
+
 func TestACrowdStandsRoundASpawnedPlayerOnlyWhenAsked(t *testing.T) {
 	a := newArena(rand.New(rand.NewPCG(1, 2)), 20)
 	before := len(a.creatures)
@@ -1112,6 +1168,7 @@ func TestFrostChillsAndFromLevel3Freezes(t *testing.T) {
 
 func TestInkBlindsABotToItsPrey(t *testing.T) {
 	a := newTestArena()
+	a.minBots = 1 // the bot stays as players come in
 	bot := put(t, a, "bot", "Raptor", 3000, 4000)
 	bot.bot = &brain{lifespan: 1e9, wary: 1, bold: 0.5}
 	put(t, a, "bea", "Compy", 3150, 4000)
@@ -1331,6 +1388,7 @@ func TestADiverIsOutOfReachOfTheSurfaceUntilItsBreathRunsOut(t *testing.T) {
 func TestBotsDiveToGetAway(t *testing.T) {
 	a := newTestArena()
 	sx := a.coastX(8000) + 2000
+	a.minBots = 1 // the bot stays as players come in
 	bot := put(t, a, "bot", "Ichthyosaur", sx, 8000)
 	bot.bot = &brain{lifespan: 1e9, wary: 1, bold: 0.5}
 	put(t, a, "ann", "Livyatan", sx+150, 8000)

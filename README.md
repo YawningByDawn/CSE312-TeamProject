@@ -31,9 +31,10 @@ The socket at `/ws` accepts only a valid login. Its JSON messages are defined in
 
 `BOT_LEARNED` (0 to 1, default 1: every bot) is the share of bots steered by small networks trained with PPO in a
 headless copy of the arena (`app/websocket/policy.json`, and `policy_small.json` while a bot is small); the rest use
-rule-based brains. Every bot is a hunter, a forager or mixed, and learned bots were trained to play their role. How
-they were trained, and how they fare against the rule-based bots: `app/training/README.md`. To retrain and ship a new
-policy:
+rule-based brains. Every bot is a hunter, a forager or mixed, and learned bots were trained to play their role. Bots
+are most of what the server's tick costs, so a player who spawns takes the place of the bot with the least xp (never
+the apex bot): the arena stays at about 240 creatures however many play, down to 60 bots. How they were trained, and
+how they fare against the rule-based bots: `app/training/README.md`. To retrain and ship a new policy:
 
 ```bash
 cd app
