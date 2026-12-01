@@ -6,13 +6,82 @@ Start as a millipede, eat food and smaller creatures, and evolve through 48 spec
 up to mythical. The world has five biomes; every creature has a home biome and wastes away if it stays out too long.
 Red outlines can eat you, green ones you can eat. Only logged-in players can play.
 
-## Run locally
+## Run it on your computer
 
-```
-docker compose up
-```
+### What you need
 
-Open http://localhost:8080. No `.env` is needed; `compose.yaml` has defaults (`.env.example` lists the settings).
+- **Docker** with Compose: [Docker Desktop](https://www.docker.com/products/docker-desktop/) on Windows or macOS, or
+  Docker Engine with the Compose plugin on Linux. Start it before the steps below.
+- **Git**, to download the code.
+
+That is all. Go, Node and Postgres are not needed on your computer: everything builds and runs inside Docker.
+
+### Start the game
+
+1. Download the code:
+   ```bash
+   git clone https://github.com/YawningByDawn/CSE312-TeamProject.git
+   ```
+   ```bash
+   cd CSE312-TeamProject
+   ```
+2. Build and start everything (the game server, the login service, the database and the web proxy):
+   ```bash
+   docker compose up --build
+   ```
+   The first time takes a few minutes while Docker downloads and builds the images; after that it starts in seconds.
+   Leave this terminal open: the game runs for as long as it does.
+3. Open **http://localhost:8080** in your browser.
+4. Make an account: type a username (3 to 20 letters, digits or `_`) and a password (8 to 72 characters), then press
+   **Register**. That logs you in. Next time, press **Log in** instead.
+5. Press **Play**.
+
+To play against yourself, open a private window (or another browser), register a second account and press Play there
+too. Both play in the same world, with the bots.
+
+### Controls
+
+| | Keyboard and mouse | Touch screen |
+|---|---|---|
+| Move | point the mouse, or W A S D / arrow keys | drag |
+| Boost | Space or left click | Boost button |
+| Skill | E, Shift or right click | Skill button |
+| Dive (sea and amphibious creatures, in water) | Q | Dive button |
+| Evolve, when offered | 1, 2, 3 or click a card | tap a card |
+| Spend a stat point (bite, skill, max HP, speed, regen) | Z, X, C, V, B | tap the stat |
+| Evolution tree | T | the link on the menu |
+| Play again after dying | Enter | the button |
+
+Eat food and creatures outlined in green; run from the ones outlined in red. A bigger creature's tail is its weak spot.
+
+### Stop, restart, reset
+
+- **Stop**: press Ctrl+C in the terminal running it (or run `docker compose down` from the project folder).
+- **Start again**: `docker compose up --build`. Accounts are kept. The game world (creatures, food, leaderboard)
+  starts fresh every time the server starts.
+- **After pulling new code** (`git pull`): the same `docker compose up --build`, so the images are rebuilt with it.
+- **Delete every account** and start from nothing: `docker compose down -v`.
+
+### Settings (optional)
+
+No settings are needed. To change one, copy `.env.example` to a file named `.env` in the project folder, edit it, and
+start again:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `HTTP_BIND` | `8080` | the port the game is on (http://localhost:8080) |
+| `BOT_LEARNED` | `1.0` | the share of bots steered by the trained networks, 0 to 1 (0: all rule-based, lighter on the CPU) |
+| `TICK_RATE` | `20` | server updates a second |
+| `POSTGRES_PASSWORD`, `AUTH_DB_PASSWORD`, `APP_DB_PASSWORD` | `postgres`, `auth`, `app` | the database's passwords: change them on a real server |
+
+### If something goes wrong
+
+- **"port is already allocated"** or the page will not load: another program is using port 8080. Put
+  `HTTP_BIND=9090` in `.env`, start again, and open http://localhost:9090.
+- **"Cannot connect to the Docker daemon"**: Docker is not running. Start Docker Desktop (or `sudo systemctl start
+  docker` on Linux) and try again.
+- **The menu says the username is taken**: pick another one, or press Log in if it is yours.
+- **Changes you pulled do not show**: run `docker compose up --build`, not just `docker compose up`.
 
 ## Layout
 
