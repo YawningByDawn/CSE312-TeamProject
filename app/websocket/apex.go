@@ -6,8 +6,9 @@ import (
 )
 
 // The apex: the mythical creature with the most xp on the server, crowned afresh every step. From the start there is
-// one, an apex bot of the top tier that keeps to the Titan's Rift and hunts what comes in; when it dies another comes
-// after apexRespawn. A player who outgrows it takes the crown.
+// one, an apex bot of the top tier that keeps to the Titan's Rift and guards it: it goes for anyone who comes in, one
+// of its own tier first, and uses its skill on them whenever it is ready (intruder, botAttack). When it dies another
+// comes after apexRespawn. A player who outgrows it takes the crown.
 //
 // The Rift takes on its apex's nature (its theme), each to its apex's advantage:
 //   - inferno (a fire-born or volcano apex): the fire types hurt harder there (infernoMight);
@@ -31,13 +32,14 @@ const (
 )
 
 const (
-	apexRespawn  = 90.0 // seconds after the apex bot dies before another comes
-	apexXP       = 800  // xp the apex bot has beyond what reaching its tier takes
-	infernoMight = 1.25 // what a fire type's hurts are worth in the Inferno, times
-	floodMight   = 1.1  // and a sea creature's in the flood
-	riftPace     = 0.85 // the share of its speed a creature keeps on the wrong ground in the Rift
-	bogPace      = 0.6  // the share of its speed the bog leaves
-	stormWind    = 90.0 // px a second the storm drags things round the Rift
+	apexRespawn     = 90.0 // seconds after the apex bot dies before another comes
+	apexXP          = 800  // xp the apex bot has beyond what reaching its tier takes
+	apexBoostHunger = 0.3  // the share of a full hunger bar the apex bot keeps back from boosting into its own tier
+	infernoMight    = 1.25 // what a fire type's hurts are worth in the Inferno, times
+	floodMight      = 1.1  // and a sea creature's in the flood
+	riftPace        = 0.85 // the share of its speed a creature keeps on the wrong ground in the Rift
+	bogPace         = 0.6  // the share of its speed the bog leaves
+	stormWind       = 90.0 // px a second the storm drags things round the Rift
 )
 
 // apexNames are the apex bots' names, by species.
@@ -114,6 +116,28 @@ func (a *arena) spawnApex() {
 		c.x, c.y = a.riftSpot(c)
 	}
 	a.apexBot, a.apexTimer = c, apexRespawn
+}
+
+// intruder is who the apex bot c goes for: the nearest creature in the Rift it can see, one of its own tier (that can
+// hurt it) before any smaller one. A hungry apex leaves the smaller ones to its usual hunting, which feeds it.
+func (a *arena) intruder(c *creature, hungry bool) *creature {
+	var best *creature
+	bd := math.Inf(1)
+	for _, o := range a.creatures {
+		if o == c || o.dead != nil || o.hidden || o.guard > 0 || apart(c, o) || !a.inRift(o) {
+			continue
+		}
+		d := math.Hypot(o.x-c.x, o.y-c.y)
+		if o.tier() >= c.tier() {
+			d -= 2 * a.rift.R // nearer than anything smaller
+		} else if hungry {
+			continue
+		}
+		if d < bd {
+			best, bd = o, d
+		}
+	}
+	return best
 }
 
 // riftSpot is a place in the Rift for c to make for: one it fits (the lake, for a sea creature while the Rift is dry).

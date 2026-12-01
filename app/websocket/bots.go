@@ -101,7 +101,7 @@ func (a *arena) think(c *creature, dt float64) {
 		a.dive(c)
 	}
 	if b.mode == chasing {
-		if b.chased += dt; b.chased > roles[b.role].chaseFor {
+		if b.chased += dt; b.chased > roles[b.role].chaseFor && !b.apex { // the apex never lets go of what is in the Rift
 			b.mode, b.target, b.rest, b.rethink = wandering, nil, botRestFor, 0
 		}
 	} else {
@@ -227,9 +227,13 @@ func (a *arena) avoidLava(c *creature) {
 	}
 }
 
-// botAttack uses a bot's ability on its prey when it would land.
+// botAttack uses a bot's ability on its prey when it would land: the apex bot whenever it is ready, and up close to one
+// of its own tier, which only a boost bites, it boosts too while it has the hunger to spare.
 func (a *arena) botAttack(c, t *creature, d float64) {
-	if c.abilityCd > 0 || a.rng.Float64() > c.bot.bold*0.5 {
+	if c.bot.apex && t.tier() >= c.tier() && d < 40 && c.hunger > apexBoostHunger*maxHunger {
+		a.boost(c)
+	}
+	if c.abilityCd > 0 || !c.bot.apex && a.rng.Float64() > c.bot.bold*0.5 {
 		return
 	}
 	switch c.kind().Ability.Kind {
@@ -280,6 +284,15 @@ func (a *arena) decide(c *creature) {
 	if f := c.st[feared]; f.left > 0 && f.by != nil && f.by.dead == nil {
 		b.mode, b.target, b.goalX, b.goalY = fleeing, f.by, 0, 0
 		return
+	}
+	if b.apex && !c.has(blinded) {
+		if t := a.intruder(c, hungry); t != nil {
+			if b.mode != chasing || b.target != t {
+				b.chased = 0
+			}
+			b.mode, b.target = chasing, t
+			return
+		}
 	}
 	for _, o := range a.creatures {
 		if o == c || o.dead != nil || o.diving && !c.diving { // nobody sees a diver from above

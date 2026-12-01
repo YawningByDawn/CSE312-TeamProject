@@ -1573,6 +1573,45 @@ func TestTheApexBotKeepsToTheRift(t *testing.T) {
 	}
 }
 
+func TestTheApexBotGuardsTheRift(t *testing.T) {
+	a := newTestArena()
+	a.apexTimer = 0
+	a.crown(0)
+	apex := a.apexBot
+	apex.sp = spOf(t, "Phoenix") // its fire blasts reach 450 px
+	apex.x, apex.y, apex.hunger = a.rift.X, a.rift.Y, maxHunger
+	small := put(t, a, "ann", "Compy", apex.x+150, apex.y)
+	rival := put(t, a, "bea", "Frost Wyrm", apex.x+400, apex.y)
+	think := func() {
+		apex.bot.rethink, apex.abilityCd, apex.cooldown = 0, 0, 0
+		a.think(apex, 0.05)
+	}
+	think()
+	if apex.bot.mode != chasing || apex.bot.target != rival {
+		t.Fatalf("mode %d: went for %v, not the rival of its own tier", apex.bot.mode, apex.bot.target)
+	}
+	if apex.abilityCd == 0 || apex.dash > 0 {
+		t.Fatalf("skill cooling %v, boosting %v: want its skill on a rival in range, and no boost from afar", apex.abilityCd, apex.dash)
+	}
+	rival.x = apex.x + apex.r() + rival.r() + 20
+	think()
+	if apex.dash == 0 {
+		t.Fatal("did not boost into a rival of its own tier up close, the only way to bite one")
+	}
+	rival.x = a.rift.X + a.rift.R + 300 // out of the Rift: let go
+	think()
+	if apex.bot.target != small || apex.abilityCd == 0 {
+		t.Fatalf("went for %v, skill cooling %v: want the small one left in the Rift, skill and all", apex.bot.target, apex.abilityCd)
+	}
+	for range 200 { // as long as it is in the Rift, it keeps after it
+		apex.bot.chased += 0.05
+		a.think(apex, 0.05)
+	}
+	if apex.bot.mode != chasing || apex.bot.target != small {
+		t.Fatalf("mode %d: gave up on what is in the Rift", apex.bot.mode)
+	}
+}
+
 // volleys has a Phoenix with its skill at level 5 spit fireballs at a Phoenix at close range until it is eaten, and
 // says how many volleys that took.
 func volleys(t *testing.T, target func(a *arena) *creature) int {
